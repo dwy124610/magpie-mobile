@@ -1,17 +1,18 @@
-# Magpie-mobile 系统与页面详细设计文档（DESIGN v1.7 · 精简正常流程版）
+# Magpie-mobile 系统与页面详细设计文档（DESIGN v1.8 · 精简正常流程版）
 
 | 属性 | 内容 |
 | :--- | :--- |
 | **项目名称** | Magpie-mobile |
 | **代码仓库** | `dwy124610/magpie-mobile`（Private） |
-| **关联文档** | `docs/PRD.md`（v1.4）· `docs/ACCEPTANCE.md`（v1.7）· `docs/IOS_RELEASE_CONFIG.md` |
-| **技术栈选型** | TypeScript Monorepo（Bun Workspaces）· `@noble` 密码学套件 · Cloudflare Workers & Durable Objects · Expo（React Native） |
-| **文档版本** | v1.7（精简正常流程版：去除离线快照缓存、弱网复杂重连状态机与极端边缘分支，保持架构干净轻量） |
+| **线上中继域名** | `magpie.dwy520ryj.xin`（自托管 HTTPS + WSS 反向代理入口） |
+| **关联文档** | `docs/PRD.md`（v1.5）· `docs/ACCEPTANCE.md`（v1.8）· `docs/IOS_RELEASE_CONFIG.md` |
+| **技术栈选型** | TypeScript Monorepo（Bun Workspaces）· `@noble` 密码学套件 · Bun / Node 自托管 WebSocket Relay · Expo（React Native） |
+| **文档版本** | v1.8（中继架构全面切换至自托管服务器 `magpie.dwy520ryj.xin`，仅保留在线正常主流程） |
 | **更新日期** | 2026-12-03 |
 
 ## 1. 系统总体架构与模块边界
 
-系统由 **共享协议层（`packages/protocol`）**、**Mac 端 Magpie 插件（`packages/plugin`）**、**云端轻量加密中继（`packages/relay`）** 与 **跨平台移动客户端（`apps/mobile`）** 四个模块组成。全栈统一使用 TypeScript 编写，共享同一份类型契约与端到端加密实现，专注在线正常连接下的实时双向同步。
+系统由 **共享协议层（`packages/protocol`）**、**Mac 端 Magpie 插件（`packages/plugin`）**、**线上自托管轻量加密中继（`packages/relay`，部署于 `magpie.dwy520ryj.xin`）** 与 **跨平台移动客户端（`apps/mobile`）** 四个模块组成。全栈统一使用 TypeScript 编写，共享同一份类型契约与端到端加密实现，专注在线正常连接下的实时双向同步。
 
 ```mermaid
 flowchart LR
@@ -27,10 +28,10 @@ flowchart LR
         PluginHost <-->|"主副模型槽位读写 & 会话摘要"| SessionMeta
     end
 
-    subgraph Cloud["Cloudflare 边缘网络"]
-        Worker["Relay Worker 路由入口"]
-        RoomDO["RelayRoom Durable Object (按 macId 在线转发)"]
-        Worker <--> RoomDO
+    subgraph Server["自托管中继服务器 (magpie.dwy520ryj.xin)"]
+        ReverseProxy["Nginx / Caddy TLS 入口 (443 HTTPS & WSS)"]
+        RelayNode["Bun / Node WebSocket Relay 进程 (内存房间表)"]
+        ReverseProxy <--> RelayNode
     end
 
     subgraph Phone["iOS / Android 客户端 (Expo)"]
@@ -41,8 +42,8 @@ flowchart LR
         MobileStore <--> MobileUI
     end
 
-    PluginHost <-->|"Outbound WSS (AES-256-GCM 密文帧)"| Worker
-    Worker <-->|"WSS (在线双向密文帧实时转发)"| MobileStore
+    PluginHost <-->|"Outbound WSS (AES-256-GCM 密文帧)"| ReverseProxy
+    ReverseProxy <-->|"WSS (在线双向密文帧实时转发)"| MobileStore
 ```
 
 ### 1.1 Monorepo 目录结构与职责划分
@@ -50,27 +51,28 @@ flowchart LR
 | 路径 | 包名 | 运行时环境 | 核心职责边界 |
 | :--- | :--- | :--- | :--- |
 | `packages/protocol/` | `@magpie-mobile/protocol` | 纯标准 TS（全端通用） | Zod 消息与规则 Schema、状态快照类型、`X25519 + HKDF + AES-256-GCM` 端到端加解密编解码工具 |
-| `packages/relay/` | `@magpie-mobile/relay` | Cloudflare Workers + DO | 配对一次性短码（OTP）交换路由、按 `macId` 隔离的 WebSocket Hibernation 纯内存密文转发与设备解绑通知 |
-| `packages/plugin/` | `magpie-plugin-mobile` | Magpie 内置 Bun 宿主 + WebView | `flock` 单实例锁、空网关 Hook 自启动、配对二维码服务、状态/会话/实时流采集、单号测速与 CLI 原子执行器 |
+| `packages/relay/` | `@magpie-mobile/relay` | 自托管服务器 Bun / Node 进程 | 部署于 `magpie.dwy520ryj.xin`：提供健康检查、一次性配对码（OTP）交换及按 `macId` 隔离的纯内存 WebSocket 密文帧转发 |
+| `packages/plugin/` | `magpie-plugin-mobile` | Magpie 内置 Bun 宿主 + WebView | 默认连接 `wss://magpie.dwy520ryj.xin`；实现 `flock` 单实例锁、空网关 Hook 自启动、配对二维码服务、全量状态采集、单号测速与 CLI 原子执行器 |
 | `apps/mobile/` | `@magpie-mobile/app` | Expo（iOS & Android） | 扫码握手、多台 Mac 顶栏切换、实时状态同步、按需实时流订阅及四大业务 Tab 与交互抽屉 |
 | `docs/` | 文档目录 | Markdown / SVG | 存放 `PRD.md`、`DESIGN.md`、`ACCEPTANCE.md`、`IOS_RELEASE_CONFIG.md` 与 `mockups/` 视觉示例图 |
 
 ## 2. 扫码配对与端到端加密设计（简洁单层会话密钥）
 
-1. **跨端统一密码学选型**：采用零原生依赖纯 TypeScript 库 `@noble/curves`（`x25519`、`ed25519`）、`@noble/hashes`（`hkdf`、`sha256`）与 `@noble/ciphers`（`gcm`），在 Bun、Cloudflare Workers 与 React Native Hermes 下行为完全一致。
-2. **简洁单层会话密钥（去除离线快照密钥复杂度）**：
+1. **跨端统一密码学选型**：采用零原生依赖纯 TypeScript 库 `@noble/curves`（`x25519`、`ed25519`）、`@noble/hashes`（`hkdf`、`sha256`）与 `@noble/ciphers`（`gcm`），在 Bun、Node 与 React Native Hermes 下行为完全一致。
+2. **简洁单层会话密钥**：
    - Mac 端首次启动生成持久化 `macId`、房间签名密钥对 `Ed25519` 与协商密钥对 `X25519`，保存在 `~/.config/magpie/mobile-bridge-state.json`（权限 `0600`）。
    - 每台手机扫码配对时生成本机 `X25519` 密钥对存入 `expo-secure-store`（索引 `PairedMacProfile[]`），双方直接通过 `X25519 + HKDF-SHA256` 派生唯一的 256 位对称会话密钥 `sessionKey`。
-   - 连接建立后，Mac 直接使用对应手机的 `sessionKey` 加密发送首帧快照与后续双向 RPC 消息；中继不缓存任何离线快照，纯粹在内存转发在线连接帧。
+   - 连接建立后，Mac 直接使用对应手机的 `sessionKey` 加密发送首帧快照与后续双向 RPC 消息；`magpie.dwy520ryj.xin` 服务端不落盘任何快照或日志，纯粹在内存转发在线连接帧。
 3. **扫码配对协议与密文帧结构**：
-   - 二维码 URI：`magpie-mobile://pair?v=1&relay=<encoded_wss_url>&macId=<id>&otp=<random_otp>&pub=<base64url_macPub>&name=<hostname>`。
+   - 默认中继地址：`wss://magpie.dwy520ryj.xin`（插件 `package.json` 的 `magpie.options.relayUrl` 默认即为该值，开箱免配）。
+   - 二维码 URI：`magpie-mobile://pair?v=1&relay=wss%3A%2F%2Fmagpie.dwy520ryj.xin&macId=<id>&otp=<random_otp>&pub=<base64url_macPub>&name=<hostname>`。
    - 密文帧（`EncryptedEnvelope`）：`{ v: 1, senderId, targetId, iv, ct }`，采用 `AES-256-GCM`（12 字节随机 IV）加密 JSON-RPC 载荷。
 
 ```mermaid
 sequenceDiagram
     participant Page as Mac 侧边栏 Page UI
     participant Host as Mac Bun Host 服务
-    participant Relay as Cloudflare Relay (Room DO)
+    participant Relay as 线上中继 (magpie.dwy520ryj.xin)
     participant App as 手机 App (Expo)
 
     Page->>Host: POST /api/pair/create (经 _magpie/service/ 本地代理)
@@ -325,22 +327,29 @@ export interface LiveRouteTraceItem {
 
 ## 4. Mac 端插件后台采集与执行机制（`packages/plugin`）
 
-1. **单实例锁与零开销自启动**：`flock` 锁定 `~/.config/magpie/mobile-bridge.lock`；`hooks.ts` 同步 `return undefined` 借网关启动自动上线。
+1. **默认中继与单实例锁**：`package.json` 的 `magpie.options.relayUrl` 默认指向 `wss://magpie.dwy520ryj.xin`；`flock` 锁定 `~/.config/magpie/mobile-bridge.lock` 保持桌面端单实例运行；`hooks.ts` 同步 `return undefined` 借网关启动自动上线。
 2. **增量与按需采集**：`usage.jsonl` 字节偏移增量聚合近 30 天 `dailyBars[]`；`trace-streamer.ts` 仅当存在在线订阅手机时每 `500ms` 轮询本机网关 `/v1/magpie/trace`。
 3. **单号固定测速与串行原子写入**：`account.test` 附带 `X-Magpie-Account` 头部发送 `max_tokens: 1` 探针请求测延迟；写操作经单进程 Async Mutex 串行调用 `magpie` CLI 或同目录临时文件 `fsync + rename` 原子替换。
 
-## 5. 云端轻量加密中继设计（`packages/relay`）
+## 5. 自托管轻量加密中继设计（`packages/relay` · 部署于 `magpie.dwy520ryj.xin`）
 
-基于 **Cloudflare Workers + Durable Objects（WebSocket Hibernation API）** 实现极简在线路由：
-- `/ws/mac/:macId`（Ed25519 验签接入主机）、`/pair/claim`（配对请求转发给在线 Mac 返回加密 `Welcome`）、`/ws/mobile/:macId`（白名单手机接入房间）。
-- DO 仅维护房间归属公钥与已授权 `mobileId` 列表，所有业务帧纯内存实时透传转发，不落盘存储任何快照或业务日志。
+中继直接运行在已备好的服务器与域名 **`magpie.dwy520ryj.xin`** 上，采用轻量 **Bun / Node 原生 HTTP + WebSocket 服务**，前置服务器 Nginx / Caddy 处理 443 端口 HTTPS 与 WebSocket `Upgrade` 反向代理：
+
+| 路径 | 协议 / 方法 | 处理职责 |
+| :--- | :--- | :--- |
+| `/health` | `GET (HTTPS)` | 返回 `{ ok: true, service: "magpie-mobile-relay" }` 供部署健康检查 |
+| `/ws/mac/:macId` | `WSS Upgrade` | 校验 Mac 的 `Ed25519` 签名接入或创建内存房间 `RelayRoom`，向房间内手机同步在线状态 |
+| `/pair/claim` | `POST (HTTPS)` | 核销房间内注册的 60 秒有效 `otp`，将手机公钥转交在线 Mac 并原样返回加密 `Welcome` |
+| `/ws/mobile/:macId` | `WSS Upgrade` | 校验 `mobileId` 在该房间授权列表内后接入连接，纯内存双向转发 `EncryptedEnvelope` 密文帧 |
+
+- **部署与常驻方式**：服务端监听本机回环端口（如 `127.0.0.1:<port>`），通过 `systemd`（或 `pm2` / Docker `restart: always`）常驻守护；Nginx / Caddy 将 `magpie.dwy520ryj.xin` 的 `/` 与 `/ws/*` 反向代理至该端口并配置 `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_read_timeout 3600s;`。
 
 ## 6. 全端页面视觉、控件行为与数据源映射规范（UI Specification）
 
 移动端采用底部 **4-Tab 一级导航**：**`控制台`**、**`实时路由`**、**`额度用量`**、**`号池管理`**。
 
 ### 6.1 页面 M1 & A0 & H1：Mac 侧边栏绑定页、扫码页与顶栏机器切换器
-- **Mac 侧边栏页 M1**：展示中继在线胶囊与 `hostname`、配对二维码与“刷新二维码”按钮、已授权移动设备列表与“解绑”按钮。
+- **Mac 侧边栏页 M1**：展示中继在线胶囊（`已连接加密中继 · magpie.dwy520ryj.xin`）与本机 `hostname`、配对二维码与“刷新二维码”按钮、已授权移动设备列表与“解绑”按钮。
 - **手机扫码页 A0 & 顶栏 H1**：扫码页支持相机扫描与“粘贴配对链接绑定”；顶栏左上角机器胶囊点击弹出 `MacSwitcherSheet` 支持多台已绑定 Mac 切换、修改备注名与 `+ 扫码绑定新 Mac`。
 
 ### 6.2 页面 A1：Tab 1「控制台（Overview）」
@@ -407,6 +416,6 @@ export interface LiveRouteTraceItem {
 
 ## 7. 核心非功能与发行配置基线
 
-1. **端到端密文与凭证零出端**：Relay 仅在内存转发 AES-256-GCM 密文帧；`collector.ts` 采用白名单字段映射，严禁输出完整 API Key、OAuth Token 或对话 Prompt 原文，`mobile-bridge-state.json` 权限设为 `0600`。
+1. **端到端密文与凭证零出端**：`magpie.dwy520ryj.xin` 中继仅在内存转发 AES-256-GCM 密文帧；`collector.ts` 采用白名单字段映射，严禁输出完整 API Key、OAuth Token 或对话 Prompt 原文，`mobile-bridge-state.json` 权限设为 `0600`。
 2. **网关零阻塞与轻量采集**：`hooks.ts` 同步 `return undefined`（零异步等待）；`usage.jsonl` 采用字节偏移增量读取；实时请求流按需开启与退订。
-3. **iOS 与 Android 发行构建对齐**：iOS 端直接读取 `docs/IOS_RELEASE_CONFIG.md` 中的 `bundleIdentifier`（`xin.dwy520ryj.magpiemobile`）、`teamId`（`UUH2XCRF4Y`）、`ascAppId`（`6842041094`）及 `ITSAppUsesNonExemptEncryption: false` 构建上传 TestFlight；Android 端构建输出独立签名安装包 `dist/magpie-mobile-release.apk`。
+3. **线上中继与双端发行构建对齐**：中继服务常驻部署于 `magpie.dwy520ryj.xin`；iOS 端按 `docs/IOS_RELEASE_CONFIG.md`（`xin.dwy520ryj.magpiemobile`、`teamId: UUH2XCRF4Y`、`ascAppId: 6842041094`、`ITSAppUsesNonExemptEncryption: false`）打包上传 TestFlight；Android 端编译输出独立签名安装包 `dist/magpie-mobile-release.apk`。

@@ -1,23 +1,24 @@
-# Magpie-mobile 验收测试与交付标准文档（ACCEPTANCE v1.7 · 精简正常流程版）
+# Magpie-mobile 验收测试与交付标准文档（ACCEPTANCE v1.8 · 精简正常流程版）
 
 | 属性 | 内容 |
 | :--- | :--- |
 | **项目名称** | Magpie-mobile |
 | **代码仓库** | `dwy124610/magpie-mobile`（Private） |
-| **关联文档** | `docs/PRD.md`（v1.4）· `docs/DESIGN.md`（v1.7）· `docs/IOS_RELEASE_CONFIG.md` |
-| **验收与交付基线** | 单台 macOS 主机 + **iOS & Android 双端真模拟器正常流程全过** + **iOS 发布 TestFlight & Android 产出独立 APK** |
-| **文档版本** | v1.7（去除离线、弱网、断连及异常攻击等极端案例，聚焦正常业务主流程验收） |
+| **线上中继域名** | `magpie.dwy520ryj.xin`（HTTPS + WSS） |
+| **关联文档** | `docs/PRD.md`（v1.5）· `docs/DESIGN.md`（v1.8）· `docs/IOS_RELEASE_CONFIG.md` |
+| **验收与交付基线** | 线上中继 `magpie.dwy520ryj.xin` + 单台 Mac + **iOS & Android 双端模拟器正常流程全过** + **TestFlight & APK 产出** |
+| **文档版本** | v1.8（中继统一对齐自托管服务器 `magpie.dwy520ryj.xin`，仅覆盖正常业务主流程） |
 | **更新日期** | 2026-12-03 |
 
 ## 1. 验收总则与验证边界
 
 | 类别 | 验收执行约定 |
 | :--- | :--- |
-| **基础运行环境** | 1 台安装了 `yetone/magpie` 的实体 Mac + 正常运行的 Relay 服务 + **Xcode iOS 模拟器（iOS Simulator）与 Android 模拟器（Android Emulator / AVD）双端真模拟器实测**（禁止仅用浏览器窄屏视口替代）。 |
+| **基础运行环境** | 1 台安装了 `yetone/magpie` 的实体 Mac + **正式部署运行在 `magpie.dwy520ryj.xin` 的线上加密中继服务** + **Xcode iOS 模拟器（iOS Simulator）与 Android 模拟器（Android Emulator / AVD）双端真模拟器实测**（禁止仅用浏览器窄屏视口替代）。 |
 | **实机供应商唯一操作红线** | **一票否决红线**：在宿主机真实 Magpie 环境执行联调与验收案例时，**所有读写、切换、测速、发请求、签到、路由组编排与限流策略修改，只允许针对 `Command Code Plan`（如 `commandcode-plan`）这唯一一个供应商及其模型/账号进行操作**！严禁触碰、切换、停用、测速、修改或消耗本机其余任何供应商（如 Claude、Codex/OpenAI、GLM、DeepSeek 等）的真实账号、配置与额度；其余供应商仅做被动只读展示。验收结束后须将本机配置与 `Command Code Plan` 还原至验收前初始状态；若需验证本机 `Command Code Plan` 暂不具备的数据形态（如重置卡消耗或虚拟新 Key 接入），在 `HOME=$(mktemp -d)` 独立临时沙盒内完成。 |
 | **验收案例范围（仅测正常流程）** | **只验证在线正常连接下的标准主流程（Happy Path）**。明确去除离线快照浏览、Mac 休眠断连模拟、弱网限速、配对码过期/重放攻击、连续狂点压测等极端与逆向边缘案例。 |
 | **设计开发但免真机验证项** | **多台 Mac 绑定列表与顶栏切换（`US-03` 多机部分）**：完整交付数据结构、顶栏切换抽屉 UI 与会话切换代码，通过双端模拟器注入第二台 Mock 机器记录验证正常切换展示，**免除多台实体 Mac 物理联调**。 |
-| **最终构建与发布产出物** | 1. **iOS 端**：按 `docs/IOS_RELEASE_CONFIG.md` 参数完成正式签名打包并成功上传发布至 **Apple TestFlight**。2. **Android 端**：完成正式签名编译并在仓库本地输出**独立可安装的 Release `.apk` 安装包**（`dist/magpie-mobile-release.apk`，安卓真机安装由用户自行完成，无需 Agent 操作）。 |
+| **最终部署与发布产出物** | 1. **线上中继端**：`packages/relay` 已正式部署运行在 **`magpie.dwy520ryj.xin`**（HTTPS `/health` 与 WSS 升级连通正常，进程常驻守护）。2. **iOS 端**：默认连接 `wss://magpie.dwy520ryj.xin`，按 `docs/IOS_RELEASE_CONFIG.md` 完成正式签名打包并成功上传发布至 **Apple TestFlight**。3. **Android 端**：默认连接 `wss://magpie.dwy520ryj.xin`，完成正式签名编译并在仓库本地输出**独立可安装的 Release `.apk` 安装包**（`dist/magpie-mobile-release.apk`，安卓真机安装由用户自行完成，无需 Agent 操作）。 |
 
 ## 2. 自动化门禁清单（交付前必过检查）
 
@@ -29,22 +30,22 @@
 | **插件采集与执行单测** | `packages/plugin` | 正常状态快照组装（脱敏不含明文密钥）、`usage.jsonl` 按日汇总、单号 `X-Magpie-Account` 测速请求构造与原子写入正常完成。 |
 | **客户端状态单测** | `apps/mobile` | Store 正常加载快照、多台 Mock Mac 记录正常切换 `activeMacId`、按日柱状图 `selectedDate` 正常筛选与恢复。 |
 
-## 3. 功能性验收用例表（正常主流程 · iOS & Android 双端模拟器必过）
+## 3. 功能性验收用例表（正常主流程 · 连入 `magpie.dwy520ryj.xin` 双端模拟器必过）
 
 > **执行铁律**：下表所有涉及宿主机真实 Magpie 的写操作与请求触发，目标供应商与模型**只能选用 `Command Code Plan`（`commandcode-plan`）**，严禁操作其他任何供应商！
 
 | 用例编号 | 关联故事 | 正常流程操作步骤 | 预期通过标准 | 验证终端要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **TC-01** | US-01, US-02 | 启用插件启动 Magpie，打开侧边栏“移动端绑定”页生成配对二维码，在模拟器中输入/扫描配对链接完成绑定 | 插件后台正常在线，配对握手成功并直接进入移动端“控制台”首页，展示本机实时数据 | 单台 Mac + iOS & Android 模拟器 |
+| **TC-01** | US-01, US-02 | 将中继部署至 `magpie.dwy520ryj.xin`；启用本机插件启动 Magpie，打开侧边栏“移动端绑定”页生成配对二维码（指向线上域名），在模拟器中输入/扫描配对链接完成绑定 | 线上 `/health` 返回正常；插件正常连上线上中继，配对握手成功并直接进入移动端“控制台”首页展示本机实时数据 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
 | **TC-02** | US-03 | 在 Store 注入第二台 Mock Mac 记录，点击顶栏机器胶囊打开切换抽屉修改机器备注名并来回切换；最后在双端验证一次正常解绑并重新绑定 | 顶栏抽屉正确列出机器列表、改名生效且切换顺畅；解绑后正常清理授权记录 | 单台 Mac + iOS & Android 模拟器（多机免真机） |
-| **TC-03** | US-04, US-05 | 在“控制台”将目标 Agent 的主模型、推理档位、`⚡ Fast` 开关及副模型槽位切换至 **`Command Code Plan` 旗下模型**；再从 Mac 桌面端在 `Command Code Plan` 模型间切动观察模拟器（测完还原） | 移动端修改后 Mac 端 1s 内同步生效；Mac 端修改后模拟器界面 1s 内自动刷新同步 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-04** | US-06 | 在“控制台”顶部点击 `+ 保存当前` 新建临时测试 Profile，在 `Command Code Plan` 模型间切动后点击该测试 Profile 一键应用，验证后长按删除该测试 Profile 并还原初始配置 | 新建保存、一键整机应用与删除 Profile 在双端正常同步生效 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-05** | US-12 | 查看控制台底部“最近活跃会话”列表（或用走 `Command Code Plan` 的会话触发一条正常记录） | 正常展示项目末两级目录名、Agent 名、状态、所用模型与花费，不含对话原文 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-06** | US-13 | 打开“实时路由 → 实时请求”，针对 **`Command Code Plan` 模型**发起一次正常请求，查看实时请求卡片并点击打开详情抽屉；随后切回“控制台”Tab | 列表正常刷出请求卡片（状态码、耗时、TTFT、Token）；详情抽屉正常展示上下文窗口构成条与尝试明细；切离 Tab 后正常取消实时流订阅 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-07** | US-09, US-14 | 打开“实时路由 → 路由状态”，验证席位状态展示；点击 `+ 新建路由组` 创建临时测试组（**成员与规则目标仅选 `Command Code Plan` 模型**），添加一条条件分流规则、调整意图阈值与成员绑号后保存，验证生效后删除该临时测试组 | 路由组创建、条件规则保存、意图阈值、成员固定绑号及删除全流程在 Mac 端正常同步生效 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-08** | US-07, US-15, US-16 | 打开“额度用量 → 订阅配额”，点击右上角“刷新”查看配额进度条与倒计时；对 `Command Code Plan`（或隔离沙盒模拟数据）验证签到按钮、重置卡信息栏、“临期自动用”开关及选窗确认抽屉正常交互 | 配额进度与倒计时展示准确；签到及重置卡开关与选窗确认流程正常跑通 | 单台 Mac / 隔离沙盒 + iOS & Android 模拟器 |
-| **TC-09** | US-08 | 打开“额度用量 → 用量账单”，切换 `今日 / 近 7 天 / 近 30 天`，并在 `近 7 天` 点击某根单日柱状条查看当天数据后再点一次恢复 | 周期切换流畅，点击单日柱高亮该日并联动更新四宫格与模型/Agent 排行榜，再点恢复全周汇总 | 单台 Mac + iOS & Android 模拟器 |
-| **TC-10** | US-10 | 打开“号池管理”：**仅在 `Command Code Plan` 供应商卡片上**验证池策略选择、点击其账号右侧“测速”按钮查看延迟回显、修改账号备注名及切换“遇 429 限流立即重试 / 遇 5xx 不冷却”开关（测完还原原值）；在隔离沙盒验证一次粘贴 API Key 添加供应商 | `Command Code Plan` 测速正常回显 `✓ XXms`，池策略、限流开关与备注名同步生效并还原；其余所有真实供应商零触碰 | 单台 Mac / 隔离沙盒 + iOS & Android 模拟器 |
+| **TC-03** | US-04, US-05 | 在“控制台”将目标 Agent 的主模型、推理档位、`⚡ Fast` 开关及副模型槽位切换至 **`Command Code Plan` 旗下模型**；再从 Mac 桌面端在 `Command Code Plan` 模型间切动观察模拟器（测完还原） | 移动端修改经 `magpie.dwy520ryj.xin` 转发后 Mac 端 1s 内同步生效；Mac 端修改后模拟器界面 1s 内自动刷新同步 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-04** | US-06 | 在“控制台”顶部点击 `+ 保存当前` 新建临时测试 Profile，在 `Command Code Plan` 模型间切动后点击该测试 Profile 一键应用，验证后长按删除该测试 Profile 并还原初始配置 | 新建保存、一键整机应用与删除 Profile 在双端正常同步生效 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-05** | US-12 | 查看控制台底部“最近活跃会话”列表（或用走 `Command Code Plan` 的会话触发一条正常记录） | 正常展示项目末两级目录名、Agent 名、状态、所用模型与花费，不含对话原文 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-06** | US-13 | 打开“实时路由 → 实时请求”，针对 **`Command Code Plan` 模型**发起一次正常请求，查看实时请求卡片并点击打开详情抽屉；随后切回“控制台”Tab | 列表正常刷出请求卡片（状态码、耗时、TTFT、Token）；详情抽屉正常展示上下文窗口构成条与尝试明细；切离 Tab 后正常取消实时流订阅 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-07** | US-09, US-14 | 打开“实时路由 → 路由状态”，验证席位状态展示；点击 `+ 新建路由组` 创建临时测试组（**成员与规则目标仅选 `Command Code Plan` 模型**），添加一条条件分流规则、调整意图阈值与成员绑号后保存，验证生效后删除该临时测试组 | 路由组创建、条件规则保存、意图阈值、成员固定绑号及删除全流程在 Mac 端正常同步生效 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-08** | US-07, US-15, US-16 | 打开“额度用量 → 订阅配额”，点击右上角“刷新”查看配额进度条与倒计时；对 `Command Code Plan`（或隔离沙盒模拟数据）验证签到按钮、重置卡信息栏、“临期自动用”开关及选窗确认抽屉正常交互 | 配额进度与倒计时展示准确；签到及重置卡开关与选窗确认流程正常跑通 | 线上中继 + 单台 Mac / 隔离沙盒 + iOS & Android 模拟器 |
+| **TC-09** | US-08 | 打开“额度用量 → 用量账单”，切换 `今日 / 近 7 天 / 近 30 天`，并在 `近 7 天` 点击某根单日柱状条查看当天数据后再点一次恢复 | 周期切换流畅，点击单日柱高亮该日并联动更新四宫格与模型/Agent 排行榜，再点恢复全周汇总 | 线上中继 + 单台 Mac + iOS & Android 模拟器 |
+| **TC-10** | US-10 | 打开“号池管理”：**仅在 `Command Code Plan` 供应商卡片上**验证池策略选择、点击其账号右侧“测速”按钮查看延迟回显、修改账号备注名及切换“遇 429 限流立即重试 / 遇 5xx 不冷却”开关（测完还原原值）；在隔离沙盒验证一次粘贴 API Key 添加供应商 | `Command Code Plan` 测速正常回显 `✓ XXms`，池策略、限流开关与备注名同步生效并还原；其余所有真实供应商零触碰 | 线上中继 + 单台 Mac / 隔离沙盒 + iOS & Android 模拟器 |
 
 ## 4. 页面视觉与数据绑定核查清单（iOS & Android 双端正常态核查）
 
@@ -61,15 +62,16 @@
 
 | 编号 | 核验项 | 合格判据 |
 | :--- | :--- | :--- |
-| **NFR-01** | **端到端密文与凭证脱敏** | Relay 全程仅转发密文帧；解密后的快照与会话摘要只含掩码标识（如 `sk-p…x9Qa`），不含任何完整 API Key、OAuth Token 或对话 Prompt 原文。 |
+| **NFR-01** | **端到端密文与凭证脱敏** | `magpie.dwy520ryj.xin` 中继全程仅在内存转发密文帧；解密后的快照与会话摘要只含掩码标识（如 `sk-p…x9Qa`），不含任何完整 API Key、OAuth Token 或对话 Prompt 原文。 |
 | **NFR-02** | **推理网关零阻塞** | `hooks.ts` 内部无异步 I/O 等待，不影响本机 Agent 正常对话请求速度。 |
 | **NFR-03** | **宿主机供应商唯一白名单红线** | **实机联调全程仅对 `Command Code Plan`（`commandcode-plan`）执行过切换、测速、发请求或配置修改；本机其余所有供应商配置 0 改动、账号状态 0 变动、配额 0 消耗，且验收完毕后已将本机还原至初始状态。** |
 
 ## 6. 最终交付与发行包签收单（Sign-off Checklist）
 
 - [ ] 全仓 `tsc --noEmit` 与 `bun test` 正常流程自动化门禁全部运行通过。
-- [ ] **iOS 模拟器（Xcode Simulator）** 实际启动运行，按 `TC-01`–`TC-10` 与 `UI-G01`–`UI-A01` 跑通全部正常流程案例，**100% 验收通过**。
-- [ ] **Android 模拟器（Android Emulator）** 实际启动运行，按 `TC-01`–`TC-10` 与 `UI-G01`–`UI-A01` 跑通全部正常流程案例，**100% 验收通过**。
+- [ ] **线上中继服务部署完成**：`packages/relay` 已正式部署并常驻运行于 **`magpie.dwy520ryj.xin`**（HTTPS `/health` 与 WSS 验证连通，插件与 App 默认指向该域名）。
+- [ ] **iOS 模拟器（Xcode Simulator）** 连入线上 `magpie.dwy520ryj.xin`，按 `TC-01`–`TC-10` 与 `UI-G01`–`UI-A01` 跑通全部正常流程案例，**100% 验收通过**。
+- [ ] **Android 模拟器（Android Emulator）** 连入线上 `magpie.dwy520ryj.xin`，按 `TC-01`–`TC-10` 与 `UI-G01`–`UI-A01` 跑通全部正常流程案例，**100% 验收通过**。
 - [ ] 严格遵守 **`NFR-01` 至 `NFR-03` 红线**（实机仅操作了 `Command Code Plan` 供应商，其余供应商零触碰，且验收后现场已完整还原）。
 - [ ] **iOS TestFlight 正式发布成功**：已按 `docs/IOS_RELEASE_CONFIG.md`（`xin.dwy520ryj.magpiemobile`，App ID `6842041094`）完成正式构建签名并成功上传至 **App Store Connect / TestFlight**。
 - [ ] **Android APK 正式安装包产出就绪**：已在仓库本地输出独立签名的可安装 Release 包（`dist/magpie-mobile-release.apk`，无需 Agent 执行安卓真机安装）。
