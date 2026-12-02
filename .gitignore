@@ -14,7 +14,10 @@ build/
 .expo/
 apps/mobile/ios/
 apps/mobile/android/
+*.apk
+*.ipa
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key

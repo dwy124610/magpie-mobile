@@ -1,0 +1,79 @@
+import { z } from 'zod';
+import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
+
+const none = z.strictObject({});
+const name = z.string().trim().min(1).max(80);
+const agent = { agentId: id, slotId: id.optional() };
+const alias = z.string().trim().max(80).optional();
+
+export const actionSchemas = {
+  'state.getNow': none,
+  'trace.subscribe': none,
+  'trace.unsubscribe': none,
+  'agent.setModel': z.strictObject({ ...agent, model: z.string().max(512) }),
+  'agent.setEffort': z.strictObject({ ...agent, effort: id }),
+  'agent.setServiceTier': z.strictObject({ agentId: id, tier: z.union([z.literal('off'), serviceTierSchema]) }),
+  'profile.apply': z.strictObject({ name }),
+  'profile.saveCurrent': z.strictObject({ name }),
+  'profile.delete': z.strictObject({ name }),
+  'seat.unrest': z.strictObject({ restKey: id }),
+  'group.create': z.strictObject({ kind: z.union([z.literal('blank'), templateKind]), name: name.optional() }),
+  'group.update': z.strictObject({
+    groupId: id, name: name.optional(), strategy: id, classifierModel: id.optional(),
+    intentSureThreshold: z.number().min(0).max(1).optional(), rules: z.array(routingRuleSchema).max(100),
+    members: z.array(z.strictObject({ target: id, pinnedAccountPin: id.optional(), enabled: z.boolean(), weight: z.number().min(0).optional() })).max(100),
+  }),
+  'group.delete': z.strictObject({ groupId: id }),
+  'quota.spendReset': z.strictObject({ accountPin: id, window: id.optional() }),
+  'quota.setAutoReset': z.strictObject({ accountPin: id, enabled: z.boolean() }),
+  'account.checkin': z.strictObject({ accountPin: id.optional() }),
+  'quota.refresh': z.strictObject({ providerId: id.optional() }),
+  'provider.setPoolAndPolicy': z.strictObject({
+    providerId: id, poolStrategy: id.optional(), accountWeights: z.record(id, z.number().min(0)).optional(),
+    limitRestOff: z.boolean().optional(), restCapOff: z.boolean().optional(),
+  }),
+  'account.test': z.strictObject({ accountPin: id, model: id.optional() }),
+  'account.update': z.strictObject({ accountPin: id, enabled: z.boolean().optional(), alias }),
+  'provider.addApiKey': z.strictObject({ presetId: id, apiKey: z.string().trim().min(1).max(4096), alias }),
+  'device.unbindSelf': z.strictObject({ mobileId: transportId }),
+};
+export type ActionMethod = keyof typeof actionSchemas;
+export type ActionParams<M extends ActionMethod> = z.infer<(typeof actionSchemas)[M]>;
+export type Action = { [M in ActionMethod]: { method: M; params: ActionParams<M> } }[ActionMethod];
+
+export function parseAction(method: string, params: unknown): Action | undefined {
+  if (!Object.hasOwn(actionSchemas, method)) return;
+  const result = actionSchemas[method as ActionMethod].safeParse(params);
+  if (result.success) return { method, params: result.data } as Action;
+}
+
+export const errorCodeSchema = z.enum(['BAD_REQUEST', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'UNAVAILABLE', 'HOST_ERROR']);
+export type RpcErrorCode = z.infer<typeof errorCodeSchema>;
+export const rpcErrorSchema = z.strictObject({ code: errorCodeSchema, message: z.string().max(300) });
+export const resultSchema = z.strictObject({
+  snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
+  latencyMs: z.number().min(0).optional(), errorText: z.string().max(300).optional(),
+});
+export type RpcResult = z.infer<typeof resultSchema>;
+export const stateSyncSchema = z.union([
+  z.strictObject({ full: snapshotSchema, revision: count }).refine(({ full, revision }) => full.revision === revision),
+  z.strictObject({ patch: snapshotPatchSchema, revision: count }),
+]);
+export const traceBatchSchema = z.strictObject({ inFlightCount: count, items: z.array(traceItemSchema).max(200) });
+export type TraceBatch = z.infer<typeof traceBatchSchema>;
+const header = { channel: transportId, seq: count.min(1) };
+export const channelHelloSchema = z.strictObject({ kind: z.literal('hello'), nonce: transportId });
+export const channelReadySchema = z.strictObject({ kind: z.literal('ready'), nonce: transportId, channel: transportId });
+export const rpcCallSchema = z.strictObject({ kind: z.literal('call'), ...header, id: transportId, method: id, params: z.unknown() });
+export const rpcReplySchema = z.union([
+  z.strictObject({ kind: z.literal('result'), ...header, id: transportId, result: resultSchema }),
+  z.strictObject({ kind: z.literal('result'), ...header, id: transportId, error: rpcErrorSchema }),
+]);
+export const rpcEventSchema = z.union([
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('state.sync'), params: stateSyncSchema }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),
+]);
+export type RpcReply = z.infer<typeof rpcReplySchema>;
+export type RpcEvent = z.infer<typeof rpcEventSchema>;
+export type Event = RpcEvent extends infer E ? E extends RpcEvent ? Pick<E, 'method' | 'params'> : never : never;

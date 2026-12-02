@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macIdForKey, pairProof, parseAction, parsePairUri,
+  randomId, randomSecret, signRelayChallenge, signingPublicKey, verifyRelayChallenge, xPublicKey,
+} from './index';
+
+describe('cross-platform protocol', () => {
+  test('pairs by QR across UTF-8 names and derives the same session key', () => {
+    const macId = randomId();
+    const mobileId = randomId();
+    const macKey = randomSecret();
+    const mobileKey = randomSecret();
+    const link = { v: 1 as const, relay: DEFAULT_RELAY, macId, otp: randomSecret(), pub: xPublicKey(macKey), name: '开发 Mac & 测试' };
+    expect(parsePairUri(createPairUri(link))).toEqual(link);
+    const atPhone = deriveSessionKey(mobileKey, link.pub, macId, mobileId);
+    const atMac = deriveSessionKey(macKey, xPublicKey(mobileKey), macId, mobileId);
+    expect(atPhone).toEqual(atMac);
+    const event = { kind: 'result', message: '状态已经更新' };
+    const frame = encrypt(atMac, macId, mobileId, event);
+    expect(JSON.stringify(frame)).not.toContain(event.message);
+    expect(decrypt(atPhone, frame, macId, mobileId)).toEqual(event);
+    const other = randomId();
+    expect(() => decrypt(atPhone, { ...frame, senderId: other }, other, mobileId)).toThrow();
+  });
+  test('binds the Mac room identity to its signing key and the pair proof to the mobile key', () => {
+    const signingKey = randomSecret();
+    const publicKey = signingPublicKey(signingKey);
+    const macId = macIdForKey(publicKey);
+    const nonce = randomId();
+    expect(verifyRelayChallenge(publicKey, macId, nonce, signRelayChallenge(signingKey, macId, nonce))).toBe(true);
+    const otp = randomSecret();
+    const device = { mobileId: randomId(), deviceName: '测试手机', mobilePubKey: xPublicKey(randomSecret()) };
+    expect(pairProof(otp, macId, device)).not.toBe(pairProof(otp, macId, { ...device, mobilePubKey: xPublicKey(randomSecret()) }));
+  });
+  test('validates allowed phone-to-Mac actions by method', () => {
+    const changes = { providerId: 'example', accountWeights: { seat: 2 }, limitRestOff: false };
+    expect(parseAction('provider.setPoolAndPolicy', changes)).toEqual({ method: 'provider.setPoolAndPolicy', params: changes });
+    expect(parseAction('group.update', { groupId: 'g', strategy: 'order', intentSureThreshold: 2, rules: [], members: [] })).toBeUndefined();
+    expect(parseAction('state.getNow', { raw: 'not a field' })).toBeUndefined();
+  });
+});

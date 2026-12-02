@@ -1,0 +1,17 @@
+{
+  "name": "magpie-mobile",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "relay": "bun run --cwd packages/relay start",
+    "mobile": "bun run --cwd apps/mobile start"
+  },
+  "devDependencies": {
+    "@magpie-mobile/protocol": "workspace:*",
+    "@types/bun": "^1.3.0",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "types": ["bun"]
+  },
+  "include": ["packages/**/*.ts", "apps/mobile/**/*.ts", "apps/mobile/**/*.tsx", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "**/node_modules", "**/dist", "apps/mobile/android", "apps/mobile/ios"]
+}

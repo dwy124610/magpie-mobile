@@ -1,0 +1,76 @@
+import { z } from 'zod';
+import { bytes32, snapshotSchema, timestamp, transportId } from './state';
+
+export const DEFAULT_RELAY = 'wss://magpie.dwy520ryj.xin';
+export const OTP_TTL = 60;
+export const MAX_ENVELOPE_BYTES = 2 * 1024 * 1024;
+export const envelopeSchema = z.strictObject({
+  v: z.literal(1), senderId: transportId, targetId: transportId,
+  iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/),
+  ct: z.string().min(22).max(MAX_ENVELOPE_BYTES - 256).regex(/^[A-Za-z0-9_-]+$/),
+});
+export type EncryptedEnvelope = z.infer<typeof envelopeSchema>;
+
+export const pairLinkSchema = z.strictObject({
+  v: z.literal(1), relay: z.string().url().max(512), macId: transportId,
+  otp: bytes32, pub: bytes32, name: z.string().min(1).max(128),
+});
+export type PairLink = z.infer<typeof pairLinkSchema>;
+
+export function normalizeRelay(value: string): string {
+  const target = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
+  if ((target.protocol !== 'wss:' && !(target.protocol === 'ws:' && loopback)) ||
+    target.username || target.password || target.search || target.hash || target.pathname !== '/') {
+    throw new Error('中继地址必须是安全的 WebSocket 地址');
+  }
+  return target.origin;
+}
+export function relayHttp(relay: string): string {
+  return normalizeRelay(relay).replace(/^ws/, 'http');
+}
+export function createPairUri(input: PairLink): string {
+  const { v, relay, macId, otp, pub, name } = pairLinkSchema.parse(input);
+  const entries = { v: String(v), relay: normalizeRelay(relay), macId, otp, pub, name };
+  return `magpie-mobile://pair?${Object.entries(entries).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')}`;
+}
+export function parsePairUri(uri: string): PairLink {
+  const parsed = new URL(uri.trim());
+  if (parsed.protocol !== 'magpie-mobile:' || parsed.host !== 'pair' || (parsed.pathname && parsed.pathname !== '/') ||
+    parsed.hash || parsed.username || parsed.password || parsed.searchParams.get('v') !== '1') {
+    throw new Error('这不是 Magpie 的配对链接');
+  }
+  const { relay, ...data } = pairLinkSchema.parse({ v: 1, relay: parsed.searchParams.get('relay'),
+    macId: parsed.searchParams.get('macId'), otp: parsed.searchParams.get('otp'),
+    pub: parsed.searchParams.get('pub'), name: parsed.searchParams.get('name') });
+  return { ...data, relay: normalizeRelay(relay) };
+}
+
+const type = z.literal;
+const device = { mobileId: transportId, deviceName: z.string().trim().min(1).max(80), mobilePubKey: bytes32 };
+export const pairClaimSchema = z.strictObject({ macId: transportId, otp: bytes32, ...device, proof: bytes32 });
+export type PairClaim = z.infer<typeof pairClaimSchema>;
+export const pairWelcomeSchema = z.strictObject({ accessToken: bytes32, snapshot: snapshotSchema });
+export const pairAcceptedSchema = z.strictObject({ accepted: z.literal(true), encryptedWelcome: envelopeSchema });
+const deviceAuthorization = z.strictObject({ mobileId: transportId, authHash: bytes32 });
+export const macAuthSchema = z.strictObject({
+  type: type('mac.authenticate'), publicKey: bytes32, signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/),
+});
+export const mobileAuthSchema = z.strictObject({ type: type('mobile.authenticate'), mobileId: transportId, accessToken: bytes32 });
+export const macControlSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: type('mobile.authorizations'), devices: z.array(deviceAuthorization).max(100) }),
+  z.strictObject({ type: type('mobile.revoke'), mobileId: transportId }),
+  z.strictObject({ type: type('pair.registerOtp'), otpHash: bytes32, ttlSec: type(OTP_TTL), requestId: transportId }),
+  z.strictObject({ type: type('pair.accept'), mobileId: transportId, claimId: transportId, authHash: bytes32, encryptedWelcome: envelopeSchema }),
+  z.strictObject({ type: type('pair.reject'), claimId: transportId }),
+]);
+export const relayControlSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: type('relay.challenge'), nonce: transportId }),
+  z.strictObject({ type: type('relay.authenticated') }),
+  z.strictObject({ type: type('mac.presence'), online: z.boolean() }),
+  z.strictObject({ type: type('mobile.presence'), mobileId: transportId, online: z.boolean() }),
+  z.strictObject({ type: type('device.revoked') }),
+  z.strictObject({ type: type('pair.otpRegistered'), requestId: transportId, expiresAt: timestamp }),
+  z.strictObject({ type: type('pair.request'), claimId: transportId, otpHash: bytes32, ...device, proof: bytes32 }),
+]);
+export type RelayControl = z.infer<typeof relayControlSchema>;

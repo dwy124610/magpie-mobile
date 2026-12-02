@@ -1,0 +1,3 @@
+[install]
+# Expo autolinking and Gradle composite builds require a single native module path.
+linker = "hoisted"
