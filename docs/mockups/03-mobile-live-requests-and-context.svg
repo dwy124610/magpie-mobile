@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="170" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="178" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="295" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="192" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="205" cy="99" r="4.5" fill="#10b981"/>
+    <text x="216" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="194" y="138" font-size="18" font-weight="700" fill="#0f172a">实时路由</text>
+    <rect x="178" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="178" y1="590" x2="502" y2="590" stroke="#e2e8f0"/>
+    <circle cx="216" cy="606" r="5" fill="#64748b"/><text x="216" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">控制台</text><circle cx="298" cy="606" r="5" fill="#2563eb"/><text x="298" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">实时路由</text><circle cx="380" cy="606" r="5" fill="#64748b"/><text x="380" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">额度用量</text><circle cx="462" cy="606" r="5" fill="#64748b"/><text x="462" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="194" y="150" width="292" height="30" rx="15" fill="#e2e8f0"/>
+  <rect x="197" y="153" width="142" height="24" rx="12" fill="#ffffff"/>
+  <text x="268" y="169" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">实时请求</text>
+  <text x="414" y="169" font-size="12" fill="#475569" text-anchor="middle">路由状态</text>
+
+  <rect x="194" y="190" width="292" height="26" rx="8" fill="#dbeafe"/>
+  <text x="206" y="207" font-size="11" font-weight="600" fill="#1d4ed8">⚡ 2 笔请求生成中 · 实时监听</text>
+
+  <rect x="194" y="224" width="54" height="24" rx="12" fill="#0f172a"/>
+  <text x="221" y="240" font-size="10" font-weight="600" fill="#ffffff" text-anchor="middle">全部</text>
+  <rect x="254" y="224" width="86" height="24" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="297" y="240" font-size="10" fill="#334155" text-anchor="middle">仅异常/重试</text>
+  <rect x="346" y="224" width="84" height="24" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="388" y="240" font-size="10" fill="#334155" text-anchor="middle">Claude Code</text>
+
+  <rect x="194" y="258" width="292" height="72" rx="12" fill="#ffffff" stroke="#93c5fd"/>
+  <rect x="206" y="268" width="76" height="18" rx="9" fill="#dbeafe"/>
+  <text x="244" y="281" font-size="10" font-weight="600" fill="#1d4ed8" text-anchor="middle">● 生成中 1.4s</text>
+  <text x="292" y="281" font-size="10" font-weight="700" fill="#b45309">⚡ Fast</text>
+  <text x="206" y="302" font-size="12" font-weight="700" fill="#0f172a">Claude Code · orca/yt-erp</text>
+  <text x="206" y="320" font-size="11" fill="#475569">➔ anthropic/claude-opus-4</text>
+
+  <rect x="194" y="340" width="292" height="106" rx="12" fill="#fffbeb" stroke="#fcd34d"/>
+  <rect x="206" y="350" width="64" height="18" rx="9" fill="#f59e0b"/>
+  <text x="238" y="363" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">Failover</text>
+  <text x="206" y="384" font-size="12" font-weight="700" fill="#0f172a">Codex · magpie-mobile</text>
+  <text x="206" y="402" font-size="11" fill="#b45309">1. claude#主力号 (429 限流) ➔</text>
+  <text x="206" y="418" font-size="11" font-weight="600" fill="#15803d">2. deepseek/deepseek-v4 (200 成功)</text>
+  <text x="206" y="436" font-size="10" fill="#64748b">TTFT 280ms · 1.9s · 12.4k tok · $0.02 · 🛡️ 脱敏 2 处</text>
+
+  <rect x="194" y="456" width="292" height="76" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <rect x="206" y="466" width="38" height="18" rx="9" fill="#dcfce7"/>
+  <text x="225" y="479" font-size="10" font-weight="700" fill="#15803d" text-anchor="middle">200</text>
+  <text x="206" y="500" font-size="12" font-weight="600" fill="#0f172a">Cursor · botark ➔ openai/gpt-5.5</text>
+  <text x="206" y="518" font-size="10" fill="#64748b">TTFT 190ms · 0.8s · 4.1k tok · $0.01</text>
+
+  <g filter="url(#shadow)">
+    <rect x="690" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="698" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="815" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="712" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="725" cy="99" r="4.5" fill="#10b981"/>
+    <text x="736" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="714" y="138" font-size="18" font-weight="700" fill="#0f172a">实时路由</text>
+    <rect x="698" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="698" y1="590" x2="1022" y2="590" stroke="#e2e8f0"/>
+    <circle cx="736" cy="606" r="5" fill="#64748b"/><text x="736" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">控制台</text><circle cx="818" cy="606" r="5" fill="#2563eb"/><text x="818" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">实时路由</text><circle cx="900" cy="606" r="5" fill="#64748b"/><text x="900" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">额度用量</text><circle cx="982" cy="606" r="5" fill="#64748b"/><text x="982" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="698" y="48" width="324" height="544" rx="31" fill="#0f172a" fill-opacity="0.38"/>
+  <rect x="698" y="168" width="324" height="424" rx="24" fill="#ffffff"/>
+  <rect x="840" y="178" width="40" height="4" rx="2" fill="#cbd5e1"/>
+  <text x="718" y="208" font-size="15" font-weight="700" fill="#0f172a">单笔请求路由详情</text>
+  <rect x="942" y="193" width="60" height="20" rx="10" fill="#fef3c7"/>
+  <text x="972" y="207" font-size="10" font-weight="700" fill="#b45309" text-anchor="middle">⚡ Fast</text>
+
+  <rect x="716" y="222" width="288" height="96" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="728" y="242" font-size="12" font-weight="700" fill="#0f172a">上下文窗口占用 (142k / 200k · 71%)</text>
+  <rect x="728" y="254" width="32" height="14" rx="3" fill="#3b82f6"/>
+  <rect x="762" y="254" width="46" height="14" rx="3" fill="#8b5cf6"/>
+  <rect x="810" y="254" width="110" height="14" rx="3" fill="#10b981"/>
+  <rect x="922" y="254" width="68" height="14" rx="3" fill="#f59e0b"/>
+  <text x="728" y="286" font-size="10" fill="#475569">● 系统 12%   ● 工具定义 18%</text>
+  <text x="728" y="304" font-size="10" fill="#475569">● 缓存命中 48%   ● 对话历史 22%</text>
+
+  <rect x="716" y="328" width="288" height="62" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="728" y="348" font-size="11" font-weight="700" fill="#64748b">意图路由命中</text>
+  <text x="728" y="370" font-size="12" font-weight="600" fill="#0f172a">规则：编写或修复测试（Jev 把握度 86%）</text>
+
+  <rect x="716" y="400" width="288" height="110" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="728" y="420" font-size="11" font-weight="700" fill="#64748b">逐跳尝试轨迹</text>
+  <text x="728" y="446" font-size="11" fill="#b45309">1. claude#主力号 · 429 限流 · 110ms</text>
+  <text x="728" y="472" font-size="11" font-weight="600" fill="#15803d">2. deepseek/deepseek-v4 · 200 · TTFT 280ms</text>
+  <text x="728" y="494" font-size="10" fill="#64748b">输入 11.2k (缓存 8.4k) · 输出 1.2k · 花费 $0.02</text>
+</svg>

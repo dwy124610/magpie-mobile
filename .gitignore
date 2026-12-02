@@ -1,0 +1,35 @@
+# macOS & IDE
+.DS_Store
+.idea/
+.vscode/
+\${CBM_CACHE_DIR}/
+
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+.turbo/
+
+# Expo & React Native
+.expo/
+apps/mobile/ios/
+apps/mobile/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Cloudflare Wrangler
+.wrangler/
+.dev.vars
+
+# Secrets & Logs
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.lock
+!bun.lock
+!bun.lockb

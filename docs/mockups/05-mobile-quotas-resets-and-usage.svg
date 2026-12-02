@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="170" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="178" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="295" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="192" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="205" cy="99" r="4.5" fill="#10b981"/>
+    <text x="216" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="194" y="138" font-size="18" font-weight="700" fill="#0f172a">额度用量</text>
+    <rect x="178" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="178" y1="590" x2="502" y2="590" stroke="#e2e8f0"/>
+    <circle cx="216" cy="606" r="5" fill="#64748b"/><text x="216" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">控制台</text><circle cx="298" cy="606" r="5" fill="#64748b"/><text x="298" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">实时路由</text><circle cx="380" cy="606" r="5" fill="#2563eb"/><text x="380" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">额度用量</text><circle cx="462" cy="606" r="5" fill="#64748b"/><text x="462" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="344" y="78" width="74" height="26" rx="13" fill="#2563eb"/>
+  <text x="381" y="95" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">一键签到</text>
+  <rect x="424" y="78" width="60" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="454" y="95" font-size="11" fill="#334155" text-anchor="middle">↻ 刷新</text>
+
+  <rect x="194" y="150" width="292" height="30" rx="15" fill="#e2e8f0"/>
+  <rect x="197" y="153" width="142" height="24" rx="12" fill="#ffffff"/>
+  <text x="268" y="169" font-size="12" font-weight="600" fill="#0f172a" text-anchor="middle">订阅配额</text>
+  <text x="414" y="169" font-size="12" fill="#475569" text-anchor="middle">用量账单</text>
+
+  <rect x="194" y="192" width="292" height="148" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="208" y="216" font-size="13" font-weight="700" fill="#0f172a">Codex · Plus 主力号</text>
+  <text x="208" y="238" font-size="11" font-weight="600" fill="#ef4444">96% 已用</text>
+  <text x="472" y="238" font-size="11" fill="#64748b" text-anchor="end">5h 窗口 · ↻ 1h 12m</text>
+  <rect x="208" y="246" width="264" height="8" rx="4" fill="#fee2e2"/>
+  <rect x="208" y="246" width="252" height="8" rx="4" fill="#ef4444"/>
+  <rect x="206" y="266" width="268" height="62" rx="9" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="216" y="286" font-size="11" font-weight="600" fill="#1e3a8a">🎫 重置卡 ×2（5h×1 · 周×1 · 11/10到期）</text>
+  <text x="216" y="312" font-size="11" fill="#334155">● 临期自动用: 已开启</text>
+  <rect x="386" y="294" width="80" height="26" rx="7" fill="#2563eb"/>
+  <text x="426" y="311" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">使用重置卡</text>
+
+  <rect x="194" y="352" width="292" height="106" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="208" y="376" font-size="13" font-weight="700" fill="#0f172a">GLM Coding Plan</text>
+  <rect x="372" y="361" width="102" height="20" rx="10" fill="#dcfce7"/>
+  <text x="423" y="375" font-size="10" font-weight="600" fill="#15803d" text-anchor="middle">✓ 今日已签 · 5天</text>
+  <text x="208" y="400" font-size="11" font-weight="600" fill="#10b981">42% 已用 · ↻ 2h 15m</text>
+  <rect x="208" y="410" width="264" height="8" rx="4" fill="#e2e8f0"/>
+  <rect x="208" y="410" width="112" height="8" rx="4" fill="#10b981"/>
+  <text x="208" y="442" font-size="11" fill="#64748b">底部点击「使用重置卡」将弹出选窗二次确认抽屉</text>
+
+  <g filter="url(#shadow)">
+    <rect x="690" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="698" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="815" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="712" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="725" cy="99" r="4.5" fill="#10b981"/>
+    <text x="736" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="714" y="138" font-size="18" font-weight="700" fill="#0f172a">用量账单</text>
+    <rect x="698" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="698" y1="590" x2="1022" y2="590" stroke="#e2e8f0"/>
+    <circle cx="736" cy="606" r="5" fill="#64748b"/><text x="736" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">控制台</text><circle cx="818" cy="606" r="5" fill="#64748b"/><text x="818" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">实时路由</text><circle cx="900" cy="606" r="5" fill="#2563eb"/><text x="900" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">额度用量</text><circle cx="982" cy="606" r="5" fill="#64748b"/><text x="982" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="714" y="150" width="292" height="28" rx="14" fill="#e2e8f0"/>
+  <text x="760" y="168" font-size="11" fill="#475569" text-anchor="middle">今日</text>
+  <rect x="810" y="153" width="96" height="22" rx="11" fill="#ffffff"/>
+  <text x="858" y="168" font-size="11" font-weight="600" fill="#0f172a" text-anchor="middle">近 7 天</text>
+  <text x="956" y="168" font-size="11" fill="#475569" text-anchor="middle">近 30 天</text>
+
+  <rect x="714" y="188" width="292" height="140" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="726" y="208" font-size="12" font-weight="700" fill="#0f172a">每日消耗趋势</text>
+  <rect x="856" y="194" width="138" height="20" rx="10" fill="#dbeafe"/>
+  <text x="925" y="208" font-size="10" font-weight="600" fill="#1d4ed8" text-anchor="middle">已选 12/01 · 再点恢复</text>
+  <rect x="734" y="256" width="22" height="50" rx="4" fill="#cbd5e1"/>
+  <rect x="772" y="242" width="22" height="64" rx="4" fill="#cbd5e1"/>
+  <rect x="810" y="264" width="22" height="42" rx="4" fill="#cbd5e1"/>
+  <rect x="848" y="248" width="22" height="58" rx="4" fill="#cbd5e1"/>
+  <rect x="886" y="236" width="22" height="70" rx="4" fill="#cbd5e1"/>
+  <rect x="924" y="220" width="22" height="86" rx="4" fill="#2563eb"/>
+  <rect x="962" y="260" width="22" height="46" rx="4" fill="#cbd5e1"/>
+  <text x="935" y="320" font-size="10" font-weight="700" fill="#2563eb" text-anchor="middle">12/01</text>
+
+  <rect x="714" y="338" width="141" height="62" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="726" y="356" font-size="11" fill="#64748b">当日请求</text>
+  <text x="726" y="384" font-size="18" font-weight="700" fill="#0f172a">312</text>
+  <rect x="865" y="338" width="141" height="62" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="877" y="356" font-size="11" fill="#64748b">当日 Token</text>
+  <text x="877" y="384" font-size="18" font-weight="700" fill="#0f172a">3.8M</text>
+
+  <rect x="714" y="408" width="141" height="62" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="726" y="426" font-size="11" fill="#64748b">缓存命中</text>
+  <text x="726" y="454" font-size="18" font-weight="700" fill="#10b981">84%</text>
+  <rect x="865" y="408" width="141" height="62" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="877" y="426" font-size="11" fill="#64748b">当日花费</text>
+  <text x="877" y="454" font-size="18" font-weight="700" fill="#0f172a">$1.85</text>
+
+  <rect x="714" y="480" width="292" height="58" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="726" y="500" font-size="11" font-weight="700" fill="#0f172a">单日模型消耗排行</text>
+  <text x="726" y="522" font-size="11" fill="#334155">1. claude-sonnet-4 ($1.24)   2. deepseek-v4 ($0.61)</text>
+</svg>

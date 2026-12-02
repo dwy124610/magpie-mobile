@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="170" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="178" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="295" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="192" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="205" cy="99" r="4.5" fill="#10b981"/>
+    <text x="216" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="194" y="138" font-size="18" font-weight="700" fill="#0f172a">控制台</text>
+    <rect x="178" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="178" y1="590" x2="502" y2="590" stroke="#e2e8f0"/>
+    <circle cx="216" cy="606" r="5" fill="#2563eb"/><text x="216" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">控制台</text><circle cx="298" cy="606" r="5" fill="#64748b"/><text x="298" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">实时路由</text><circle cx="380" cy="606" r="5" fill="#64748b"/><text x="380" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">额度用量</text><circle cx="462" cy="606" r="5" fill="#64748b"/><text x="462" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="194" y="152" width="92" height="26" rx="13" fill="#2563eb"/>
+  <text x="240" y="169" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">✓ 日常主力档</text>
+  <rect x="292" y="152" width="84" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="334" y="169" font-size="11" fill="#334155" text-anchor="middle">夜间省钱档</text>
+  <rect x="382" y="152" width="88" height="26" rx="13" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="3,2"/>
+  <text x="426" y="169" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">+ 保存当前</text>
+
+  <rect x="194" y="190" width="292" height="168" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="208" y="212" font-size="13" font-weight="700" fill="#0f172a">Claude Code</text>
+  <rect x="296" y="198" width="64" height="18" rx="9" fill="#dbeafe"/>
+  <text x="328" y="210" font-size="10" font-weight="600" fill="#1d4ed8" text-anchor="middle">网关接管中</text>
+  <rect x="208" y="222" width="264" height="30" rx="8" fill="#f1f5f9"/>
+  <text x="218" y="241" font-size="12" font-weight="500" fill="#0f172a">anthropic/claude-opus-4</text>
+  <text x="458" y="241" font-size="13" fill="#64748b">›</text>
+  <rect x="208" y="258" width="194" height="24" rx="12" fill="#f1f5f9"/>
+  <text x="236" y="274" font-size="10" fill="#64748b" text-anchor="middle">low</text>
+  <text x="298" y="274" font-size="10" fill="#64748b" text-anchor="middle">medium</text>
+  <rect x="336" y="260" width="64" height="20" rx="10" fill="#ffffff"/>
+  <text x="368" y="274" font-size="10" font-weight="600" fill="#0f172a" text-anchor="middle">✓ high</text>
+  <rect x="408" y="258" width="64" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="440" y="274" font-size="10" font-weight="700" fill="#b45309" text-anchor="middle">⚡ Fast</text>
+  <rect x="208" y="290" width="264" height="26" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="216" y="307" font-size="11" fill="#334155">↳ 子代理模型: deepseek/deepseek-v4 ›</text>
+  <rect x="208" y="322" width="264" height="26" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="216" y="339" font-size="11" fill="#334155">↳ 轻量后台槽: claude-haiku-4 ›</text>
+
+  <rect x="194" y="368" width="292" height="78" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="208" y="390" font-size="13" font-weight="700" fill="#0f172a">Codex</text>
+  <rect x="208" y="400" width="194" height="30" rx="8" fill="#f1f5f9"/>
+  <text x="218" y="419" font-size="12" fill="#0f172a">openai/gpt-5.5 ›</text>
+  <rect x="408" y="403" width="64" height="24" rx="12" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="440" y="419" font-size="10" font-weight="700" fill="#b45309" text-anchor="middle">⚡ Fast</text>
+
+  <text x="196" y="468" font-size="12" font-weight="700" fill="#475569">最近活跃会话 (Sessions)</text>
+  <rect x="194" y="476" width="292" height="64" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <circle cx="208" cy="496" r="4" fill="#3b82f6"/>
+  <text x="218" y="500" font-size="11" font-weight="600" fill="#0f172a">orca/yt-erp · Claude Code</text>
+  <text x="474" y="500" font-size="11" font-weight="600" fill="#2563eb" text-anchor="end">进行中 · $0.42</text>
+  <circle cx="208" cy="522" r="4" fill="#94a3b8"/>
+  <text x="218" y="526" font-size="11" fill="#475569">magpie-mobile · Codex</text>
+  <text x="474" y="526" font-size="11" fill="#64748b" text-anchor="end">2分钟前 · $0.18</text>
+
+  <g filter="url(#shadow)">
+    <rect x="690" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="698" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="815" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="712" y="86" width="132" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="725" cy="99" r="4.5" fill="#10b981"/>
+    <text x="736" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="714" y="138" font-size="18" font-weight="700" fill="#0f172a">控制台</text>
+    <rect x="698" y="590" width="324" height="42" rx="0" fill="#ffffff"/>
+    <line x1="698" y1="590" x2="1022" y2="590" stroke="#e2e8f0"/>
+    <circle cx="736" cy="606" r="5" fill="#2563eb"/><text x="736" y="624" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">控制台</text><circle cx="818" cy="606" r="5" fill="#64748b"/><text x="818" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">实时路由</text><circle cx="900" cy="606" r="5" fill="#64748b"/><text x="900" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">额度用量</text><circle cx="982" cy="606" r="5" fill="#64748b"/><text x="982" y="624" font-size="11" font-weight="400" fill="#64748b" text-anchor="middle">号池管理</text>
+  </g>
+  <rect x="698" y="48" width="324" height="544" rx="31" fill="#0f172a" fill-opacity="0.38"/>
+  <rect x="698" y="210" width="324" height="382" rx="24" fill="#ffffff"/>
+  <rect x="840" y="220" width="40" height="4" rx="2" fill="#cbd5e1"/>
+  <text x="718" y="250" font-size="15" font-weight="700" fill="#0f172a">切换 Claude Code 模型</text>
+  <rect x="716" y="264" width="288" height="32" rx="8" fill="#f1f5f9"/>
+  <text x="728" y="284" font-size="12" fill="#64748b">🔍 搜索供应商或模型 ID...</text>
+  <rect x="716" y="306" width="288" height="34" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="728" y="327" font-size="12" font-weight="600" fill="#334155">↺ 恢复 Agent 原生默认（断开网关）</text>
+  <text x="718" y="362" font-size="11" font-weight="700" fill="#64748b">Anthropic</text>
+  <text x="724" y="386" font-size="12" font-weight="600" fill="#2563eb">anthropic/claude-opus-4</text>
+  <text x="990" y="386" font-size="13" font-weight="700" fill="#2563eb" text-anchor="end">✓</text>
+  <text x="724" y="412" font-size="12" fill="#0f172a">anthropic/claude-sonnet-4</text>
+  <text x="718" y="444" font-size="11" font-weight="700" fill="#64748b">DeepSeek</text>
+  <text x="724" y="468" font-size="12" fill="#0f172a">deepseek/deepseek-v4</text>
+  <text x="724" y="494" font-size="12" fill="#0f172a">deepseek/deepseek-r1</text>
+</svg>

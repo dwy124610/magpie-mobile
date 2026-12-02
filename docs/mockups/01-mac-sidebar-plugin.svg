@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="130" y="55" width="940" height="570" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect x="130" y="55" width="210" height="570" rx="16" fill="#1e293b"/>
+    <circle cx="154" cy="79" r="6" fill="#ef4444"/><circle cx="174" cy="79" r="6" fill="#f59e0b"/><circle cx="194" cy="79" r="6" fill="#10b981"/>
+    <text x="154" y="130" font-size="13" fill="#cbd5e1">Agents</text>
+    <text x="154" y="164" font-size="13" fill="#cbd5e1">Providers</text>
+    <text x="154" y="198" font-size="13" fill="#cbd5e1">Routing</text>
+    <text x="154" y="232" font-size="13" fill="#cbd5e1">Usage</text>
+    <text x="154" y="280" font-size="11" font-weight="600" fill="#64748b">PLUGINS</text>
+    <rect x="142" y="294" width="186" height="36" rx="8" fill="#334155"/>
+    <text x="158" y="317" font-size="13" font-weight="600" fill="#ffffff">移动端绑定</text>
+    <circle cx="312" cy="312" r="4.5" fill="#10b981"/>
+
+    <text x="376" y="106" font-size="22" font-weight="700" fill="#0f172a">移动端绑定</text>
+    <rect x="502" y="86" width="226" height="28" rx="14" fill="#dcfce7"/>
+    <circle cx="518" cy="100" r="4.5" fill="#10b981"/>
+    <text x="530" y="104" font-size="12" font-weight="600" fill="#166534">已连接加密中继 · MacBook-Pro</text>
+
+    <g filter="url(#cardShadow)">
+      <rect x="535" y="138" width="330" height="276" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <rect x="625" y="160" width="150" height="150" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+      <rect x="640" y="175" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="726" y="175" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="640" y="261" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="684" y="195" width="32" height="68" fill="#0f172a"/>
+      <rect x="665" y="220" width="76" height="24" fill="#0f172a"/>
+      <text x="700" y="336" font-size="12" fill="#64748b" text-anchor="middle">54 秒后自动失效（单次核销）</text>
+      <rect x="615" y="352" width="170" height="38" rx="9" fill="#2563eb"/>
+      <text x="700" y="376" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">刷新配对二维码</text>
+    </g>
+
+    <g filter="url(#cardShadow)">
+      <rect x="376" y="438" width="658" height="156" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="400" y="468" font-size="14" font-weight="700" fill="#0f172a">已授权移动设备 (2)</text>
+      <line x1="400" y1="484" x2="1010" y2="484" stroke="#f1f5f9"/>
+      <text x="400" y="514" font-size="13" font-weight="600" fill="#0f172a">iPhone 16 Pro</text>
+      <text x="515" y="514" font-size="12" fill="#10b981">● 刚刚在线</text>
+      <rect x="942" y="494" width="66" height="28" rx="7" fill="#ffffff" stroke="#ef4444"/>
+      <text x="975" y="513" font-size="12" font-weight="600" fill="#ef4444" text-anchor="middle">解绑</text>
+      <line x1="400" y1="536" x2="1010" y2="536" stroke="#f1f5f9"/>
+      <text x="400" y="566" font-size="13" font-weight="600" fill="#0f172a">Pixel 9</text>
+      <text x="515" y="566" font-size="12" fill="#64748b">2 小时前活跃</text>
+      <rect x="942" y="546" width="66" height="28" rx="7" fill="#ffffff" stroke="#ef4444"/>
+      <text x="975" y="565" font-size="12" font-weight="600" fill="#ef4444" text-anchor="middle">解绑</text>
+    </g>
+  </g>
+</svg>
