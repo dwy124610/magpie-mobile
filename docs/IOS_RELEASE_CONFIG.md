@@ -23,6 +23,16 @@ Apple Team：`wenyu dong`（Account Holder：dongwenyu813@gmail.com）
 
 命名风格与同账号项目一致：反转域名前缀 `xin.dwy520ryj.*`（如 `xin.dwy520ryj.bagdesign`、`xin.dwy520ryj.youyu`）。
 
+## 1.1 App Icon
+
+| 参数 | 值 |
+| --- | --- |
+| 主图标文件 | [`docs/assets/app-icon-1024.png`](./assets/app-icon-1024.png) |
+| 规格 | `1024 × 1024` PNG、RGB、无 alpha、直角、满幅 |
+| 桌面显示名 | `Magpie`（`CFBundleDisplayName`） |
+
+构图沿用 Magpie 桌面端的喜鹊剪影，蓝底白鸟，作为移动伴侣端识别。iOS 工程落地时把该文件放进 `AppIcon`（Single Size 1024）。App Store Connect **没有**独立的 iOS 应用图标上传口，门户应用列表 / TestFlight / App Store 上的图标来自 IPA 内的 Asset Catalog；第一次正式构建上传并处理完成后会自动替换当前占位图。
+
 ## 2. 签名证书与 Provisioning Profile
 
 本机钥匙串**复用**已有有效 Distribution 证书，未吊销、未新签发。

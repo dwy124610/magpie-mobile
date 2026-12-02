@@ -12,6 +12,7 @@
 - **验收测试与交付标准（ACCEPTANCE v1.8）**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md)（正常主流程双端模拟器验收案例、UI 核查清单、`Command Code Plan` 唯一供应商红线、`magpie.dwy520ryj.xin` 线上部署及 TestFlight / APK 发行标准）
 - **iOS 发布与 TestFlight 配置参数**：[`docs/IOS_RELEASE_CONFIG.md`](./docs/IOS_RELEASE_CONFIG.md)
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/)
+- **iOS / App Store 应用图标**：[`docs/assets/app-icon-1024.png`](./docs/assets/app-icon-1024.png)（1024×1024，无透明通道）
 
 ## 目录结构（Bun Workspaces Monorepo）
 
