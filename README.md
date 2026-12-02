@@ -7,6 +7,7 @@
 - **产品需求文档（PRD v1.3 封板版）**：[`docs/PRD.md`](./docs/PRD.md)（5 大 Epic、16 条 INVEST 用户故事与 Given-When-Then 验收准则）
 - **系统与页面详细设计（DESIGN v1.6 封板版）**：[`docs/DESIGN.md`](./docs/DESIGN.md)（四包 Monorepo 架构、`@noble` X25519 + AES-256-GCM 端到端加密协议、双向 RPC 契约、逐页布局与字段级数据源映射表、非功能性设计及全套 UI 示例图）
 - **验收测试与交付标准（ACCEPTANCE v1.4 封板版）**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md)（自动化门禁、功能验收用例、逐页视觉控件与数据绑定核查清单、零明文安全红线）
+- **iOS 发布与 TestFlight 配置**：[`docs/IOS_RELEASE_CONFIG.md`](./docs/IOS_RELEASE_CONFIG.md)（Team ID、Bundle ID、`ascAppId`、Provisioning Profile、API Key 引用与一键上传命令）
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/)
 
 ## 计划目录结构（Bun Workspaces Monorepo）
