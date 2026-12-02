@@ -1,0 +1,60 @@
+import { readFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers';
+import { DEFAULT_RELAY, normalizeRelay } from '@magpie-mobile/protocol';
+import { MobileBridge } from './bridge';
+import { loopbackGateway } from './host/access';
+import { createMagpieHost } from './host';
+import { IdentityStore } from './identity';
+import { lockBridge } from './lock';
+import { serveBindingPage } from './page';
+
+interface Options { relayUrl?: string; port?: number; allowedProvider?: string }
+const later = (fn: () => void, delay: number) => (setTimeout(fn, delay) as unknown as NodeJS.Timeout).unref();
+
+async function start(configDir: string, options: Options, attempts = 20): Promise<void> {
+  try {
+    let gateway: { addr?: string; pid?: number; version?: string } | undefined;
+    try { gateway = JSON.parse(await readFile(join(configDir, 'gateway.json'), 'utf8')); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    // One-shot magpie commands also load the plugin, but must never take the bridge from the serving process.
+    if (gateway?.pid !== process.ppid) {
+      if (attempts > 0) later(() => void start(configDir, options, attempts - 1), 500);
+      return;
+    }
+    const release = lockBridge(configDir);
+    if (!release) {
+      if (attempts > 0) later(() => void start(configDir, options, attempts - 1), 500);
+      return;
+    }
+    try {
+      const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || gateway.addr || '127.0.0.1:3425');
+      const relay = normalizeRelay(options.relayUrl || DEFAULT_RELAY);
+      const port = Number(options.port ?? 45673);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid binding page port');
+      const allowedProvider = (process.env.MAGPIE_MOBILE_ONLY_PROVIDER || options.allowedProvider)?.trim() || undefined;
+      const disk = new IdentityStore(configDir);
+      const host = createMagpieHost({ configDir, gatewayUrl, allowedProvider, pinSalt: disk.current.exchangeKey,
+        exe: process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY });
+      const bridge = new MobileBridge(relay, {
+        macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
+        gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
+      }, disk, host);
+      const page = serveBindingPage(port, bridge);
+      process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
+      bridge.start();
+    } catch (error) { release(); throw error; }
+  } catch {
+    // Do not log upstream exception objects: they may hold raw vendor or config data.
+    console.error('Magpie Mobile：绑定服务未启动，请检查本机端口与插件选项');
+  }
+}
+
+export default {
+  id: 'magpie-plugin-mobile',
+  async server(input: { directory?: string }, options: Options = {}) {
+    later(() => void start(input.directory || process.cwd(), options), 0);
+    return {};
+  },
+};

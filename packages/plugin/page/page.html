@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="{{THEME}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="bridge-session" content="{{CSRF}}"><title>移动端绑定</title><link rel="stylesheet" href="page.css"><script defer src="page.js"></script></head>
+<body><main>
+<header><h1>移动端绑定</h1><span id="relay" class="pill">正在连接加密中继</span></header>
+<p id="hostname" class="muted"></p>
+<section class="card pairing" aria-label="配对二维码">
+  <div class="qr" id="qr-box"><img id="qr" alt="Magpie 手机配对二维码" hidden><span id="qr-placeholder">用手机绑定这台 Mac</span></div>
+  <p id="expires" class="muted">一次性配对，链接 60 秒内有效</p>
+  <button id="refresh">刷新配对二维码</button>
+  <button id="copy" class="link" hidden>复制配对链接</button>
+  <input id="pair-link" type="text" aria-label="配对链接" readonly hidden>
+</section>
+<p id="message" class="muted" aria-live="polite"></p>
+<section class="card devices"><h2 id="device-title">已授权移动设备 (0)</h2><div id="devices"></div></section>
+<dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title">解绑这台设备？</h2><p id="confirm-name"></p><div class="dialog-actions"><button type="button" id="confirm-cancel" class="secondary">取消</button><button type="button" id="confirm-remove" class="danger">解绑</button></div></dialog>
+</main></body></html>
