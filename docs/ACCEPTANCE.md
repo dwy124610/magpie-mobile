@@ -1,21 +1,21 @@
-# Magpie-mobile 验收测试与交付标准文档（ACCEPTANCE v1.5 · 封板定稿版）
+# Magpie-mobile 验收测试与交付标准文档（ACCEPTANCE v1.6 · 封板定稿版）
 
 | 属性 | 内容 |
 | :--- | :--- |
 | **项目名称** | Magpie-mobile |
 | **代码仓库** | `dwy124610/magpie-mobile`（Private） |
 | **关联文档** | `docs/PRD.md`（v1.3）· `docs/DESIGN.md`（v1.6） |
-| **验收环境基线** | 单台 macOS 主机（运行 `yetone/magpie`）+ 本地/云端 Relay + **iOS 模拟器 & Android 模拟器双端实测** |
-| **文档版本** | v1.5（新增 `Command Code Plan` 唯一可操作供应商红线及 iOS/Android 双端真模拟器必过要求） |
+| **验收与交付基线** | 单台 macOS 主机 + **iOS & Android 双端真模拟器全案通过** + **iOS 发布至 TestFlight & Android 产出独立 APK** |
+| **文档版本** | v1.6（补齐 `Command Code Plan` 唯一供应商红线、双端真模拟器必过及 TestFlight / APK 最终产出物要求） |
 | **更新日期** | 2026-12-03 |
 
 ## 1. 验收总则与验证边界
 
 | 类别 | 验收执行约定 |
 | :--- | :--- |
-| **基础运行环境** | 1 台安装了 `yetone/magpie` 的实体 Mac + 本地 `wrangler dev`（或已部署的 Cloudflare Workers）中继 + **Xcode iOS 模拟器（iOS Simulator）与 Android Studio 模拟器（Android Emulator）双端真模拟器运行环境**（禁止仅用浏览器移动端窄屏视口替代）。 |
-| **实机供应商唯一操作红线** | **一票否决红线**：在宿主机真实 Magpie 环境执行联调与验收案例时，**所有读写、切换、测速、发请求、签到、重置、路由组编排与限流策略修改，只允许针对 `Command Code Plan`（如 `commandcode-plan`）这唯一一个供应商及其模型/账号进行操作**！严禁触碰、切换、停用、测速、修改或消耗本机其余任何供应商（如 Claude、Codex/OpenAI、GLM、DeepSeek 等）的真实账号、配置与额度；其余供应商仅允许被动只读展示。验收结束后须将 Agent 配置与 `Command Code Plan` 状态还原至验收前基线；涉及新增/删除虚拟供应商或无真实重置卡的破坏性测试必须在 `HOME=$(mktemp -d)` 独立临时沙盒内完成。 |
-| **双端必验范围** | 必须在 **iOS 模拟器** 和 **Android 模拟器** 两端分别跑通全部验收案例（`TC-01`–`TC-13`）与页面核查清单（`UI-G01`–`UI-A01`），全部验收通过方可签收。 |
+| **基础运行环境** | 1 台安装了 `yetone/magpie` 的实体 Mac + 本地/云端 Relay + **Xcode iOS 模拟器（iOS Simulator）与 Android 模拟器（Android Emulator / AVD）双端真模拟器实测**（禁止仅用浏览器移动端视口替代；若本机缺少构建或模拟器环境由 Agent 自主安装补齐）。 |
+| **实机供应商唯一操作红线** | **一票否决红线**：在宿主机真实 Magpie 环境执行联调与验收案例时，**所有读写、切换、测速、发请求、签到、重置、路由组编排与限流策略修改，只允许针对 `Command Code Plan`（如 `commandcode-plan`）这唯一一个供应商及其模型/账号进行操作**！严禁触碰、切换、停用、测速、修改或消耗本机其余任何供应商（如 Claude、Codex/OpenAI、GLM、DeepSeek 等）的真实账号、配置与额度；其余供应商仅允许被动只读展示。验收结束后须将本机配置与 `Command Code Plan` 还原至验收前基线；涉及新增/删除虚拟供应商或无真实重置卡的破坏性测试必须在 `HOME=$(mktemp -d)` 独立临时沙盒内完成。 |
+| **最终构建与发布产出物** | 1. **iOS 端**：完成正式签名构建并成功上传发布至 **Apple TestFlight**（完成出口合规配置，达到内部测试员可直接安装测试的状态）。2. **Android 端**：完成正式签名构建并在仓库本地目录（如 `dist/magpie-mobile-release.apk`）输出**独立可安装的 Release `.apk` 安装包**（安卓真机安装由用户自行完成，无需 Agent 执行真机安装）。 |
 | **设计开发但免真机验证项** | **多台 Mac 绑定列表与顶栏切换（`US-03` 多机部分）**：完整交付数据结构、顶栏切换抽屉 UI 与会话切换代码，通过单元测试与注入第二台 Mock 机器验证隔离切换逻辑，**免除多台实体 Mac 物理联调**。 |
 | **明确排除项** | 不包含单供应商模型可见性勾选大表、隐私脱敏规则、Library（MCP/Skills）开关、Gateway Keys 管理与桌面浏览器 OAuth 手机内闭环。 |
 
@@ -51,8 +51,6 @@
 
 ## 4. 页面视觉、交互控件与数据源逐页验收清单（iOS & Android 双端核查）
 
-对照 `DESIGN.md` 第 6 章规范，在 **iOS 模拟器与 Android 模拟器**两端逐页核查：
-
 | 验收编号 | 页面元素 / 按钮 | 视觉、交互与数据核对标准 |
 | :--- | :--- | :--- |
 | **UI-G01** | **双端布局、深浅色与离线锁** | iOS 与 Android 模拟器安全区（Safe Area / 状态栏 / 底部手势条）无遮挡错位；深浅色对比度合规；热区 `>= 44×44 pt`；重置卡消耗、删路由组、删 Profile、解绑电脑均具备二次确认；离线态全部写控件统一 `45%` 半透明禁用。 |
@@ -72,12 +70,14 @@
 | **NFR-02** | **密钥与对话正文零出端核验** | 检查解密后的 `MagpieStateSnapshot` 与 `LiveRouteTraceItem`（含 `contextWindow`） | 不含完整 API Key / OAuth Token；`recentSessions` 与 `contextWindow` 绝不含对话 Prompt 原文或代码内容。 |
 | **NFR-03** | **本机权限与按需停推核验** | 检查 `mobile-bridge-state.json` 权限；切出“实时路由”Tab 观察插件网络活动 | 文件权限严格为 `0600`；切出 Tab 后立即停止 `/v1/magpie/trace` 高频轮询。 |
 | **NFR-04** | **网关零阻塞与同步时延核验** | 启用插件下跑请求并实测移动端写操作闭环耗时 | `hooks.ts` 零异步等待不拖慢推理请求；写操作闭环回显耗时 `< 500ms`。 |
-| **NFR-05** | **实机验收供应商唯一白名单红线** | 验收前快照备份宿主机配置基线，验收全程与结束后比对配置变更及请求流水记录 | **实机联调全程仅对 `Command Code Plan`（`commandcode-plan`）执行过切换、测速、发请求或策略操作；其余所有供应商配置 0 改动、账号状态 0 变动、请求与额度 0 消耗，且验收完毕后已将本机还原至验收前初始状态。** |
+| **NFR-05** | **实机验收供应商唯一白名单红线** | 验收前备份宿主机配置基线，验收全程与结束后比对配置变更及请求流水记录 | **实机联调全程仅对 `Command Code Plan`（`commandcode-plan`）执行过切换、测速、发请求或策略操作；其余所有供应商配置 0 改动、账号状态 0 变动、请求与额度 0 消耗，且验收完毕后已将本机还原至验收前初始状态。** |
 
-## 6. 最终交付签收单（Sign-off Checklist）
+## 6. 最终交付与发行包签收单（Sign-off Checklist）
 
 - [ ] 全仓 `tsc --noEmit` 与 `bun test`（覆盖 `protocol` / `relay` / `plugin` / `mobile`）全部运行通过。
 - [ ] **iOS 模拟器（Xcode Simulator）** 实际启动运行，按 `TC-01`–`TC-13` 与 `UI-G01`–`UI-A01` 逐案执行，**100% 验收通过**。
 - [ ] **Android 模拟器（Android Emulator）** 实际启动运行，按 `TC-01`–`TC-13` 与 `UI-G01`–`UI-A01` 逐案执行，**100% 验收通过**。
 - [ ] 多台 Mac 绑定与顶栏切换（`TC-03`）完成完整设计与代码实现，并在双端模拟器通过 Mock 测试验证（免除多台实体 Mac 联调）。
-- [ ] **`NFR-01` 至 `NFR-05` 全部红线零违例**（特别是 `NFR-05`：实机验证全程仅操作了 `Command Code Plan` 供应商，其余供应商零触碰、零消耗，且验收后现场已完整还原）。
+- [ ] **`NFR-01` 至 `NFR-05` 全部红线零违例**（全程仅操作了 `Command Code Plan` 供应商，其余供应商零触碰、零消耗，且验收后现场已完整还原）。
+- [ ] **iOS TestFlight 正式发布产物就绪**：已完成正式签名打包（IPA）并成功上传至 **App Store Connect / TestFlight**（出口合规已配妥，构建进入可用/处理完成态）。
+- [ ] **Android APK 正式安装包产出就绪**：已在本地生成独立签名的 Release 安装包（`dist/magpie-mobile-release.apk`），包体完整可安装（无需 Agent 操作安卓真机安装）。
