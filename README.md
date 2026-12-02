@@ -20,3 +20,13 @@
 - `packages/relay`：部署于 `magpie.dwy520ryj.xin` 的 Bun / Node 轻量端到端加密 WebSocket 转发中继服务
 - `packages/plugin`：macOS Magpie 插件（侧边栏二维码配对 Page UI + Bun Host 实时采集与 CLI 原子执行服务，默认连接线上中继 `magpie.dwy520ryj.xin`）
 - `apps/mobile`：Expo（React Native + TypeScript）iOS & Android 客户端
+
+## 开发与运行
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun test
+```
+
+启动方式、生产中继部署、隔离验收和双端构建见 [开发、部署与验收](./docs/OPERATIONS.md)。
