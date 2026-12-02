@@ -1,0 +1,24 @@
+[Unit]
+Description=Magpie Mobile encrypted WebSocket relay
+After=network.target
+
+[Service]
+Type=simple
+Environment=RELAY_PORT=8787
+ExecStart=/opt/magpie-mobile-relay/magpie-mobile-relay
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
