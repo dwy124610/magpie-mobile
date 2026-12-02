@@ -88,3 +88,32 @@ test('actual client and plugin synchronize writes, traces and Mac switching over
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+test('the configured WSS bridge uses CONNECT without rewriting the relay URL', async () => {
+  let request = '';
+  const tunnel = Bun.listen({
+    hostname: '127.0.0.1', port: 0,
+    socket: {
+      data(socket, bytes) {
+        request += bytes.toString();
+        if (request.includes('\r\n\r\n')) socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+      },
+    },
+  });
+  const temporary = mkdtempSync(join(tmpdir(), 'magpie-relay-proxy-test-'));
+  const disk = new IdentityStore(temporary);
+  const mac = { macId: disk.current.macId, hostname: 'QA-proxy', magpieVersion: 'fixture', gatewayPort: 3425 };
+  const relay = 'wss://relay.invalid';
+  const bridge = new MobileBridge(relay, mac, disk, fixtureHost(mac), `http://127.0.0.1:${tunnel.port}`);
+  try {
+    bridge.start();
+    await awaitState(() => request.includes('\r\n\r\n'), 'Bun did not use the configured relay proxy');
+    expect(request.split('\r\n')[0]).toBe('CONNECT relay.invalid:443 HTTP/1.1');
+    expect(bridge.status().relay).toBe('relay.invalid');
+    expect(bridge.status().connected).toBe(false); // A tunnel handshake is not relay authentication.
+  } finally {
+    bridge.stop();
+    tunnel.stop(true);
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

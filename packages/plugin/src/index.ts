@@ -31,6 +31,12 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
     try {
       const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || gateway.addr || '127.0.0.1:3425');
       const relay = normalizeRelay(options.relayUrl || DEFAULT_RELAY);
+      const proxyAddress = process.env.MAGPIE_MOBILE_RELAY_PROXY?.trim();
+      const relayProxy = proxyAddress && relay.startsWith('wss:') ? new URL(proxyAddress) : undefined;
+      if (relayProxy && (!['http:', 'https:'].includes(relayProxy.protocol) || relayProxy.pathname !== '/' ||
+        relayProxy.username || relayProxy.password || relayProxy.search || relayProxy.hash)) {
+        throw new Error('Invalid relay proxy');
+      }
       const port = Number(options.port ?? 45673);
       if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid binding page port');
       const allowedProvider = (process.env.MAGPIE_MOBILE_ONLY_PROVIDER || options.allowedProvider)?.trim() || undefined;
@@ -40,7 +46,7 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       const bridge = new MobileBridge(relay, {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
-      }, disk, host);
+      }, disk, host, relayProxy?.origin);
       const page = serveBindingPage(port, bridge);
       process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
       bridge.start();

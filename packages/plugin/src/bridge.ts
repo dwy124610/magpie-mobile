@@ -35,7 +35,7 @@ export class MobileBridge {
   private issue = '';
 
   constructor(readonly relay: string, readonly mac: MagpieStateSnapshot['macInfo'],
-    private readonly disk: IdentityStore, private readonly host: MagpieHost) {}
+    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {}
 
   start() {
     if (this.running) return;
@@ -84,7 +84,10 @@ export class MobileBridge {
 
   private connect() {
     if (!this.running) return;
-    const socket = new WebSocket(`${this.relay}/ws/mac/${this.mac.macId}`);
+    const endpoint = `${this.relay}/ws/mac/${this.mac.macId}`;
+    // Bun supports CONNECT options beyond the standard WebSocket constructor.
+    const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
+    const socket = this.relayProxy ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
     this.socket = socket;
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket || typeof data !== 'string') return;
