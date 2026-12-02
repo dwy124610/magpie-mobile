@@ -151,6 +151,26 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect(state.groupTemplates.map((template) => template.ready)).toEqual([false, false, false]);
 }));
 
+test('collector exposes the native OpenCode small slot before a model is selected', () => isolated(async ({ options, respond, put }) => {
+  respond('/v1/magpie/accounts?models=1', { data: [] });
+  respond('/v1/magpie/agent-models', { agents: { opencode: { model: commandModel } } });
+  respond('/v1/magpie/quotas?kept=1', { data: [] });
+  await put('cache/agents-state.json', { version: mac.magpieVersion, state: {
+    agents: [{ id: 'opencode', wired: true, fields: [
+      { key: 'model', value: commandModel, list: 1 }, { key: 'small', label: 'Small model', list: 1 },
+      { key: 'effort', value: 'low', options: [{ value: 'low' }, { value: 'high' }] },
+      { key: 'protocol', value: 'chat' },
+    ] }], options: [{ value: commandModel, ref: commandModel }], optionLists: [[0]],
+  } });
+  const host = createCollector(options);
+  const inspect = async () => snapshotSchema.parse(await host.collect(mac, 1)).agents.find(a => a.id === 'opencode');
+  expect(await inspect()).toMatchObject({ currentModel: commandModel, supportedEfforts: ['low', 'high'], extraSlots: [
+    { slotId: 'small', label: 'Small model', currentModel: '', supportedEfforts: [], allowSameAsMain: false },
+  ] });
+  respond('/v1/magpie/agent-models', { agents: { opencode: { model: commandModel, small: commandModel } } });
+  expect((await inspect())?.extraSlots).toMatchObject([{ slotId: 'small', currentModel: commandModel, supportedEfforts: [] }]);
+}));
+
 test('collector caches sanitized native template readiness and admin failures between polls', () => isolated(async ({ options, respond, calls }) => {
   respond('/v1/magpie/accounts?models=1', { data: [] });
   respond('/v1/magpie/agent-models', { agents: {} });

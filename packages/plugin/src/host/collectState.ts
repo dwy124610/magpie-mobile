@@ -44,6 +44,8 @@ const extraModelSlots = new Map<string, string[]>([
   ['claude', ['opus', 'sonnet', 'haiku', 'fable', 'subagent', 'advisor']],
   ['claude-desktop', ['opus', 'sonnet', 'haiku', 'subagent_model']],
   ['codex', ['subagent_model', 'compact_model']],
+  // The gateway only returns selected models; an unset small model is still editable.
+  ['opencode', ['small']],
   ['agy', ['subagent']],
 ]);
 const subagentSettings = new Map([['codex', 'codexSubagentModel'], ['claude-desktop', 'desktopSubagentModel'], ['agy', 'agySubagentModel']]);
@@ -90,8 +92,10 @@ export function collectAgents(desktop: Row, selected: Row, providers: Row, setti
       const effortField = row(fields.get(`${slotId.replace(/_model$/, '')}_effort`));
       const slotEffort = ref(effortField.value) ?? (id === 'claude-desktop' && slotId === 'subagent_model' ? ref(settings.desktopSubagentEffort) : undefined);
       const effortOptions = refs(fieldsOptions(effortField, desktop).map((o) => o.value));
+      // OpenCode exposes Effort for the main model, not the small model.
+      const supportedEfforts = id === 'opencode' && slotId === 'small' ? [] : effortOptions.length ? effortOptions : modelEfforts(slot || currentModel);
       return [{ slotId, label: text(field?.label) ?? slotId, currentModel: slot === 'lead' && id === 'codex' ? '' : slot,
-        effort: slotEffort, supportedEfforts: effortOptions.length ? effortOptions : modelEfforts(slot || currentModel), allowSameAsMain: followingMain(id, slotId) }];
+        effort: slotEffort, supportedEfforts, allowSameAsMain: followingMain(id, slotId) }];
     });
     const effortOptions = refs(fieldsOptions(effort, desktop).map((o) => o.value));
     return [{ id, name: text(a.name) ?? agentName(id), installed: a.cliMissing !== true, connected: a.wired === true || Object.hasOwn(selected, id), currentModel,
