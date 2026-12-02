@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Magpie Mobile",
+    "slug": "magpie-mobile",
+    "version": "1.0.0",
+    "scheme": "magpie-mobile",
+    "icon": "./assets/app-icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "xin.dwy520ryj.magpiemobile",
+      "appleTeamId": "UUH2XCRF4Y",
+      "buildNumber": "1",
+      "infoPlist": {
+        "CFBundleDisplayName": "Magpie",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "xin.dwy520ryj.magpiemobile",
+      "versionCode": 1,
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "允许 Magpie 使用相机扫描 Mac 上的配对二维码。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      ["expo-secure-store", { "faceIDPermission": false }],
+      "expo-system-ui",
+      "./scripts/with-native-build.cjs"
+    ]
+  }
+}

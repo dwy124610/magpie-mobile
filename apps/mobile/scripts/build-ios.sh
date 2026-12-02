@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+mode=${1:-}
+case "$#:$mode" in
+  1:simulator) ;;
+  2:release) [[ "$2" =~ ^[1-9][0-9]*$ ]] || fail 'Use a positive integer iOS build number.' ;;
+  *) fail 'Usage: build-ios.sh simulator | build-ios.sh release <build-number>' ;;
+esac
+
+app_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$app_dir"
+export EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 COCOAPODS_DISABLE_STATS=true
+command -v xcodebuild >/dev/null || fail 'Install Xcode and select its developer directory.'
+command -v pod >/dev/null || fail 'Install CocoaPods and make pod available on PATH.'
+
+if [[ "$mode" == release ]]; then
+  profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision"
+  [[ -r "$profile" ]] || fail 'The documented App Store provisioning profile is not installed.'
+  security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null \
+    || fail 'The existing iOS Distribution signing identity is not available.'
+fi
+
+if [[ ! -e ios ]]; then
+  node "$(node -p 'require.resolve("expo/bin/cli")')" prebuild --platform ios --no-install
+fi
+scheme=MagpieMobile
+[[ -d "ios/$scheme.xcodeproj" ]] || fail 'Existing ios directory does not contain the expected Expo project; it was not replaced.'
+(cd ios && pod install)
+workspace="ios/$scheme.xcworkspace"
+common=(-quiet -workspace "$workspace" -scheme "$scheme" -configuration Release)
+
+if [[ "$mode" == simulator ]]; then
+  derived="$app_dir/build/ios/simulator"
+  # Xcode injects the simulated application identifier that Keychain requires.
+  xcodebuild "${common[@]}" -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
+    ARCHS=arm64 CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
+  product="$derived/Build/Products/Release-iphonesimulator/$scheme.app"
+  [[ -d "$product" ]] || fail 'Xcode did not produce the expected simulator app.'
+  printf 'iOS simulator app: %s\n' "$product"
+else
+  out_dir="$app_dir/../../dist/ios"
+  mkdir -p "$out_dir"
+  out="$(mktemp -d "$out_dir/build-$2.XXXXXX")"
+  archive="$out/$scheme.xcarchive"
+  xcodebuild "${common[@]}" -destination 'generic/platform=iOS' -derivedDataPath "$app_dir/build/ios/device" \
+    -archivePath "$archive" "CURRENT_PROJECT_VERSION=$2" archive
+  actual_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$archive/Products/Applications/$scheme.app/Info.plist")"
+  [[ "$actual_build" == "$2" ]] || fail 'Archive build number mismatch; the archive was not exported.'
+  xcodebuild -quiet -exportArchive -archivePath "$archive" -exportPath "$out/export" \
+    -exportOptionsPlist "$app_dir/scripts/ios-export-options.plist"
+  shopt -s nullglob
+  ipas=("$out/export/"*.ipa)
+  (( ${#ipas[@]} == 1 )) || fail 'Xcode did not export exactly one IPA.'
+  printf 'Local iOS archive: %s\nLocal iOS IPA: %s\n' "$archive" "${ipas[0]}"
+fi

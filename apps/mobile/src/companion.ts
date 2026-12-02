@@ -1,0 +1,479 @@
+import {
+  MAX_ENVELOPE_BYTES, channelReadySchema, decrypt, deriveSessionKey, encrypt, envelopeSchema, pairAcceptedSchema,
+  pairClaimSchema, pairProof, pairWelcomeSchema, parseAction, parsePairUri, randomId, randomSecret, relayClaimToken,
+  relayControlSchema, relayHttp, rpcEventSchema, rpcReplySchema, webRandom, xPublicKey,
+} from '@magpie-mobile/protocol';
+import type {
+  ActionMethod, ActionParams, MagpieStateSnapshot, RandomBytes, RelayControl, RpcEvent, RpcReply, RpcResult, TraceBatch,
+} from '@magpie-mobile/protocol';
+import { createStore } from 'zustand/vanilla';
+import type { StoreApi } from 'zustand/vanilla';
+import { CompanionVault, VAULT_ERROR, metadata } from './companionVault';
+import type { MacRecord, Selection, Vault } from './companionVault';
+
+export type { Vault } from './companionVault';
+export type { RandomBytes } from '@magpie-mobile/protocol';
+
+export type CompanionState = Selection & {
+  loaded: boolean;
+  status: 'connecting' | 'online' | 'offline' | 'idle';
+  snapshot: MagpieStateSnapshot | null;
+  traces: TraceBatch;
+  error: string | null;
+};
+
+type Timer = ReturnType<typeof setTimeout>;
+type Pending = { timer: Timer; resolve(result: RpcResult): void; reject(error: Error): void };
+type Channel = { id: string; inbound: number; outbound: number; snapshot: MagpieStateSnapshot | null };
+type Session = {
+  macId: string;
+  phase: 'opening' | 'presence' | 'hello' | 'sync' | 'online';
+  socket?: WebSocket;
+  peer?: { mobileId: string; key: Uint8Array };
+  nonce?: string;
+  channel?: Channel;
+  timer?: Timer;
+  live: boolean;
+  liveRequest?: Promise<RpcResult>;
+  pending: Map<string, Pending>;
+};
+
+const emptyTraces = (): TraceBatch => ({ inFlightCount: 0, items: [] });
+const connectTimeout = 12_000;
+// Allow the host deadline plus one snapshot read. Keep short connection
+// operations bounded separately by connectTimeout.
+const rpcTimeout = (method: ActionMethod) => method === 'account.checkin' ? 130_000
+  : method === 'quota.spendReset' || method === 'quota.refresh' ? 50_000 : 35_000;
+const offline = '无法连接 Mac，请确认 Magpie 正在运行后重试。';
+const sessionEnded = 'Mac 会话已断开，请重试。';
+const actionFailed = 'Mac 未完成操作，请重试。';
+const traceFailed = '无法更新实时请求，请重试。';
+const closed = '连接已关闭。';
+
+function frameSnapshot(frame: RpcReply | RpcEvent): MagpieStateSnapshot | undefined {
+  if (frame.kind === 'result') return 'result' in frame ? frame.result.snapshot : undefined;
+  if (frame.method === 'state.sync' && 'full' in frame.params) return frame.params.full;
+}
+
+function mergeTraces(previous: TraceBatch, batch: TraceBatch): TraceBatch {
+  const traces = new Map(batch.items.map((item) => [item.routeId, item]));
+  for (const item of previous.items) if (!traces.has(item.routeId)) traces.set(item.routeId, item);
+  const items = Array.from(traces.values()).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, 200);
+  return { inFlightCount: batch.inFlightCount, items };
+}
+
+export class Companion {
+  readonly store: StoreApi<CompanionState> = createStore<CompanionState>(() => ({
+    loaded: false, macs: [], activeMacId: null, status: 'idle', snapshot: null, traces: emptyTraces(), error: null,
+  }));
+
+  private readonly records: CompanionVault;
+  private writes = Promise.resolve();
+  private session?: Session;
+  private pairing?: AbortController;
+  private live = false;
+  private disposed = false;
+
+  constructor(vault: Vault, private readonly random: RandomBytes = webRandom) {
+    this.records = new CompanionVault(vault);
+  }
+
+  load(): Promise<void> {
+    return this.serial(async () => {
+      if (!this.disposed) await this.ensureLoaded();
+    });
+  }
+
+  bind(uri: string, deviceName: string): Promise<void> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      const record = await this.claim(uri, deviceName);
+      if (this.disposed) throw new Error(closed);
+      const { macs, activeMacId } = this.store.getState();
+      const previous = macs.find((mac) => mac.macId === record.macId);
+      record.alias = previous?.alias;
+      const item = metadata(record);
+      const next: Selection = {
+        macs: previous ? macs.map((mac) => mac.macId === record.macId ? item : mac) : [...macs, item],
+        activeMacId: record.macId,
+      };
+      await this.records.bind(record, activeMacId === record.macId ? undefined : next);
+      this.activate(next);
+    });
+  }
+
+  select(macId: string): Promise<void> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      const { macs, activeMacId } = this.store.getState();
+      if (!macs.some((mac) => mac.macId === macId)) throw new Error('未找到已绑定的 Mac。');
+      if (macId === activeMacId) return;
+      const selection = { macs, activeMacId: macId };
+      await this.records.saveSelection(selection);
+      this.activate(selection);
+    });
+  }
+
+  rename(macId: string, alias: string): Promise<void> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      const name = alias.trim();
+      if (name.length > 80) throw new Error('Mac 备注不能超过 80 个字符。');
+      const { macs } = this.store.getState();
+      const item = macs.find((mac) => mac.macId === macId);
+      if (!item) throw new Error('未找到已绑定的 Mac。');
+      const nextAlias = name || undefined;
+      if (item.alias === nextAlias) return;
+      const record = await this.records.get(macId);
+      if (!record) throw new Error(VAULT_ERROR);
+      record.alias = nextAlias;
+      await this.records.write(record);
+      if (!this.disposed) this.store.setState({ macs: macs.map((mac) => mac.macId === macId ? metadata(record) : mac) });
+    });
+  }
+
+  reconnect(): void {
+    const { activeMacId, macs } = this.store.getState();
+    if (activeMacId) this.activate({ macs, activeMacId });
+  }
+
+  run = async <M extends ActionMethod>(method: M, params: ActionParams<M>): Promise<RpcResult> => {
+    const session = this.session;
+    if (session?.phase !== 'online') throw new Error(sessionEnded);
+    return this.request(session, method, params);
+  };
+
+  unbind(): Promise<void> {
+    const session = this.session;
+    return this.serial(async () => {
+      const mobileId = session?.peer?.mobileId;
+      if (!session || !mobileId || session !== this.session || session.phase !== 'online') throw new Error(sessionEnded);
+      const result = await this.request(session, 'device.unbindSelf', { mobileId });
+      if (result.ok === false || result.errorText) throw new Error(actionFailed);
+      this.disconnect(session, null);
+      await this.removeBinding(session.macId, mobileId);
+    });
+  }
+
+  setLive(active: boolean): void {
+    if (this.disposed) return;
+    this.live = active;
+    if (this.session) this.syncLive(this.session);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.pairing?.abort();
+    this.closeSession();
+    this.store.setState({ status: 'idle', snapshot: null, traces: emptyTraces(), error: null });
+  }
+
+  private serial<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(operation);
+    this.writes = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async ensureLoaded(): Promise<void> {
+    if (this.disposed) throw new Error(closed);
+    if (this.store.getState().loaded) return;
+    try {
+      const selection = await this.records.load();
+      this.activate(selection);
+    } catch {
+      if (!this.disposed) this.store.setState({ error: VAULT_ERROR });
+      throw new Error(VAULT_ERROR);
+    }
+    if (this.disposed) throw new Error(closed);
+  }
+
+  private async claim(uri: string, deviceName: string): Promise<MacRecord> {
+    let link: ReturnType<typeof parsePairUri>;
+    try { link = parsePairUri(uri); }
+    catch { throw new Error('配对链接无效，请扫描 Mac 上的二维码。'); }
+
+    const abort = new AbortController();
+    this.pairing = abort;
+    const timer = setTimeout(() => abort.abort(), connectTimeout);
+    let key: Uint8Array | undefined;
+    try {
+      const { macId, relay, otp, pub } = link;
+      const privateKey = randomSecret(this.random);
+      const device = {
+        mobileId: randomId(this.random), mobilePubKey: xPublicKey(privateKey),
+        deviceName: deviceName.trim().slice(0, 80).trim() || '手机',
+      };
+      key = deriveSessionKey(privateKey, pub, macId, device.mobileId);
+      // Only the derived claim token and device-bound proof go over HTTP, never the QR secret.
+      const claim = pairClaimSchema.parse({ macId, otp: relayClaimToken(otp), ...device, proof: pairProof(otp, macId, device) });
+      const response = await fetch(`${relayHttp(relay)}/pair/claim`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(claim),
+        redirect: 'error', signal: abort.signal,
+      });
+      if (!response.ok) throw new Error();
+      const { encryptedWelcome } = pairAcceptedSchema.parse(await response.json());
+      const { accessToken, snapshot } = pairWelcomeSchema.parse(decrypt(key, encryptedWelcome, macId, device.mobileId));
+      if (snapshot.macInfo.macId !== macId) throw new Error();
+      return {
+        macId, relay, mobileId: device.mobileId, privateKey, macPublicKey: pub, accessToken,
+        hostname: snapshot.macInfo.hostname || link.name, magpieVersion: snapshot.macInfo.magpieVersion || undefined,
+      };
+    } catch {
+      throw new Error('绑定失败，请确认 Mac 在线并刷新配对码后重试。');
+    } finally {
+      key?.fill(0);
+      clearTimeout(timer);
+      this.pairing = undefined;
+    }
+  }
+
+  private activate(selection: Selection, error: string | null = null): void {
+    if (this.disposed) return;
+    this.closeSession();
+    const { activeMacId } = selection;
+    const session: Session | undefined = activeMacId ? {
+      macId: activeMacId, phase: 'opening', pending: new Map(), live: false,
+    } : undefined;
+    this.session = session;
+    this.store.setState({
+      ...selection, loaded: true, status: session ? 'connecting' : 'idle', snapshot: null, traces: emptyTraces(), error,
+    });
+    if (session && this.session === session) {
+      session.timer = setTimeout(() => this.disconnect(session, offline), connectTimeout);
+      void this.open(session);
+    }
+  }
+
+  private async open(session: Session): Promise<void> {
+    try {
+      const record = await this.records.get(session.macId);
+      if (this.session !== session) return;
+      if (!record) throw new Error(VAULT_ERROR);
+      const { macId, mobileId, relay, privateKey, macPublicKey, accessToken } = record;
+      session.peer = { mobileId, key: deriveSessionKey(privateKey, macPublicKey, macId, mobileId) };
+      this.attachSocket(session, `${relay}/ws/mobile/${macId}`, accessToken, mobileId);
+    } catch {
+      this.disconnect(session, offline);
+    }
+  }
+
+  private attachSocket(session: Session, url: string, accessToken: string, mobileId: string): void {
+    const socket = new WebSocket(url);
+    session.socket = socket;
+    socket.onopen = () => {
+      if (this.session !== session || session.phase !== 'opening') return;
+      socket.onopen = null;
+      session.phase = 'presence';
+      try { this.send(session, { type: 'mobile.authenticate', mobileId, accessToken }); }
+      catch { this.disconnect(session, offline); }
+    };
+    socket.onmessage = ({ data }) => {
+      if (this.session === session && typeof data === 'string' && data.length <= MAX_ENVELOPE_BYTES) this.receive(session, data);
+    };
+    socket.onerror = socket.onclose = () => this.disconnect(session, offline);
+  }
+
+  private send(session: Session, packet: object): void {
+    if (session.socket?.readyState !== WebSocket.OPEN) throw new Error(sessionEnded);
+    session.socket.send(JSON.stringify(packet));
+  }
+
+  private receive(session: Session, raw: string): void {
+    let message: unknown;
+    try { message = JSON.parse(raw); } catch { return; }
+    const control = relayControlSchema.safeParse(message);
+    if (control.success) return this.control(session, control.data);
+    const peer = session.peer;
+    if (!peer || (session.phase !== 'hello' && !session.channel)) return;
+    const envelope = envelopeSchema.safeParse(message);
+    if (!envelope.success) return;
+    let data: unknown;
+    try { data = decrypt(peer.key, envelope.data, session.macId, peer.mobileId); } catch { return; }
+
+    const channel = session.channel;
+    if (!channel) {
+      const ready = channelReadySchema.safeParse(data);
+      if (!ready.success || ready.data.nonce !== session.nonce) return;
+      session.channel = { id: ready.data.channel, inbound: 0, outbound: 0, snapshot: null };
+      session.phase = 'sync';
+      void this.finishConnection(session);
+      return;
+    }
+    const reply = rpcReplySchema.safeParse(data);
+    const parsed = reply.success ? reply : rpcEventSchema.safeParse(data);
+    if (!parsed.success) return;
+    const frame = parsed.data;
+    if (frame.channel !== channel.id || frame.seq !== channel.inbound + 1) return;
+    const snapshot = frameSnapshot(frame);
+    if (snapshot && snapshot.macInfo.macId !== session.macId) return;
+    channel.inbound = frame.seq;
+    if (frame.kind === 'result') this.receiveReply(session, frame);
+    else this.receiveEvent(session, channel, frame);
+  }
+
+  private control(session: Session, control: RelayControl): void {
+    if (control.type === 'device.revoked') {
+      // Relay controls can disconnect but can never remove a locally stored binding.
+      this.disconnect(session, offline);
+      return;
+    }
+    if (control.type !== 'mac.presence' || session.phase === 'opening') return;
+    if (!control.online) return this.disconnect(session, offline);
+    if (session.phase !== 'presence' || !session.peer) return;
+    try {
+      const nonce = randomId(this.random);
+      session.nonce = nonce;
+      session.phase = 'hello';
+      this.send(session, encrypt(session.peer.key, session.peer.mobileId, session.macId, { kind: 'hello', nonce }, this.random));
+    } catch { this.disconnect(session, offline); }
+  }
+
+  private async finishConnection(session: Session): Promise<void> {
+    try {
+      const result = await this.request(session, 'state.getNow', {});
+      if (this.session !== session) return;
+      const snapshot = session.channel?.snapshot;
+      if (!result.snapshot || !snapshot || result.ok === false || result.errorText) throw new Error(offline);
+      clearTimeout(session.timer);
+      session.phase = 'online';
+      this.store.setState({ status: 'online', snapshot, error: null });
+      if (this.session === session) this.syncLive(session);
+    } catch { this.disconnect(session, offline); }
+  }
+
+  private async request<M extends ActionMethod>(session: Session, method: M, params: ActionParams<M>): Promise<RpcResult> {
+    const { channel, peer } = session;
+    if (this.session !== session || !channel || !peer) throw new Error(sessionEnded);
+    const action = parseAction(method, params);
+    if (!action) throw new Error('操作参数无效。');
+    const seq = channel.outbound + 1;
+    let id: string;
+    let packet: ReturnType<typeof encrypt>;
+    try {
+      id = randomId(this.random);
+      if (session.pending.has(id)) throw new Error();
+      packet = encrypt(peer.key, peer.mobileId, session.macId, { kind: 'call', id, channel: channel.id, seq, ...action }, this.random);
+    } catch { throw new Error(actionFailed); }
+    return new Promise<RpcResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        session.pending.delete(id);
+        reject(new Error('等待 Mac 响应超时，请先检查操作是否已生效。'));
+      }, rpcTimeout(method));
+      session.pending.set(id, { timer, resolve, reject });
+      channel.outbound = seq;
+      try { this.send(session, packet); }
+      catch { this.disconnect(session, offline); }
+    });
+  }
+
+  private receiveReply(session: Session, frame: RpcReply): void {
+    const pending = session.pending.get(frame.id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    session.pending.delete(frame.id);
+    if ('error' in frame) return pending.reject(new Error(actionFailed));
+    const { result } = frame;
+    pending.resolve(result.errorText ? { ...result, errorText: actionFailed } : result);
+    if (result.snapshot) this.applySnapshot(session, result.snapshot);
+  }
+
+  private receiveEvent(session: Session, channel: Channel, event: RpcEvent): void {
+    switch (event.method) {
+      case 'state.sync': {
+        const update = event.params;
+        if ('full' in update) this.applySnapshot(session, update.full);
+        else if (channel.snapshot && update.revision > channel.snapshot.revision) {
+          this.applySnapshot(session, { ...channel.snapshot, ...update.patch, revision: update.revision });
+        }
+        break;
+      }
+      case 'trace.batch':
+        if (this.live && session.phase === 'online') {
+          this.store.setState(({ traces }) => ({ traces: mergeTraces(traces, event.params) }));
+        }
+        break;
+      case 'device.unbound': {
+        const mobileId = session.peer?.mobileId;
+        this.disconnect(session, null);
+        // The authenticated event is authoritative even when the relay closes immediately after it.
+        if (mobileId) void this.serial(() => this.removeBinding(session.macId, mobileId)).catch(() => { /* Store reports vault failures. */ });
+        break;
+      }
+    }
+  }
+
+  private applySnapshot(session: Session, snapshot: MagpieStateSnapshot): void {
+    const channel = session.channel;
+    if (!channel || (channel.snapshot && snapshot.revision <= channel.snapshot.revision)) return;
+    channel.snapshot = snapshot;
+    if (session.phase === 'online') this.store.setState({ snapshot });
+  }
+
+  private syncLive(session: Session): void {
+    const live = this.live;
+    if (session.phase !== 'online' || session.live === live) return;
+    session.live = live;
+    const request = this.request(session, live ? 'trace.subscribe' : 'trace.unsubscribe', {});
+    session.liveRequest = request;
+    const settle = (failed: boolean) => {
+      if (this.session !== session || session.liveRequest !== request) return;
+      session.liveRequest = undefined;
+      if (failed) {
+        session.live = !live;
+        this.store.setState({ error: traceFailed });
+      } else if (this.store.getState().error === traceFailed) this.store.setState({ error: null });
+    };
+    void request.then((result) => settle(result.ok === false || Boolean(result.errorText)), () => settle(true));
+  }
+
+  private async removeBinding(macId: string, mobileId: string): Promise<void> {
+    const { macs, activeMacId } = this.store.getState();
+    if (!macs.some((mac) => mac.macId === macId)) return;
+    try {
+      const record = await this.records.get(macId);
+      // A queued notification must not remove credentials from a subsequent QR bind.
+      if (record && record.mobileId !== mobileId) return;
+      if (this.session?.macId === macId) this.disconnect(this.session, null);
+      if (record) await this.records.remove(macId);
+      const remaining = macs.filter((mac) => mac.macId !== macId);
+      const selection = { macs: remaining, activeMacId: activeMacId === macId ? remaining[0]?.macId ?? null : activeMacId };
+      let issue: string | null = null;
+      try { await this.records.saveSelection(selection); } catch { issue = VAULT_ERROR; }
+      if (!this.disposed) {
+        if (activeMacId === macId) this.activate(selection, issue);
+        else this.store.setState({ macs: remaining });
+      }
+      if (issue) throw new Error(issue);
+    } catch {
+      if (!this.disposed && this.store.getState().activeMacId === macId) this.store.setState({ error: VAULT_ERROR });
+      throw new Error(VAULT_ERROR);
+    }
+  }
+
+  private disconnect(session: Session, error: string | null): void {
+    if (this.session !== session) return;
+    this.closeSession();
+    this.store.setState({ status: 'offline', snapshot: null, traces: emptyTraces(), error });
+  }
+
+  private closeSession(): void {
+    const session = this.session;
+    this.session = undefined;
+    if (!session) return;
+    clearTimeout(session.timer);
+    for (const pending of session.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(sessionEnded));
+    }
+    session.pending.clear();
+    session.peer?.key.fill(0);
+    session.peer = undefined;
+    session.channel = undefined;
+    const socket = session.socket;
+    if (!socket) return;
+    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    try { if (socket.readyState < WebSocket.CLOSING) socket.close(); }
+    catch { /* The session is already detached. */ }
+  }
+}

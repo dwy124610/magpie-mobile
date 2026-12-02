@@ -1,0 +1,35 @@
+{
+  "name": "@magpie-mobile/app",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "build:ios:simulator": "bash scripts/build-ios.sh simulator",
+    "build:ios:release": "bash scripts/build-ios.sh release",
+    "build:android:debug": "bash scripts/build-android.sh debug",
+    "build:android:release": "bash scripts/build-android.sh release"
+  },
+  "dependencies": {
+    "@magpie-mobile/protocol": "workspace:*",
+    "expo": "~58.1.1",
+    "expo-camera": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
+    "expo-crypto": "~58.0.9",
+    "expo-device": "~58.0.5",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "expo-system-ui": "~58.0.7",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}
