@@ -95,7 +95,10 @@ export function collectAgents(desktop: Row, selected: Row, providers: Row, setti
       const field = fields.get(slotId);
       const name = subagentSettings.get(id);
       const cfg = name && slotId === subagentField(id) ? settings[name] : undefined;
-      const slot = modelOf(row(field), fieldsOptions(row(field), desktop), cfg ?? picks[slotId]);
+      // A live OpenCode record omits `small` when the native slot is reset.
+      // Its desktop cache is still useful for the editor, but not for this value.
+      const liveSmall = id === 'opencode' && slotId === 'small' && Object.hasOwn(selected, id);
+      const slot = liveSmall ? ref(picks.small) ?? '' : modelOf(row(field), fieldsOptions(row(field), desktop), cfg ?? picks[slotId]);
       if (!field && !Object.hasOwn(picks, slotId) && cfg === undefined) return [];
       const effortField = row(fields.get(`${slotId.replace(/_model$/, '')}_effort`));
       const slotEffort = ref(effortField.value) ?? (id === 'claude-desktop' && slotId === 'subagent_model' ? ref(settings.desktopSubagentEffort) : undefined);
