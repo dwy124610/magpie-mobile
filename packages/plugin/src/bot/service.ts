@@ -153,9 +153,6 @@ export class BotService {
     if (possible.every(q => coolingSeats(snapshot, q, target.model, this.now()).length > 0)) {
       throw new BotUpstreamError('所选模型的账号正在冷却', true);
     }
-    if (!target.accountPin && possible.length !== match.accounts.length) {
-      throw new HostError('UNAVAILABLE', '请为这个模型固定一个可用账号');
-    }
   }
   private async configure(patch: BotConfigPatch): Promise<BotState> {
     const targetsChanged = ['primaryModel', 'fallbackModel', 'primaryAccountPin', 'fallbackAccountPin'].some(key => Object.hasOwn(patch, key));
@@ -234,13 +231,13 @@ export class BotService {
     const historical = /慢|卡顿|首跳|报错原因|为什么失败/.test(params.text) && !/改|停用|删除|启用|修复/.test(params.text);
     const live = !params.preset && explicitSpeed(params.text);
     const refresh = !params.preset && explicitRefresh(params.text);
-    this.busy();
     let result: { card?: BotMessage['card']; bindings?: BoundAction[]; text?: string } | undefined;
     if (params.preset) result = advise(params.preset, snapshot, catalog, this.store.current, this.bot.capabilities, this.now());
     else if (ambiguity && (alternative || live || refresh)) {
       result = { text: `你指的是哪个对象？${ambiguity.map(entry => `${entry.label.slice(0, 80)}（${entry.ref.toUpperCase()}）`).join('、').slice(0, 950)}` };
     } else if (alternative) result = availableCard(snapshot, catalog, this.now(), selected, scope);
     else if (refresh && !scope.providerId) result = { text: '请选择要刷新的供应商。' };
+    if (!result) this.busy();
 
     let message!: BotMessage;
     this.store.edit(data => {

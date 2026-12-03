@@ -33,7 +33,7 @@ magpie plugin add "$plugin_dir"
 
 ## Android · 通过签名 APK 安装
 
-1. 联系发布者领取 Android 签名包 `magpie-mobile-release.apk`。构建产物位于发布者的仓库目录 `dist/magpie-mobile-release.apk`。
+1. 联系发布者领取 Android 签名包 `magpie-mobile-release.apk`。1.1.0 的版本号为 `1.1.0 (3)`，构建产物位于发布者的仓库目录 `dist/magpie-mobile-release.apk`。
 2. 在 Android 手机下载 APK，从浏览器的下载列表或文件管理器打开并安装。若系统提示需要允许该应用安装来自此来源的应用，只对本次打开 APK 的浏览器或文件管理器开启该权限。
 3. 安装完成后打开 **Magpie Mobile**。已有旧版时，直接安装同一签名的新版本即可更新。
 

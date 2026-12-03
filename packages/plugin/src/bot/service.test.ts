@@ -46,6 +46,8 @@ test('self-test is a draft, config merges, and locally read results continue dur
   const tested = await service.request({ method: 'bot.selfTest', params: { slot: 'primary', target: { model: FIXTURE_BACKUP, accountPin: 'seat-b' } } });
   expect(tested.botSelfTest).toMatchObject({ ok: true, target: { model: FIXTURE_BACKUP } });
   expect(service.state().config.primaryModel).toBe(FIXTURE_PRIMARY);
+  await service.request({ method: 'bot.configure', params: { primaryAccountPin: null } });
+  expect(service.state().config.primaryAccountPin).toBeUndefined();
   await Promise.all([
     service.request({ method: 'bot.configure', params: { fallbackModel: FIXTURE_PRIMARY, fallbackAccountPin: 'seat-b' } }),
     service.request({ method: 'bot.configure', params: { rules: { checkinAlert: false } } }),
@@ -82,6 +84,31 @@ test('one quick write updates the original alert and the actual account; check-i
   if (miss.card?.cardType !== 'alert') throw new Error('missing check-in alert');
   await service.request({ method: 'bot.runQuickAction', params: { messageId: miss.id, actionId: miss.card.actions[0]!.id } });
   expect(await waitOn(service, miss.id)).toMatchObject({ effect: { status: 'failed', diffs: [{ after: '1 / 2 个' }] } });
+}));
+
+test('local shortcuts still return results when all upstream job slots are occupied', async () => setup(async ({ fixture, service }) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const complete = fixture.host.bot.complete;
+  fixture.host.bot.complete = async (...args) => {
+    await promise;
+    return complete(...args);
+  };
+  const jobs: string[] = [];
+  try {
+    for (let index = 0; index < 5; index++) {
+      const reply = await service.request({ method: 'bot.ask', params: { text: `自由提问 ${index}` } });
+      expect(reply.botReceipt?.status).toBe('queued');
+      jobs.push(reply.botReceipt!.messageId);
+    }
+    await expect(service.request({ method: 'bot.ask', params: { text: '另一条自由提问' } })).rejects.toMatchObject({ code: 'CONFLICT' });
+    for (const preset of ['health', 'quotas', 'speed', 'config'] as const) {
+      const reply = await service.request({ method: 'bot.ask', params: { text: preset, preset } });
+      expect(reply.botReceipt?.status).toBe('completed');
+    }
+  } finally {
+    resolve();
+    await Promise.all(jobs.map(id => waitOn(service, id)));
+  }
 }));
 
 test('each destructive action uses a persisted approval; cancel/expiry write nothing, duplicate confirm writes once', async () => setup(async ({ fixture, service, advance }) => {

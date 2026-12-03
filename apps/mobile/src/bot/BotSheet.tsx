@@ -175,7 +175,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
     pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible}
     importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     style={[styles.overlay, { backgroundColor: p.bg, opacity: visible ? 1 : 0 }]}>
-    <KeyboardAvoidingView style={styles.main} behavior={Platform.OS === 'ios' ? 'padding' : undefined} accessibilityViewIsModal={visible}>
+    <KeyboardAvoidingView style={styles.main} behavior="padding" accessibilityViewIsModal={visible}>
       <View style={[styles.header, { backgroundColor: p.surface, borderColor: p.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回业务页" testID="bot-close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={styles.iconButton}>
           <View style={styles.backIcon}><Icon name="chevron-right" size={20} color={p.primary} /></View>
