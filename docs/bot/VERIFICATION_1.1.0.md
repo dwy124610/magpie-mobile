@@ -62,15 +62,20 @@
 
 | 安装包 | 核查结果 |
 | --- | --- |
-| iOS `1.1.0 (5)` | 最终导出的签名、IPA 完整性、Bundle ID、版本号与加密出口声明通过本机核对。Apple `altool --validate-app` 零错误。SHA-256 `70959613104c6d6adf34311685c1d0ec88dd9d44f553e34e9883641aa31c801b`。TestFlight Core Testers 当前可安装版本为 `1.0.1 (4)` |
+| iOS `1.1.0 (5)` | 最终导出的签名、IPA 完整性、Bundle ID、版本号与加密出口声明通过本机核对。Apple `altool --validate-app` 零错误。SHA-256 `70959613104c6d6adf34311685c1d0ec88dd9d44f553e34e9883641aa31c801b`。TestFlight Core Testers 已可安装 `1.1.0 (5)` |
 | Android `1.1.0 (3)` | 最终 APK 的 v2/v3 签名和 16 KB 对齐通过，实际安装在 Android 35 模拟器。SHA-256 `863bacc1bd234f98d4c472d9e6f3f01a5c05a61f56388b62212a8c66aaff04a9` |
-| npm `1.1.0` | 最终压包、独立 Magpie 安装流程和 npm 发布预演通过。公共 registry 返回 `ENEEDAUTH`。SHA-256 `e1fadcc8538ebc26a36147cfc82f0385d604ef24689ea50910814ef9a98196ce` |
+| npm `1.1.0` | 安装说明随最终安装包更新，独立 Magpie 安装流程和 npm 发布预演通过。公共 registry 返回 `ENEEDAUTH`。SHA-256 `6caa035e65f6f567ce4be1af2a011938db10fb7c4b4f558ab2b76f9061e6c144` |
 
 证据截图和构建日志保存在本机忽略目录 `dist/release-1.1.0/`。以上记录区分协议联调、隔离业务样本和真实宿主结果。
 
 测试设备授权已撤销，真实单账号备注已恢复。隔离宿主、临时授权资料和中继代理已清理。
 
-## 待签收
+## 发布验收范围
 
-- TestFlight 上传待旧版正式验收 TC-03 的真实 Fast 项签收。隔离的真实 Magpie 仅接入获准的 Command Code Plan 席位，原生模型选择器列出 24 个该供应商的选项，均未声明 Fast 档位。1.0.0 的 Fast 暂缓范围及其他正常流程见 [1.0.0 发行复核](../RELEASE_20261203.md)。
+本次 `1.1.0` TestFlight 发布按用户确认跳过 TC-03 的真实 Fast 验收。隔离的真实 Magpie 仅接入获准的 Command Code Plan 席位，原生模型选择器列出 24 个该供应商的选项，均未声明 Fast 档位。 [1.0.0 发行复核](../RELEASE_20261203.md)
+
+App Store Connect 回读构建 `471b5fb6-aad1-499f-9b96-419a3355d5f6`，上传时间为北京时间 `2026-12-03 22:26:17`。处理状态为 `VALID`，内部测试状态为 `IN_BETA_TESTING`，构建已列在 Core Testers 内部组中。
+
+## 待发布
+
 - 公共 npm registry 需要发布账号认证。

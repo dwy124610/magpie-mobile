@@ -28,8 +28,8 @@ magpie plugin add "$plugin_dir"
 ## iPhone · 通过 TestFlight 安装
 
 1. 从 App Store 安装 TestFlight。 [下载 TestFlight](https://apps.apple.com/app/testflight/id899247664)
-2. Magpie Mobile 通过 TestFlight **Core Testers** 内部组分发。请联系发布者确认内部测试权限，并以 TestFlight 显示的可安装构建为准。
-3. 在 iPhone 上打开收到的邀请邮件或加入链接，接受邀请，再在 TestFlight 中找到 **Magpie Mobile** 并点「安装」。
+2. TestFlight **Core Testers** 内部组可安装 Magpie Mobile `1.1.0 (5)`。首次使用请联系发布者确认内部测试权限。
+3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，点「安装」或「更新」。
 
 ## Android · 通过签名 APK 安装
 
