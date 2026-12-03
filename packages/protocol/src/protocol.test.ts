@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macIdForKey, pairProof, parseAction, parsePairUri,
-  randomId, randomSecret, signRelayChallenge, signingPublicKey, verifyRelayChallenge, xPublicKey,
+  randomId, randomSecret, signRelayChallenge, signingPublicKey, snapshotPatchSchema, verifyRelayChallenge, xPublicKey,
 } from './index';
 
 describe('cross-platform protocol', () => {
@@ -32,6 +32,17 @@ describe('cross-platform protocol', () => {
     const device = { mobileId: randomId(), deviceName: '测试手机', mobilePubKey: xPublicKey(randomSecret()) };
     expect(pairProof(otp, macId, device)).not.toBe(pairProof(otp, macId, { ...device, mobilePubKey: xPublicKey(randomSecret()) }));
   });
+  test('keeps v1 cost fields readable without conflating unknown and reported zero', () => {
+    const session = { sessionId: 'qa-session', agentId: 'opencode', agentName: 'OpenCode', projectFolder: 'qa/project',
+      title: '', model: 'fixture/model', activeState: 'idle' as const, updatedAt: '2026-12-03T12:00:00Z', totalTokens: 32, costUsd: 0 };
+    const oldSession = snapshotPatchSchema.shape.recentSessions.unwrap().element.omit({ costComplete: true });
+    for (const costComplete of [undefined, false, true]) {
+      const recentSessions = [{ ...session, costComplete }];
+      expect(oldSession.parse(recentSessions[0])).toEqual(session);
+      expect(snapshotPatchSchema.parse({ recentSessions }).recentSessions?.[0]?.costComplete).toBe(costComplete);
+    }
+  });
+
   test('validates allowed phone-to-Mac actions by method', () => {
     const changes = { providerId: 'example', accountWeights: { seat: 2 }, limitRestOff: false };
     expect(parseAction('provider.setPoolAndPolicy', changes)).toEqual({ method: 'provider.setPoolAndPolicy', params: changes });

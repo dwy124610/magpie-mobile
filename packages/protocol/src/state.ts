@@ -35,10 +35,13 @@ export const routingGroupSchema = z.object({
   rules: z.array(routingRuleSchema), members: z.array(routingMemberSchema),
 });
 export const templateKind = z.enum(['smart', 'thrifty', 'steady']);
+// Keep the numeric subtotal for v1 readers. Only true certifies a complete
+// amount; false and older snapshots without this field aren't priced totals.
+const costFields = { costUsd: value, costComplete: z.boolean().optional() };
 export const usageBucketSchema = z.object({
-  calls: count, errors: count, inputTokens: count, outputTokens: count, cacheReadTokens: count, costUsd: value,
-  byModel: z.array(z.object({ model: label, calls: count, tokens: count, costUsd: value })),
-  byAgent: z.array(z.object({ agent: label, name: label, calls: count, tokens: count, costUsd: value })),
+  calls: count, errors: count, inputTokens: count, outputTokens: count, cacheReadTokens: count, ...costFields,
+  byModel: z.array(z.object({ model: label, calls: count, tokens: count, ...costFields })),
+  byAgent: z.array(z.object({ agent: label, name: label, calls: count, tokens: count, ...costFields })),
 });
 export const usageDaySchema = usageBucketSchema.extend({ date: z.iso.date() });
 const usagePeriodSchema = usageBucketSchema.extend({ dailyBars: z.array(usageDaySchema) });
@@ -61,7 +64,7 @@ export const snapshotSchema = z.object({
   agents: z.array(agentSchema), profiles: z.array(z.object({ name: label, active: z.boolean() })),
   recentSessions: z.array(z.object({
     sessionId: id, agentId: id, agentName: label, projectFolder: label, title: label, model: label,
-    activeState: z.enum(['running', 'idle']), updatedAt: timestamp, totalTokens: count, costUsd: value,
+    activeState: z.enum(['running', 'idle']), updatedAt: timestamp, totalTokens: count, ...costFields,
   })).max(20),
   seatHealth: z.array(z.object({
     restKey: id, accountPin: id, providerId: id, providerName: label, displayLabel: label, modelId: id.optional(),
