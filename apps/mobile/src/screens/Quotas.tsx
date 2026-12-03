@@ -1,6 +1,8 @@
 import type { MagpieStateSnapshot, UsageDay } from '@magpie-mobile/protocol';
-import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { memo, useCallback, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { FlatList, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { useClockValue } from '../clock';
 import { DonutChart, EmptyIllustration, ProportionBar, RingGauge, TrendBarChart } from '../charts';
 import { BrandBadge, Icon, brandColor } from '../icons';
 import type { ScreenProps } from '../screenProps';
@@ -36,7 +38,17 @@ function primaryWindowUsage(quota: QuotaAccount): { used: number; name: string }
   return { used: peak.usedPercent!, name: peak.name || '额度' };
 }
 
-function QuotaWindow({ window, now }: { window: QuotaAccount['windows'][number]; now: number }) {
+function Countdown({ until }: { until: string }) {
+  const label = useClockValue(now => resetCountdown(until, now));
+  return <Label tone="muted" size={11}>{label}</Label>;
+}
+
+function ResetExpiry({ expiry }: { expiry: string }) {
+  const expired = useClockValue(now => Date.parse(expiry) <= now);
+  return <Label tone="muted" size={12}>{expired ? '最近到期时间已过' : '最近到期'} · {dateTimeLabel(expiry)}</Label>;
+}
+
+const QuotaWindow = memo(function QuotaWindow({ window }: { window: QuotaAccount['windows'][number] }) {
   const p = usePalette();
   const used = window.usedPercent;
   const tone = used === undefined ? undefined : quotaTone(used);
@@ -49,7 +61,7 @@ function QuotaWindow({ window, now }: { window: QuotaAccount['windows'][number];
       {window.resetsAt && (
         <View style={styles.inlineRow}>
           <Icon name="clock" size={12} color={p.muted} />
-          <Label tone="muted" size={11}>{resetCountdown(window.resetsAt, now)}</Label>
+          <Countdown until={window.resetsAt} />
         </View>
       )}
     </View>
@@ -68,10 +80,10 @@ function QuotaWindow({ window, now }: { window: QuotaAccount['windows'][number];
       <Label tone="muted" size={12}>{window.displayText || '暂无用量数据'}</Label>
     )}
   </View>;
-}
+});
 
-function ResetControls({ quota, index, now, disabled, onAutoSpend, onOpen }: {
-  quota: QuotaAccount; index: number; now: number; disabled: boolean;
+function ResetControls({ quota, index, disabled, onAutoSpend, onOpen }: {
+  quota: QuotaAccount; index: number; disabled: boolean;
   onAutoSpend: (enabled: boolean) => void; onOpen: () => void;
 }) {
   const p = usePalette();
@@ -92,9 +104,7 @@ function ResetControls({ quota, index, now, disabled, onAutoSpend, onOpen }: {
     {expiry ? (
       <View style={styles.inlineRow}>
         <Icon name="clock" size={12} color={p.muted} />
-        <Label tone="muted" size={12}>
-          {Date.parse(expiry) <= now ? '最近到期时间已过' : '最近到期'} · {dateTimeLabel(expiry)}
-        </Label>
+        <ResetExpiry expiry={expiry} />
       </View>
     ) : resets.count > 0 && <Label tone="muted" size={12}>未提供到期时间</Label>}
     {!canSpend && resets.count > 0 && <Label tone="muted" size={12}>暂无可用窗口，请刷新配额。</Label>}
@@ -111,20 +121,12 @@ function ResetControls({ quota, index, now, disabled, onAutoSpend, onOpen }: {
   </View>;
 }
 
-function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset }: {
-  quotas: QuotaAccount[]; pending: boolean; allowedProvider?: string;
-  onAutoSpend: (accountPin: string, enabled: boolean) => void; onOpenReset: (accountPin: string) => void;
+type QuotaActions = { onAutoSpend: (accountPin: string, enabled: boolean) => void; onOpenReset: (accountPin: string) => void };
+
+function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset, header }: QuotaActions & {
+  quotas: QuotaAccount[]; pending: boolean; allowedProvider?: string; header: ReactNode;
 }) {
-  const p = usePalette();
-  const [now, setNow] = useState(Date.now);
   const [filter, setFilter] = useState<'all' | 'alert' | string>('all');
-  const needsClock = quotas.some(quota => quota.windows.some(window => window.resetsAt) ||
-    (quota.resets && nearestResetExpiry(quota.resets)));
-  useEffect(() => {
-    if (!needsClock) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [needsClock]);
 
   const stats = useMemo(() => {
     let alerts = 0;
@@ -158,15 +160,19 @@ function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset 
 
   if (!quotas.length) {
     return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {header}
       <Card style={styles.emptyCard}>
         <EmptyIllustration kind="quotas" size={76} />
         <Label weight="bold" size={15}>暂无订阅配额</Label>
         <Label tone="muted" size={12} style={{ textAlign: 'center' }}>可点按右上角「刷新」从 Mac 获取最新订阅配额信息。</Label>
       </Card>
+      </ScrollView>
     );
   }
 
-  return <>
+  const listHeader = <View style={styles.listHeader}>
+    {header}
     <View style={styles.kpiRow}>
       <StatTile icon="gauge" label="监控账号" value={String(quotas.length)}
         sub={stats.alerts > 0 ? `${stats.alerts} 项需关注` : '全部充裕'} tone={stats.alerts > 0 ? 'warning' : 'success'} />
@@ -191,13 +197,24 @@ function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset 
     )}
 
     {!filtered.length && <Card><Label tone="muted">当前筛选下暂无配额记录。</Label></Card>}
+  </View>;
 
-    {filtered.map((quota, index) => {
+  return <FlatList style={styles.screen} contentContainerStyle={styles.content} testID="quotas-list"
+    data={filtered} keyExtractor={quota => quota.accountPin} ListHeaderComponent={listHeader}
+    initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
+    renderItem={({ item, index }) => <QuotaCard quota={item} index={index} disabled={pending || !!allowedProvider}
+      onAutoSpend={onAutoSpend} onOpenReset={onOpenReset} />} />;
+}
+
+const QuotaCard = memo(function QuotaCard({ quota, index, disabled, onAutoSpend, onOpenReset }: QuotaActions & {
+  quota: QuotaAccount; index: number; disabled: boolean;
+}) {
+      const p = usePalette();
       const checkin = quota.checkin;
       const identity = formatAccountIdentity(quota);
       const peak = primaryWindowUsage(quota);
       const peakTone = peak ? quotaTone(peak.used) : undefined;
-      return <Card key={quota.accountPin}>
+      return <Card>
         <View style={styles.quotaHead}>
           <BrandBadge id={quota.providerId} label={quota.providerName} size={38} />
           <View style={styles.copy}>
@@ -231,14 +248,12 @@ function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset 
         </View>
 
         {quota.signInStatus === 'expired' && <Label tone="warning" size={12}>登录已失效，请在 Mac 上重新登录该账号。</Label>}
-        {quota.windows.map((window, windowIndex) => <QuotaWindow key={`${window.name}-${windowIndex}`} window={window} now={now} />)}
+        {quota.windows.map((window, windowIndex) => <QuotaWindow key={`${window.name}-${windowIndex}`} window={window} />)}
         {!quota.windows.length && <Label tone="muted" size={12}>暂无配额窗口</Label>}
-        <ResetControls quota={quota} index={index} now={now} disabled={pending || !!allowedProvider}
+        <ResetControls quota={quota} index={index} disabled={disabled}
           onAutoSpend={enabled => onAutoSpend(quota.accountPin, enabled)} onOpen={() => onOpenReset(quota.accountPin)} />
       </Card>;
-    })}
-  </>;
-}
+});
 
 function ResetSheet({ quota, pending, onClose, onConfirm }: {
   quota: QuotaAccount; pending: boolean; onClose: () => void; onConfirm: (window: ResetChoice['key']) => void;
@@ -430,15 +445,19 @@ function UsageLedger({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
   </>;
 }
 
-function QuotasScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>) {
+function QuotasScreen({ snapshot, run, quotaFocus }: Pick<ScreenProps, 'snapshot' | 'run' | 'quotaFocus'>) {
   const p = usePalette();
   const [tab, setTab] = useState<string>(quotaTabs[0]);
   const [toolbarAction, setToolbarAction] = useState<'checkin' | 'refresh'>();
   const [chooseRefresh, setChooseRefresh] = useState(false);
   const [resetPin, setResetPin] = useState<string>();
   const { pending, execute } = useScreenAction(run);
+  const setAutoSpend = useCallback((accountPin: string, enabled: boolean) => {
+    void execute('更改临期自动用失败', 'quota.setAutoReset', { accountPin, enabled });
+  }, [execute]);
   const { allowedProvider } = snapshot;
-  const quotas = snapshot.quotas.filter(quota => quota.kind === 'account' || quota.planName || quota.windows.length || quota.checkin || quota.resets);
+  const quotas = useMemo(() => snapshot.quotas.filter(quota => quotaFocus ? quota.accountPin === quotaFocus :
+    quota.kind === 'account' || quota.planName || quota.windows.length || quota.checkin || quota.resets), [snapshot.quotas, quotaFocus]);
   const canCheckIn = !allowedProvider && quotas.some(quota => quota.enabled && quota.signInStatus === 'ok' && quota.checkin?.enabled && !quota.checkin.checkedInToday);
   const refreshTargets = [...new Map([...snapshot.providers, ...quotas]
     .filter(({ providerId }) => !allowedProvider || providerId === allowedProvider)
@@ -459,7 +478,7 @@ function QuotasScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>) 
     setToolbarAction(undefined);
   }
 
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+  const header = <>
     <View style={styles.headerRow}>
       <View style={styles.headerLeft} accessible accessibilityRole="header">
         <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
@@ -488,9 +507,11 @@ function QuotasScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>) 
     )}
     <Segmented values={quotaTabs} selected={tab} onChange={setTab} />
     {showingQuota && allowedProvider && <Label tone="muted" size={12}>供应商白名单模式：不执行全局签到，其他供应商的配额仅供查看。</Label>}
-    {showingQuota ? <QuotaList quotas={quotas} pending={pending} allowedProvider={allowedProvider} onOpenReset={setResetPin}
-      onAutoSpend={(accountPin, enabled) => void execute('更改临期自动用失败', 'quota.setAutoReset', { accountPin, enabled })} />
-      : <UsageLedger usage={snapshot.usage} />}
+  </>;
+  return <View style={styles.screen}>
+    {showingQuota ? <QuotaList header={header} quotas={quotas} pending={pending} allowedProvider={allowedProvider} onOpenReset={setResetPin}
+      onAutoSpend={setAutoSpend} />
+      : <ScrollView style={styles.screen} contentContainerStyle={styles.content}>{header}<UsageLedger usage={snapshot.usage} /></ScrollView>}
     {showingQuota && chooseRefresh && <Sheet title="刷新供应商配额" onClose={() => setChooseRefresh(false)}>
       {refreshTargets.map(([providerId, name], index) => <ChoiceRow key={providerId}
         leading={<BrandBadge id={providerId} label={name || providerId} size={28} />}
@@ -504,14 +525,15 @@ function QuotasScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>) 
         void execute('未确认重置结果，请先刷新配额', 'quota.spendReset', window === 'generic' ? { accountPin } : { accountPin, window })
           .then(() => setResetPin(current => current === accountPin ? undefined : current));
       }} />}
-  </ScrollView>;
+  </View>;
 }
 
-export function Quotas({ snapshot, run }: ScreenProps) {
-  return <QuotasScreen key={snapshot.macInfo.macId} snapshot={snapshot} run={run} />;
+export function Quotas({ snapshot, run, quotaFocus }: ScreenProps) {
+  return <QuotasScreen key={`${snapshot.macInfo.macId}:${quotaFocus ?? ''}`} snapshot={snapshot} run={run} quotaFocus={quotaFocus} />;
 }
 
 const styles = StyleSheet.create({
+  listHeader: { gap: 14 },
   screen: { flex: 1 },
   content: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 12 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

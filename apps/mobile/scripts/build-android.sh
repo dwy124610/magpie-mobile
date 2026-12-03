@@ -62,6 +62,11 @@ else
   expected_id="$(node -p 'require("./app.json").expo.android.package')"
   [[ "$("$tools/aapt2" dump packagename "$unsigned")" == "$expected_id" ]] \
     || fail 'Unsigned APK application ID does not match Expo config.'
+  node -e '
+    const { expo } = require("./app.json");
+    const [apk] = require(process.argv[1]).elements;
+    if (apk.versionName !== expo.version || apk.versionCode !== expo.android.versionCode) process.exit(1);
+  ' "$outputs/output-metadata.json" || fail 'APK version mismatch; run Expo prebuild for Android before signing.'
   dist="$repo_dir/dist"
   mkdir -p "$dist"
   work="$(mktemp -d "$dist/.apk-sign.XXXXXX")"

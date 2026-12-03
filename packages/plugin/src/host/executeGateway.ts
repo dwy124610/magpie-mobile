@@ -43,7 +43,7 @@ async function configGenerations(options: HostOptions, file: string): Promise<Ro
   });
 }
 
-async function checkScope(options: HostOptions, operation: 'probe' | 'refresh'): Promise<void> {
+export async function checkScope(options: HostOptions, operation: 'probe' | 'refresh'): Promise<void> {
   for (const settings of await configGenerations(options, 'settings.json')) {
     if (options.allowedProvider !== undefined) {
       // /accounts and /quotas/refresh build All() before narrowing their
@@ -88,7 +88,7 @@ async function checkScope(options: HostOptions, operation: 'probe' | 'refresh'):
   }
 }
 
-async function checkProviderConfig(options: HostOptions, id: string, operation: 'probe' | 'refresh', key: boolean): Promise<void> {
+export async function checkProviderConfig(options: HostOptions, id: string, operation: 'probe' | 'refresh', key: boolean): Promise<void> {
   for (const config of await configGenerations(options, 'providers.json')) {
     const providers = nativeField(config, 'providers') ?? [];
     if (!Array.isArray(providers)) throw new HostError('HOST_ERROR', '本机 Magpie 供应商配置格式无法确认');
@@ -150,7 +150,8 @@ export function requireUnrestricted(options: HostOptions, message: string): void
   if (options.allowedProvider !== undefined) throw new HostError('UNAVAILABLE', message);
 }
 
-export async function executeAccountTest(options: HostOptions, { accountPin, model }: ActionParams<'account.test'>): Promise<RpcResult> {
+export async function executeAccountTest(options: HostOptions, { accountPin, model }: ActionParams<'account.test'>,
+  source?: { headers: Record<string, string>; observe: (reply: unknown) => void }): Promise<RpcResult> {
   pinRequired(accountPin);
   const explicitProvider = model?.split('/')[0];
   if (model !== undefined && (!modelId.test(model) || !explicitProvider)) {
@@ -171,15 +172,16 @@ export async function executeAccountTest(options: HostOptions, { accountPin, mod
   try {
     const reply = asObject(await requestJSON(options, '/v1/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Magpie-Mobile', 'X-Magpie-Account': account.pin },
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Magpie-Mobile', ...source?.headers, 'X-Magpie-Account': account.pin },
       body: JSON.stringify({ model: picked, messages: [{ role: 'user', content: '.' }], max_tokens: 1, stream: false }),
     }));
+    source?.observe(reply);
     if (reply?.error != null || !Array.isArray(reply?.choices) || reply.choices.length === 0) {
       return { ok: false, latencyMs: elapsed(), errorText: '本机网关未返回有效的测速结果' };
     }
     return { ok: true, latencyMs: elapsed() };
-  } catch {
-    return { ok: false, latencyMs: elapsed(), errorText: '未能完成测速，请在 Mac 上检查账号和网关状态' };
+  } catch (error) {
+    return { ok: false, latencyMs: elapsed(), errorText: error instanceof HostError ? error.message : '未能完成测速，请在 Mac 上检查账号和网关状态' };
   }
 }
 

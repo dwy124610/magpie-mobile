@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
-import { equalSecret, randomSecret, transportId } from '@magpie-mobile/protocol';
+import { equalSecret, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
 import type { MobileBridge } from './bridge';
+import { HostError } from './hostContract';
 
 export function serveBindingPage(port: number, bridge: MobileBridge) {
   const origin = `http://127.0.0.1:${port}`;
@@ -34,6 +35,28 @@ export function serveBindingPage(port: number, bridge: MobileBridge) {
       ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'X-Magpie-Bridge, Content-Type', 'Access-Control-Allow-Private-Network': 'true',
     } });
     if (!equalSecret(request.headers.get('x-magpie-bridge') ?? '', csrf)) return json({ error: '请从 Magpie 打开绑定页' }, 403);
+    const botMethod = url.pathname === '/api/bot/state' && request.method === 'GET' ? 'bot.getState'
+      : url.pathname === '/api/bot/config' && request.method === 'POST' ? 'bot.configure'
+      : url.pathname === '/api/bot/self-test' && request.method === 'POST' ? 'bot.selfTest' : undefined;
+    if (botMethod) {
+      let raw: unknown = {};
+      try { if (request.method === 'POST') raw = await request.json(); }
+      catch { return json({ error: '管家设置格式不正确' }, 400); }
+      const action = parseAction(botMethod, raw);
+      if (!action || !isBotAction(action)) return json({ error: '请检查模型或提醒设置' }, 400);
+      try {
+        const result = await bridge.requestBot(action);
+        if (result.botState) {
+          const { messages, ...state } = result.botState;
+          return json({ ...state, messages: messages.filter(message => message.role === 'system_alert') });
+        }
+        return json(result.botSelfTest);
+      } catch (error) {
+        const code = error instanceof HostError ? error.code : 'HOST_ERROR';
+        return json({ error: error instanceof HostError ? error.message : '没有完成管家操作，请刷新后重试', code },
+          code === 'BAD_REQUEST' ? 400 : code === 'FORBIDDEN' ? 403 : code === 'NOT_FOUND' ? 404 : code === 'CONFLICT' ? 409 : 503);
+      }
+    }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
     if (url.pathname === '/api/pair/create' && request.method === 'POST') {
       try {

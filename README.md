@@ -9,6 +9,8 @@
 
 [安装 Magpie Mobile](./docs/INSTALL.md)有 Mac 插件的一条命令安装方式，以及 iPhone、Android 手机端的领取和配对步骤。
 
+[Bot 管家](./docs/bot/PRD.md)覆盖账号巡检、额度与配置查询、现场测速和受支持的宿主操作。[Bot 验收矩阵](./docs/bot/ACCEPTANCE.md)
+
 ## 核心文档索引
 
 - **产品需求文档（PRD v1.5）**：[`docs/PRD.md`](./docs/PRD.md)（5 大 Epic、15 条正常业务主流程用户故事）

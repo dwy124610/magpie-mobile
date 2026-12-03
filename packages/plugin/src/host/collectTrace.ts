@@ -1,4 +1,5 @@
 import type { LiveRouteTraceItem, MagpieStateSnapshot, TraceBatch } from '@magpie-mobile/protocol';
+import type { BotTrace } from '../bot/advisor';
 import type { HostOptions } from './access';
 import { opaquePin } from './access';
 import type { Accounts } from './collectAccounts';
@@ -103,6 +104,24 @@ export function collectTraces(options: HostOptions, trace: unknown, accounts: Ac
     if (item) items.push(item);
   }
   return { inFlightCount: routes.filter((r) => r.done === false).length, items };
+}
+
+export function collectBotTraces(options: HostOptions, trace: unknown, accounts: Accounts, botResponseIds: ReadonlySet<string>): BotTrace[] {
+  const pid = count(row(trace).pid) ?? 0;
+  const only = options.allowedProvider;
+  return [...traceRoutes(trace)].reverse().flatMap(route => {
+    // Native Route.Agent records the User-Agent product. Route.Session
+    // independently retains X-Magpie-Session when it is supplied.
+    const agent = str(route.agent);
+    const isBot = botResponseIds.has(str(route.responseId)) || /^magpie-mobile(?:-bot)?$/i.test(agent) ||
+      /^magpie-mobile-bot-[A-Za-z0-9_-]+$/.test(str(route.session));
+    const knownAgent = agent && agent !== 'magpie' && agentName(agent) !== agent;
+    if (isBot || !knownAgent || route.for != null) return [];
+    const item = traceItem(options, route, accounts, pid);
+    if (!item || only && (!item.requestedModel.startsWith(`${only}/`) ||
+      item.servedProvider !== only || item.attempts.some(attempt => attempt.provider !== only))) return [];
+    return [{ ...item, source: 'business' as const }];
+  }).slice(0, 20);
 }
 
 type Seat = MagpieStateSnapshot['seatHealth'][number];

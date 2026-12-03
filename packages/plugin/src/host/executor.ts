@@ -1,4 +1,4 @@
-import { parseAction } from '@magpie-mobile/protocol';
+import { isBotAction, parseAction } from '@magpie-mobile/protocol';
 import type { Action, RpcResult } from '@magpie-mobile/protocol';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
@@ -17,7 +17,7 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
     execute(input: Action): Promise<RpcResult> {
       return serial.run(async () => {
         const action = parseAction(input.method, input.params);
-        if (!action) throw new HostError('BAD_REQUEST', '操作参数不正确');
+        if (!action || isBotAction(action)) throw new HostError('BAD_REQUEST', '操作参数不正确');
         try {
           switch (action.method) {
             case 'account.test': return await executeAccountTest(options, action.params);

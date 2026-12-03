@@ -154,3 +154,212 @@ $('confirm').addEventListener('close', async () => {
 setInterval(updateCountdown, 250);
 setInterval(status, 1500);
 void status();
+
+const botRules = [
+  ['cooldownAlert', '席位冷却'], ['quotaLowAlert', '额度见底'], ['resetWasteAlert', '窗口临近重置'],
+  ['expiryAlert', '登录及重置卡到期'], ['checkinAlert', '漏签与签到失败'],
+];
+const botThresholds = [
+  ['quotaLowThreshold', '额度预警（已用 %）', 0, 100], ['resetLeadMinutes', '临近重置（分钟）', 1, 1440],
+  ['resetUnderusedMax', '临期提示（已用低于 %）', 0, 100], ['resetCardLeadHours', '重置卡临期（小时）', 1, 168],
+  ['checkinRemindHour', '漏签提醒（北京时间整点）', 0, 23],
+];
+
+let botState;
+let botPolling = false;
+const draftSlots = new Set();
+const busySlots = new Set();
+const pendingFields = new Set();
+
+function option(value, label) {
+  const el = document.createElement('option');
+  el.value = value;
+  el.textContent = label;
+  return el;
+}
+
+function modelDraft(slot) {
+  return { model: $(`bot-${slot}-model`).value, accountPin: $(`bot-${slot}-seat`).value };
+}
+
+function renderSlot(slot, selection, resetOptions = true) {
+  if (!botState) return;
+  const model = $(`bot-${slot}-model`);
+  const seat = $(`bot-${slot}-seat`);
+  const accounts = botState.models.find(item => item.id === selection.model)?.accounts ?? [];
+  if (resetOptions) {
+    model.replaceChildren(option('', '未选择'), ...botState.models.map(item => option(item.id, item.id)));
+    if (selection.model && !botState.models.some(item => item.id === selection.model)) model.append(option(selection.model, selection.model + '（暂不可用）'));
+    model.value = selection.model || '';
+  }
+  const pin = selection.accountPin || '';
+  const next = [option('', '由供应商号池选择'), ...accounts.map(account => option(account.accountPin, account.displayLabel))];
+  if (pin && !accounts.some(account => account.accountPin === pin)) next.push(option(pin, '原账号暂不可用'));
+  seat.replaceChildren(...next);
+  seat.value = pin;
+  const busy = busySlots.has(slot);
+  model.disabled = busy;
+  seat.disabled = busy || !model.value;
+  $(`bot-${slot}-test`).disabled = busy || !model.value;
+  $(`bot-${slot}-save`).disabled = busy || !draftSlots.has(slot);
+}
+
+function field(name, label, input, mount, patch) {
+  const row = document.createElement('div');
+  row.className = 'bot-setting';
+  const caption = document.createElement('label');
+  caption.textContent = label;
+  caption.htmlFor = input.id;
+  row.append(caption, input);
+  const status = document.createElement('p');
+  status.role = 'status';
+  status.className = 'bot-status';
+  mount.append(row, status);
+  input.addEventListener('change', () => {
+    if (!input.reportValidity()) return;
+    const value = input.type === 'checkbox' ? input.checked : input.valueAsNumber;
+    void saveField(name, input, status, patch(value));
+  });
+}
+
+function ruleInputs() {
+  for (const [name, label] of [...botRules, ['macSystemNotify', 'Mac 系统通知']]) {
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `bot-rule-${name}`;
+    field(name, label, input, $('bot-rules'), value => name === 'macSystemNotify' ? { macSystemNotify: value } : { rules: { [name]: value } });
+  }
+  for (const [name, label, min, max] of botThresholds) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.required = true;
+    input.min = min;
+    input.max = max;
+    input.id = `bot-rule-${name}`;
+    field(name, label, input, $('bot-thresholds'), value => ({ rules: { [name]: value } }));
+  }
+}
+
+function showBotMessages(root, messages, emptyText) {
+  const rows = messages.map(message => {
+    const row = document.createElement('div');
+    row.className = 'bot-record';
+    const name = document.createElement('strong');
+    name.textContent = message.card.title;
+    const detail = document.createElement('small');
+    detail.className = 'muted';
+    const state = { active: '待处理', handled: '已处理', recovered: '已恢复' }[message.card.status];
+    detail.textContent = `${state} · ${dateTime(message.createdAt)}`;
+    const summary = document.createElement('span');
+    summary.textContent = message.card.summary;
+    row.append(name, detail, summary);
+    return row;
+  });
+  if (!rows.length) {
+    const paragraph = document.createElement('p');
+    paragraph.className = 'muted';
+    paragraph.textContent = emptyText;
+    rows.push(paragraph);
+  }
+  root.replaceChildren(...rows);
+}
+
+function renderBot(state) {
+  if (botState && state.revision < botState.revision) return;
+  const previous = botState;
+  botState = state;
+  const config = state.config;
+  if (!pendingFields.has('enabled')) {
+    $('bot-enabled').checked = config.enabled;
+    $('bot-enabled').disabled = false;
+  }
+  for (const [name] of [...botRules, ...botThresholds, ['macSystemNotify']]) {
+    const field = $(`bot-rule-${name}`);
+    if (pendingFields.has(name) || field === document.activeElement && field.type === 'number') continue;
+    if (field.type === 'checkbox') field.checked = Boolean(config.rules[name] ?? config[name]);
+    else field.value = String(config.rules[name]);
+  }
+  const modelsChanged = !previous || JSON.stringify(previous.models) !== JSON.stringify(state.models);
+  for (const slot of ['primary', 'fallback']) {
+    if (busySlots.has(slot)) continue;
+    if (draftSlots.has(slot)) {
+      if (modelsChanged) renderSlot(slot, modelDraft(slot));
+    } else if (modelsChanged || config[`${slot}Model`] !== previous?.config[`${slot}Model`] ||
+      config[`${slot}AccountPin`] !== previous?.config[`${slot}AccountPin`]) {
+      renderSlot(slot, { model: config[`${slot}Model`], accountPin: config[`${slot}AccountPin`] });
+    }
+  }
+  if (previous?.revision === state.revision) return;
+  const alerts = state.messages.filter(message => message.card?.cardType === 'alert').slice().reverse();
+  showBotMessages($('bot-latest'), alerts.filter(message => message.card.status === 'active').slice(0, 3), '当前没有需要处理的事项。');
+  showBotMessages($('bot-records'), alerts, '暂无巡检记录。');
+}
+
+async function refreshBot() {
+  if ($('bot-panel').hidden || botPolling) return;
+  botPolling = true;
+  try { renderBot(await api('api/bot/state')); if (!pendingFields.has('enabled')) $('bot-state-error').textContent = ''; }
+  catch (error) { $('bot-state-error').textContent = error.message; }
+  finally { botPolling = false; }
+}
+
+async function saveField(name, input, status, patch) {
+  pendingFields.add(name);
+  input.disabled = true;
+  status.textContent = '';
+  try { renderBot(await api('api/bot/config', 'POST', patch)); }
+  catch (error) {
+    status.textContent = error.message;
+    const prior = botState?.config.rules[name] ?? botState?.config[name];
+    if (input.type === 'checkbox') input.checked = Boolean(prior);
+    else if (prior !== undefined) input.value = String(prior);
+  } finally { pendingFields.delete(name); input.disabled = false; }
+}
+
+ruleInputs();
+$('bot-enabled').addEventListener('change', event => {
+  void saveField('enabled', event.target, $('bot-state-error'), { enabled: event.target.checked });
+});
+for (const slot of ['primary', 'fallback']) {
+  const feedback = $(`bot-${slot}-status`);
+  for (const control of ['model', 'seat']) $(`bot-${slot}-${control}`).addEventListener('change', () => {
+    draftSlots.add(slot);
+    feedback.textContent = '';
+    const draft = modelDraft(slot);
+    renderSlot(slot, control === 'model' ? { ...draft, accountPin: '' } : draft, false);
+  });
+  for (const action of ['test', 'save']) $(`bot-${slot}-${action}`).addEventListener('click', async () => {
+    if (busySlots.has(slot)) return;
+    const draft = modelDraft(slot);
+    busySlots.add(slot);
+    renderSlot(slot, draft, false);
+    feedback.textContent = action === 'test' ? '正在测试…' : '正在保存…';
+    try {
+      if (action === 'test') {
+        const result = await api('api/bot/self-test', 'POST', { slot, target: { model: draft.model, accountPin: draft.accountPin || undefined } });
+        feedback.textContent = result.ok ? `${result.target.model} 已连通 · ${result.latencyMs} ms` : result.errorText;
+      } else {
+        const result = await api('api/bot/config', 'POST', { [`${slot}Model`]: draft.model || null, [`${slot}AccountPin`]: draft.accountPin || null });
+        draftSlots.delete(slot);
+        renderBot(result);
+        feedback.textContent = '已保存';
+      }
+    } catch (error) { feedback.textContent = error.message; }
+    finally {
+      busySlots.delete(slot);
+      const config = botState?.config;
+      renderSlot(slot, draftSlots.has(slot) ? draft : { model: config?.[`${slot}Model`], accountPin: config?.[`${slot}AccountPin`] });
+    }
+  });
+}
+
+function choosePanel(bot) {
+  $('binding-panel').hidden = bot;
+  $('bot-panel').hidden = !bot;
+  $('binding-tab').setAttribute('aria-pressed', String(!bot));
+  $('bot-tab').setAttribute('aria-pressed', String(bot));
+  if (bot) void refreshBot();
+}
+$('binding-tab').addEventListener('click', () => choosePanel(false));
+$('bot-tab').addEventListener('click', () => choosePanel(true));
+setInterval(refreshBot, 700);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { getRandomValues } from 'expo-crypto';
 import { modelName } from 'expo-device';
@@ -6,6 +6,8 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
+import { BotAlertBanner, BotSheet, BotTopPill } from './src/bot/BotSheet';
 import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
 import { Icon } from './src/icons';
@@ -29,6 +31,27 @@ const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
   号池管理: { icon: 'layers', testID: 'tab-accounts' },
 };
 
+function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
+  return (a: ScreenProps, b: ScreenProps) => a.run === b.run && a.unbind === b.unbind && a.quotaFocus === b.quotaFocus &&
+    keys.every(key => a.snapshot[key] === b.snapshot[key]);
+}
+const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'profiles', 'recentSessions', 'usage']));
+const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage']));
+const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
+const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
+const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus }: {
+  companion: Companion; tab: Tab; onLiveChange: (active: boolean) => void; quotaFocus?: string;
+}) {
+  const snapshot = useStore(companion.store, state => state.snapshot);
+  const traces = useStore(companion.store, state => tab === '实时路由' ? state.traces : idleTraces);
+  const unbind = useCallback(() => companion.unbind(), [companion]);
+  if (!snapshot) return null;
+  const props: ScreenProps = { snapshot, traces, run: companion.run, unbind, quotaFocus };
+  if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} />;
+  const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
+  return <Screen {...props} />;
+});
+
 function Shell() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
@@ -37,7 +60,13 @@ function Shell() {
     set: (key, value) => SecureStore.setItemAsync(key, value, options),
     remove: (key) => SecureStore.deleteItemAsync(key, options),
   }, (size) => getRandomValues(new Uint8Array(size))));
-  const state = useStore(companion.store);
+  const state = useStore(companion.store, useShallow(state => ({
+    loaded: state.loaded, macs: state.macs, activeMacId: state.activeMacId, status: state.status, error: state.error,
+    hasSnapshot: state.snapshot !== null,
+    botSummary: state.snapshot?.botSummary,
+    hasExpiredAccount: Boolean(state.snapshot?.quotas.some(q => q.signInStatus === 'expired')),
+    hasInFlight: state.traces.inFlightCount > 0,
+  })));
   const active = state.macs.find(({ macId }) => macId === state.activeMacId);
   const [tab, setTab] = useState<Tab>('控制台');
   const [visible, setVisible] = useState(AppState.currentState !== 'background');
@@ -48,6 +77,16 @@ function Shell() {
   const [pairing, setPairing] = useState(false);
   const [initialLink, setInitialLink] = useState('');
   const [problem, setProblem] = useState('');
+  const [botMounted, setBotMounted] = useState(false);
+  const [botOpen, setBotOpen] = useState(false);
+  const [botAnchor, setBotAnchor] = useState<{ id: string; order: number }>();
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const [quotaTrip, setQuotaTrip] = useState<{ accountPin: string; previous: Tab }>();
+  const closeBot = useCallback(() => setBotOpen(false), []);
+
+  useEffect(() => {
+    setBotOpen(false); setBotMounted(false); setBotAnchor(undefined); setDismissed(new Set()); setQuotaTrip(undefined);
+  }, [state.activeMacId]);
 
   useEffect(() => {
     void companion.load().catch(() => setProblem('无法打开本机绑定记录，请重试'));
@@ -58,8 +97,8 @@ function Shell() {
     return () => subscription.remove();
   }, []);
   useEffect(() => {
-    companion.setLive(visible && !pairing && tab === '实时路由' && routeLive);
-  }, [companion, pairing, routeLive, tab, visible]);
+    companion.setLive(visible && !pairing && !botOpen && tab === '实时路由' && routeLive);
+  }, [botOpen, companion, pairing, routeLive, tab, visible]);
   useEffect(() => {
     let mounted = true;
     const open = (url: string | null | undefined) => {
@@ -83,15 +122,17 @@ function Shell() {
     catch { setProblem('没有保存备注，请再试一次'); }
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
-  const screenProps: ScreenProps | undefined = state.status === 'online' && state.snapshot ? {
-    snapshot: state.snapshot, traces: state.traces,
-    run: (method, params) => companion.run(method, params), unbind: () => companion.unbind(),
-  } : undefined;
+  const online = state.status === 'online' && state.hasSnapshot;
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
-  const routes = { 控制台: Overview, 实时路由: Routing, 额度用量: Quotas, 号池管理: Accounts };
-  const Screen = routes[tab];
-  const hasExpiredAccount = Boolean(state.snapshot?.quotas.some(q => q.signInStatus === 'expired'));
-  const hasInFlight = state.traces.inFlightCount > 0;
+  const { hasExpiredAccount, hasInFlight } = state;
+  const alert = state.botSummary?.latestUnreadAlert;
+  const alertKey = alert && `${alert.messageId}:${alert.order}`;
+  const openBot = (anchor?: { id: string; order: number }) => { setBotAnchor(anchor); setBotMounted(true); setBotOpen(true); };
+  const returnToBot = () => {
+    if (quotaTrip) setTab(quotaTrip.previous);
+    setQuotaTrip(undefined);
+    setBotOpen(true);
+  };
 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: p.bg }]}>
     <StatusBar style={p.bg === '#0D1523' ? 'light' : 'dark'} />
@@ -105,7 +146,7 @@ function Shell() {
         await companion.bind(uri, modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android'));
         setPairing(false); setInitialLink(''); setTab('控制台'); setProblem('');
       }} /> : <>
-      <View style={styles.panel}>
+      <View style={styles.panel} accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}>
         <View style={styles.top}>
           <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
             style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
@@ -118,12 +159,21 @@ function Shell() {
               <Icon name="chevron-down" size={14} color={p.muted} />
             </View>
           </Pressable>
-          <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status}
-            tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
+          <View style={styles.topActions}>
+            <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status}
+              tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
+            <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
+          </View>
         </View>
+        {alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
+          open={() => openBot({ id: alert.messageId, order: alert.order })}
+          dismiss={() => setDismissed(current => new Set([...current, alertKey]))} /> : null}
+        {quotaTrip && tab === '额度用量' ? <View style={styles.quotaReturn}>
+          <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
+        </View> : null}
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
-        {screenProps ? <View key={active.macId} style={styles.content}>
-          {tab === '实时路由' ? <Routing {...screenProps} onLiveChange={setRouteLive} /> : <Screen {...screenProps} />}
+        {online ? <View key={active.macId} style={styles.content}>
+          <ScreenContent companion={companion} tab={tab} onLiveChange={setRouteLive} quotaFocus={quotaTrip?.accountPin} />
         </View> : <View style={styles.center}>
           <EmptyIllustration kind="offline" />
           <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : 'Mac 暂未连接'}</Label>
@@ -131,7 +181,8 @@ function Shell() {
           {state.status !== 'connecting' ? <Button icon="refresh" label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" /> : null}
         </View>}
       </View>
-      <View style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
+      <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
+        style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map((item) => {
             const activeTab = tab === item;
@@ -140,7 +191,7 @@ function Shell() {
             const dotColor = item === '实时路由' ? p.primary : p.warning;
             return (
               <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
-                testID={meta.testID} onPress={() => { setProblem(''); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
+                testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
                 style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.72 : 1 }]}>
                 <View style={[styles.tabIconPill, activeTab && { backgroundColor: p.primarySoft }]}>
                   <Icon name={meta.icon} size={20} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.15 : 1.75} />
@@ -153,6 +204,8 @@ function Shell() {
         </View>
       </View>
     </>}
+    {active && botMounted && !pairing && <BotSheet key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
+      onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'} onClose={() => { setSwitching(false); setRenaming(undefined); setProblem(''); }}>
       {problem ? <Label tone="danger">{problem}</Label> : null}
       {renaming ? <>
@@ -188,6 +241,8 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1 }, panel: { flex: 1, width: '100%', maxWidth: 650, alignSelf: 'center' }, content: { flex: 1 },
   top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  quotaReturn: { paddingHorizontal: 16 },
   macTarget: { minHeight: 44, flexShrink: 1, justifyContent: 'center' },
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
   macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

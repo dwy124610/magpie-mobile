@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { botConfigPatchSchema, botCursorSchema, botEventSchema, botOutcomeSchema, botPresetSchema, botReceiptSchema, botSelfTestResultSchema, botSlotSchema, botStateSchema, botTargetSchema } from './bot';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
 
 const none = z.strictObject({});
@@ -6,7 +7,19 @@ const name = z.string().trim().min(1).max(80);
 const agent = { agentId: id, slotId: id.optional() };
 const alias = z.string().trim().max(80).optional();
 
+const botActionSchemas = {
+  'bot.getState': none,
+  'bot.configure': botConfigPatchSchema,
+  'bot.selfTest': z.strictObject({ slot: botSlotSchema, target: botTargetSchema.optional() }),
+  'bot.ask': z.strictObject({ text: z.string().trim().min(1).max(1600), preset: botPresetSchema.optional(), messageId: transportId.optional() }),
+  'bot.runQuickAction': z.strictObject({ messageId: transportId, actionId: transportId, window: id.optional() }),
+  'bot.confirmAction': z.strictObject({ approvalId: transportId, decision: z.enum(['confirm', 'cancel']) }),
+  'bot.markRead': z.strictObject({ upToMessageId: transportId }),
+  'bot.clear': none,
+};
+
 export const actionSchemas = {
+  ...botActionSchemas,
   'state.getNow': none,
   'trace.subscribe': none,
   'trace.unsubscribe': none,
@@ -40,6 +53,14 @@ export const actionSchemas = {
 export type ActionMethod = keyof typeof actionSchemas;
 export type ActionParams<M extends ActionMethod> = z.infer<(typeof actionSchemas)[M]>;
 export type Action = { [M in ActionMethod]: { method: M; params: ActionParams<M> } }[ActionMethod];
+export type BotMethod = keyof typeof botActionSchemas;
+export type BotAction = Extract<Action, { method: BotMethod }>;
+export function isBotMethod(method: ActionMethod): method is BotMethod {
+  return Object.hasOwn(botActionSchemas, method);
+}
+export function isBotAction(action: Action): action is BotAction {
+  return isBotMethod(action.method);
+}
 
 export function parseAction(method: string, params: unknown): Action | undefined {
   if (!Object.hasOwn(actionSchemas, method)) return;
@@ -50,11 +71,28 @@ export function parseAction(method: string, params: unknown): Action | undefined
 export const errorCodeSchema = z.enum(['BAD_REQUEST', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'UNAVAILABLE', 'HOST_ERROR']);
 export type RpcErrorCode = z.infer<typeof errorCodeSchema>;
 export const rpcErrorSchema = z.strictObject({ code: errorCodeSchema, message: z.string().max(300) });
+const botResultFields = {
+  botState: botStateSchema, botReceipt: botReceiptSchema, botSelfTest: botSelfTestResultSchema,
+  botOutcome: botOutcomeSchema, botCursor: botCursorSchema,
+};
+const botResultKey = {
+  'bot.getState': 'botState', 'bot.configure': 'botState', 'bot.selfTest': 'botSelfTest',
+  'bot.ask': 'botReceipt', 'bot.runQuickAction': 'botReceipt', 'bot.confirmAction': 'botOutcome',
+  'bot.markRead': 'botCursor', 'bot.clear': 'botCursor',
+} as const satisfies Record<BotMethod, keyof typeof botResultFields>;
 export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
   latencyMs: z.number().min(0).optional(), errorText: z.string().max(300).optional(),
+  ...z.object(botResultFields).partial().shape,
+}).refine(result => {
+  const fields = Object.keys(result);
+  return fields.length <= 1 || fields.every(field => !Object.hasOwn(botResultFields, field));
 });
 export type RpcResult = z.infer<typeof resultSchema>;
+export function botResultMatches(method: BotMethod, result: RpcResult): boolean {
+  return result[botResultKey[method]] !== undefined &&
+    (method !== 'bot.ask' || result.botReceipt?.status !== 'choose_window');
+}
 export const stateSyncSchema = z.union([
   z.strictObject({ full: snapshotSchema, revision: count }).refine(({ full, revision }) => full.revision === revision),
   z.strictObject({ patch: snapshotPatchSchema, revision: count }),
@@ -73,6 +111,7 @@ export const rpcEventSchema = z.union([
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('state.sync'), params: stateSyncSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.event'), params: botEventSchema }),
 ]);
 export type RpcReply = z.infer<typeof rpcReplySchema>;
 export type RpcEvent = z.infer<typeof rpcEventSchema>;

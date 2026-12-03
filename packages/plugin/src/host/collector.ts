@@ -1,13 +1,13 @@
-import { snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
-import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
-import type { MagpieHost } from '../hostContract';
+import { botModelIdSchema, snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
+import type { BotModel, MagpieStateSnapshot } from '@magpie-mobile/protocol';
+import type { BotHost, MagpieHost } from '../hostContract';
 import { HostError } from '../hostContract';
 import type { HostOptions } from './access';
 import { readAccounts, readJSON, requestJSON } from './access';
 import { Accounts, cachedAccounts, collectQuotas } from './collectAccounts';
 import { requiredArray, row, str } from './collectSafe';
 import { collectAgents, collectGroups, collectPresets, collectProfiles, collectSessions, collectTemplates, desktopCache, unavailableTemplates } from './collectState';
-import { collectSeatHealth, collectTraces, traceRoutes } from './collectTrace';
+import { collectBotTraces, collectSeatHealth, collectTraces, traceRoutes } from './collectTrace';
 import { recordList, requestAdmin } from './executeAdmin';
 import { UsageReader } from './usage';
 import { nativeWebConfigured } from './nativeWeb';
@@ -16,7 +16,8 @@ import { NativeUsageReader } from './nativeUsage';
 const templateTtlMs = 60_000;
 type GroupTemplates = MagpieStateSnapshot['groupTemplates'];
 
-export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect' | 'traces'> {
+export function createCollector(options: HostOptions, botResponseIds: ReadonlySet<string> = new Set()): Pick<MagpieHost, 'collect' | 'traces'> &
+  { botModels: BotHost['models']; botTraces: BotHost['traces'] } {
   const usage = new UsageReader(options.configDir);
   const nativeUsage = new NativeUsageReader(options);
   const restricted = options.allowedProvider !== undefined;
@@ -36,7 +37,17 @@ export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect
       // The upstream filter is applied after provider.All(), which can discover and remember other sign-ins.
       liveRead ? readAccounts(options) : undefined,
     ]);
-    const accounts = new Accounts(live ?? cachedAccounts(options, file, cache, logins), file.providers, cache.providers);
+    const saved = cachedAccounts(options, file, cache, logins);
+    const savedByPin = new Map(saved.map(account => [account.pin, account]));
+    const values = live?.map(account => {
+      const cached = savedByPin.get(account.pin);
+      if (!cached || cached.kind !== account.kind) return account;
+      // Live state owns enablement and models. Fill missing display metadata only
+      // from the same typed account, never by list position or a similar label.
+      return { ...account, user: account.user || cached.user, maskedKey: account.maskedKey || cached.maskedKey,
+        plan: account.plan || cached.plan };
+    }) ?? saved;
+    const accounts = new Accounts(values, file.providers, cache.providers);
     return { accounts, file, cache, logins };
   }
 
@@ -112,6 +123,24 @@ export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect
       const batch = traceBatchSchema.safeParse(collectTraces(options, trace, accounts));
       if (!batch.success) throw new HostError('HOST_ERROR', '本机 Magpie 路由轨迹不符合移动端协议');
       return batch.data;
+    },
+    botModels() {
+      if (!lastAccounts) return [];
+      const catalog = new Map<string, BotModel>();
+      for (const account of lastAccounts.byPin.values()) {
+        if (!account.on || (options.allowedProvider && options.allowedProvider !== account.provider)) continue;
+        for (const id of new Set(account.models)) {
+          if (!id.startsWith(`${account.provider}/`) || !botModelIdSchema.safeParse(id).success) continue;
+          const item = catalog.get(id) ?? { id, providerName: lastAccounts.providerName(account.provider).slice(0, 160), accounts: [] };
+          item.accounts.push({ accountPin: account.opaquePin, displayLabel: lastAccounts.label(account).slice(0, 160) });
+          catalog.set(id, item);
+        }
+      }
+      return [...catalog.values()];
+    },
+    async botTraces() {
+      const [trace, accounts] = await Promise.all([readTrace(), traceAccounts()]);
+      return collectBotTraces(options, trace, accounts, botResponseIds);
     },
   };
 }

@@ -1,13 +1,15 @@
 import {
-  MAX_ENVELOPE_BYTES, channelReadySchema, decrypt, deriveSessionKey, encrypt, envelopeSchema, pairAcceptedSchema,
+  MAX_ENVELOPE_BYTES, botResultMatches, channelReadySchema, decrypt, deriveSessionKey, encrypt, envelopeSchema, isBotMethod, pairAcceptedSchema,
   pairClaimSchema, pairProof, pairWelcomeSchema, parseAction, parsePairUri, randomId, randomSecret, relayClaimToken,
   relayControlSchema, relayHttp, rpcEventSchema, rpcReplySchema, webRandom, xPublicKey,
 } from '@magpie-mobile/protocol';
 import type {
-  ActionMethod, ActionParams, MagpieStateSnapshot, RandomBytes, RelayControl, RpcEvent, RpcReply, RpcResult, TraceBatch,
+  ActionMethod, ActionParams, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcEvent, RpcReply, RpcResult, TraceBatch,
 } from '@magpie-mobile/protocol';
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
+import { mergeTraces, shareUnchanged } from './reconcile';
+import { mergeBotCursor, mergeBotState, reduceBotEvent } from './bot/session';
 import { CompanionVault, VAULT_ERROR, metadata } from './companionVault';
 import type { MacRecord, Selection, Vault } from './companionVault';
 
@@ -18,12 +20,13 @@ export type CompanionState = Selection & {
   loaded: boolean;
   status: 'connecting' | 'online' | 'offline' | 'idle';
   snapshot: MagpieStateSnapshot | null;
+  bot: BotState | null;
   traces: TraceBatch;
   error: string | null;
 };
 
 type Timer = ReturnType<typeof setTimeout>;
-type Pending = { timer: Timer; resolve(result: RpcResult): void; reject(error: Error): void };
+type Pending = { timer: Timer; method: ActionMethod; resolve(result: RpcResult): void; reject(error: Error): void };
 type Channel = { id: string; inbound: number; outbound: number; snapshot: MagpieStateSnapshot | null };
 type Session = {
   macId: string;
@@ -35,6 +38,7 @@ type Session = {
   timer?: Timer;
   live: boolean;
   liveRequest?: Promise<RpcResult>;
+  botSynced?: boolean;
   pending: Map<string, Pending>;
 };
 
@@ -43,7 +47,7 @@ const connectTimeout = 12_000;
 // Allow the host deadline plus one snapshot read. Keep short connection
 // operations bounded separately by connectTimeout.
 const rpcTimeout = (method: ActionMethod) => method === 'account.checkin' ? 130_000
-  : method === 'quota.spendReset' || method === 'quota.refresh' ? 50_000 : 35_000;
+  : method === 'quota.spendReset' || method === 'quota.refresh' || method === 'bot.confirmAction' ? 60_000 : 35_000;
 const offline = '无法连接 Mac，请确认 Magpie 正在运行后重试。';
 const sessionEnded = 'Mac 会话已断开，请重试。';
 const actionFailed = 'Mac 未完成操作，请重试。';
@@ -55,16 +59,9 @@ function frameSnapshot(frame: RpcReply | RpcEvent): MagpieStateSnapshot | undefi
   if (frame.method === 'state.sync' && 'full' in frame.params) return frame.params.full;
 }
 
-function mergeTraces(previous: TraceBatch, batch: TraceBatch): TraceBatch {
-  const traces = new Map(batch.items.map((item) => [item.routeId, item]));
-  for (const item of previous.items) if (!traces.has(item.routeId)) traces.set(item.routeId, item);
-  const items = Array.from(traces.values()).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, 200);
-  return { inFlightCount: batch.inFlightCount, items };
-}
-
 export class Companion {
   readonly store: StoreApi<CompanionState> = createStore<CompanionState>(() => ({
-    loaded: false, macs: [], activeMacId: null, status: 'idle', snapshot: null, traces: emptyTraces(), error: null,
+    loaded: false, macs: [], activeMacId: null, status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null,
   }));
 
   private readonly records: CompanionVault;
@@ -72,6 +69,7 @@ export class Companion {
   private session?: Session;
   private pairing?: AbortController;
   private live = false;
+  private botMac?: string;
   private disposed = false;
 
   constructor(vault: Vault, private readonly random: RandomBytes = webRandom) {
@@ -140,6 +138,7 @@ export class Companion {
   run = async <M extends ActionMethod>(method: M, params: ActionParams<M>): Promise<RpcResult> => {
     const session = this.session;
     if (session?.phase !== 'online') throw new Error(sessionEnded);
+    if (method === 'bot.getState') this.botMac = session.macId;
     return this.request(session, method, params);
   };
 
@@ -166,7 +165,7 @@ export class Companion {
     this.disposed = true;
     this.pairing?.abort();
     this.closeSession();
-    this.store.setState({ status: 'idle', snapshot: null, traces: emptyTraces(), error: null });
+    this.store.setState({ status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null });
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -232,12 +231,15 @@ export class Companion {
     if (this.disposed) return;
     this.closeSession();
     const { activeMacId } = selection;
+    const sameMac = this.store.getState().activeMacId === activeMacId;
+    if (!sameMac) this.botMac = undefined;
     const session: Session | undefined = activeMacId ? {
       macId: activeMacId, phase: 'opening', pending: new Map(), live: false,
     } : undefined;
     this.session = session;
     this.store.setState({
       ...selection, loaded: true, status: session ? 'connecting' : 'idle', snapshot: null, traces: emptyTraces(), error,
+      bot: sameMac ? this.store.getState().bot : null,
     });
     if (session && this.session === session) {
       session.timer = setTimeout(() => this.disconnect(session, offline), connectTimeout);
@@ -339,6 +341,9 @@ export class Companion {
       session.phase = 'online';
       this.store.setState({ status: 'online', snapshot, error: null });
       if (this.session === session) this.syncLive(session);
+      if (this.session === session && this.botMac === session.macId) {
+        void this.request(session, 'bot.getState', {}).catch(() => { /* Opening the panel reports errors locally. */ });
+      }
     } catch { this.disconnect(session, offline); }
   }
 
@@ -360,7 +365,7 @@ export class Companion {
         session.pending.delete(id);
         reject(new Error('等待 Mac 响应超时，请先检查操作是否已生效。'));
       }, rpcTimeout(method));
-      session.pending.set(id, { timer, resolve, reject });
+      session.pending.set(id, { timer, method, resolve, reject });
       channel.outbound = seq;
       try { this.send(session, packet); }
       catch { this.disconnect(session, offline); }
@@ -372,8 +377,16 @@ export class Companion {
     if (!pending) return;
     clearTimeout(pending.timer);
     session.pending.delete(frame.id);
-    if ('error' in frame) return pending.reject(new Error(actionFailed));
+    const bot = isBotMethod(pending.method) ? pending.method : undefined;
+    if ('error' in frame) return pending.reject(new Error(bot ? frame.error.message || actionFailed : actionFailed));
     const { result } = frame;
+    if (bot && !botResultMatches(bot, result)) return pending.reject(new Error('本机插件没有返回管家状态，请在 Mac 检查版本。'));
+    if (bot && result.botState) {
+      const authoritative = bot === 'bot.getState' && !session.botSynced;
+      if (bot === 'bot.getState') session.botSynced = true;
+      this.store.setState(({ bot }) => ({ bot: mergeBotState(authoritative ? null : bot, result.botState!) }));
+    }
+    if (bot && result.botCursor) this.store.setState(({ bot }) => ({ bot: mergeBotCursor(bot, result.botCursor!) }));
     pending.resolve(result.errorText ? { ...result, errorText: actionFailed } : result);
     if (result.snapshot) this.applySnapshot(session, result.snapshot);
   }
@@ -390,8 +403,13 @@ export class Companion {
       }
       case 'trace.batch':
         if (this.live && session.phase === 'online') {
-          this.store.setState(({ traces }) => ({ traces: mergeTraces(traces, event.params) }));
+          const previous = this.store.getState().traces;
+          const traces = mergeTraces(previous, event.params, channel.snapshot?.quotas);
+          if (traces !== previous) this.store.setState({ traces });
         }
+        break;
+      case 'bot.event':
+        if (this.botMac === session.macId) this.store.setState(({ bot }) => ({ bot: reduceBotEvent(bot, event.params) }));
         break;
       case 'device.unbound': {
         const mobileId = session.peer?.mobileId;
@@ -406,8 +424,8 @@ export class Companion {
   private applySnapshot(session: Session, snapshot: MagpieStateSnapshot): void {
     const channel = session.channel;
     if (!channel || (channel.snapshot && snapshot.revision <= channel.snapshot.revision)) return;
-    channel.snapshot = snapshot;
-    if (session.phase === 'online') this.store.setState({ snapshot });
+    channel.snapshot = shareUnchanged(channel.snapshot, snapshot);
+    if (session.phase === 'online') this.store.setState({ snapshot: channel.snapshot });
   }
 
   private syncLive(session: Session): void {

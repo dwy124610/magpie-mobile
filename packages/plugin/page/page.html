@@ -17,6 +17,11 @@
   <span id="relay" class="pill">正在连接加密中继</span>
 </header>
 
+<nav class="page-tabs" aria-label="移动端插件">
+  <button type="button" id="binding-tab" aria-controls="binding-panel" aria-pressed="true">设备绑定</button>
+  <button type="button" id="bot-tab" aria-controls="bot-panel" aria-pressed="false">Bot 管家</button>
+</nav>
+<div id="binding-panel">
 <section class="steps" aria-label="配对流程">
   <div class="step">
     <span class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg></span>
@@ -62,4 +67,47 @@
 </section>
 
 <dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title">解绑这台设备？</h2><p id="confirm-name" class="muted"></p><div class="dialog-actions"><button type="button" id="confirm-cancel" class="secondary">取消</button><button type="button" id="confirm-remove" class="danger">解绑</button></div></dialog>
+</div>
+
+<div id="bot-panel" hidden>
+  <section class="card bot-section" aria-label="管家设置">
+    <div class="bot-line"><h2>Bot 管家</h2><label><input id="bot-enabled" type="checkbox" disabled> 开启巡检</label></div>
+    <p id="bot-state-error" class="bot-status" role="status"></p>
+    <div id="bot-models">
+      <div class="bot-slot" id="bot-primary">
+        <label for="bot-primary-model">主模型</label><select id="bot-primary-model" disabled></select>
+        <label for="bot-primary-seat">固定账号</label><select id="bot-primary-seat" disabled></select>
+        <div class="bot-controls">
+          <button type="button" class="secondary" id="bot-primary-test" disabled>测试连接</button>
+          <button type="button" id="bot-primary-save" disabled>保存主模型</button>
+        </div>
+        <p class="bot-status" id="bot-primary-status" role="status"></p>
+      </div>
+      <details>
+        <summary>备用模型</summary>
+        <div class="bot-slot" id="bot-fallback">
+          <label for="bot-fallback-model">备用模型</label><select id="bot-fallback-model" disabled></select>
+          <label for="bot-fallback-seat">固定账号</label><select id="bot-fallback-seat" disabled></select>
+          <div class="bot-controls">
+            <button type="button" class="secondary" id="bot-fallback-test" disabled>测试连接</button>
+            <button type="button" id="bot-fallback-save" disabled>保存备用模型</button>
+          </div>
+          <p class="bot-status" id="bot-fallback-status" role="status"></p>
+        </div>
+      </details>
+    </div>
+  </section>
+  <section class="card bot-section" aria-labelledby="bot-latest-title">
+    <h2 id="bot-latest-title">最近需要处理</h2>
+    <div id="bot-latest"></div>
+  </section>
+  <section class="card bot-section" aria-labelledby="bot-rules-title">
+    <h2 id="bot-rules-title">提醒设置</h2>
+    <div id="bot-rules"></div>
+    <details><summary>自定义阈值</summary><div id="bot-thresholds"></div></details>
+  </section>
+  <section class="card bot-section">
+    <details><summary>巡检记录</summary><div id="bot-records"></div></details>
+  </section>
+</div>
 </main></body></html>

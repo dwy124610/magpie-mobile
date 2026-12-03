@@ -1,16 +1,20 @@
+import { dirname, join } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
-  otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema,
+  isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema,
   rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult } from '@magpie-mobile/protocol';
+import type { BotAction, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch } from '@magpie-mobile/protocol';
+import { BotService } from './bot/service';
+import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
 import { HostError } from './hostContract';
 import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
 
 type Pairing = { uri: string; expiresAt: string };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number };
+type TraceSample = { inFlightCount: number; rows: Map<string, string> };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 
@@ -27,23 +31,43 @@ export class MobileBridge {
   private readonly subscriptions = new Set<string>();
   private readonly serial = new Serial();
   private readonly samples = new Serial();
+  private readonly bot?: BotService;
   private state?: MagpieStateSnapshot;
-  private fingerprint = '';
   private invitation?: { requestId: string; secret: string; hash: string; expires: number };
   private waitingOtp?: { requestId: string; finish: (expiresAt?: string) => void };
   private sampling = false;
   private issue = '';
 
   constructor(readonly relay: string, readonly mac: MagpieStateSnapshot['macInfo'],
-    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {}
+    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {
+    if (host.bot) try {
+      this.bot = new BotService({
+        path: join(dirname(disk.path), 'mobile-bot-state.json'),
+        host: { ...host, bot: host.bot },
+        current: () => this.state,
+        online: () => this.peers.size > 0,
+        sample: () => this.refresh(),
+        event: event => this.botEvent(event),
+        notify: () => {
+          if (process.platform === 'darwin') {
+            Bun.spawn(['/usr/bin/osascript', '-e', 'display notification "有账号需要处理，请打开管家查看。" with title "Magpie Mobile"'],
+              { stdout: 'ignore', stderr: 'ignore' }).unref();
+          }
+        },
+        report: issue => { this.issue = issue; },
+      });
+    } catch { this.issue = '本机管家数据无法读取'; }
+  }
 
   start() {
     if (this.running) return;
     this.running = true;
+    this.bot?.start();
     this.connect();
   }
   stop() {
     this.running = false;
+    this.bot?.stop();
     clearTimeout(this.reconnect);
     this.socket?.close();
     this.disconnected();
@@ -79,6 +103,20 @@ export class MobileBridge {
       this.disk.remove(macDeviceId);
       this.event(macDeviceId, { method: 'device.unbound', params: {} });
       this.revoke(macDeviceId);
+    });
+  }
+  requestBot(action: BotAction): Promise<RpcResult> {
+    if (!this.bot) return Promise.reject(new HostError('UNAVAILABLE', '本机管家不可用，请在 Mac 上检查插件和状态文件'));
+    return this.bot.request(action);
+  }
+
+  private botEvent(event: BotEvent) {
+    for (const [mobileId, peer] of this.peers) if (peer.bot) this.event(mobileId, { method: 'bot.event', params: event });
+    if (!this.state || JSON.stringify(this.state.botSummary) === JSON.stringify(event.summary)) return;
+    const revision = this.state.revision + 1;
+    this.state = { ...this.state, botSummary: event.summary, revision };
+    for (const mobileId of this.peers.keys()) this.event(mobileId, {
+      method: 'state.sync', params: { patch: { botSummary: event.summary }, revision },
     });
   }
 
@@ -182,17 +220,35 @@ export class MobileBridge {
     if (!call.success || !existing || call.data.channel !== existing.channel || call.data.seq !== existing.inbound + 1) return;
     const { method, params, id } = call.data;
     existing.inbound = call.data.seq;
+    const action = parseAction(method, params);
+    if (!action) {
+      this.reply(mobileId, existing, id, { error: { code: 'BAD_REQUEST', message: '操作参数不正确' } });
+      return;
+    }
+    if (isBotAction(action)) {
+      // Calls that can wait on vendors run independently of the bridge's
+      // pairing and write queue. Actual mutations still use host.execute.
+      void this.requestBot(action).then(result => {
+        if (this.peers.get(mobileId) !== existing) return;
+        if (action.method === 'bot.getState') {
+          // Capture the current state and subscribe in the same turn.
+          this.reply(mobileId, existing, id, { result: { botState: this.bot!.state() } });
+          existing.bot = true;
+        } else this.reply(mobileId, existing, id, { result });
+      }).catch(error => {
+        this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
+      });
+      return;
+    }
     // Keep the caller's session identity through any queued host writes.
     void this.serial.run(async () => {
       if (this.peers.get(mobileId) !== existing) return;
       try {
-        const action = parseAction(method, params);
-        if (!action) throw new HostError('BAD_REQUEST', '操作参数不正确');
         let result: RpcResult = {};
         switch (action.method) {
           case 'state.getNow': result = { snapshot: await this.refresh() }; break;
-          case 'trace.subscribe': this.subscriptions.add(mobileId); this.updateTimers(); break;
-          case 'trace.unsubscribe': this.subscriptions.delete(mobileId); this.updateTimers(); break;
+          case 'trace.subscribe': existing.lastTrace = undefined; this.subscriptions.add(mobileId); this.updateTimers(); break;
+          case 'trace.unsubscribe': existing.lastTrace = undefined; this.subscriptions.delete(mobileId); this.updateTimers(); break;
           case 'device.unbindSelf':
             if (action.params.mobileId !== mobileId) throw new HostError('FORBIDDEN', '只能解绑当前手机');
             this.disk.remove(mobileId);
@@ -235,15 +291,15 @@ export class MobileBridge {
   private refresh(): Promise<MagpieStateSnapshot> {
     return this.samples.run(async () => {
       try {
-        const revision = (this.state?.revision ?? 0) + 1;
-        const next = snapshotSchema.parse(await this.host.collect(this.mac, revision));
-        const { capturedAt: _capturedAt, revision: _revision, ...content } = next;
-        const fingerprint = JSON.stringify(content);
         this.issue = '';
-        if (this.state && this.fingerprint === fingerprint) return this.state;
+        const observed = snapshotSchema.parse(await this.host.collect(this.mac, (this.state?.revision ?? 0) + 1));
+        this.bot?.observe(observed);
+        const revision = (this.state?.revision ?? 0) + 1;
+        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary };
+        const update = snapshotUpdate(this.state, next);
+        if (!update) return this.state!;
         this.state = next;
-        this.fingerprint = fingerprint;
-        for (const mobileId of this.peers.keys()) this.event(mobileId, { method: 'state.sync', params: { full: next, revision } });
+        for (const mobileId of this.peers.keys()) this.event(mobileId, { method: 'state.sync', params: update });
         return next;
       } catch (error) {
         this.issue = '无法读取本机 Magpie 状态';
@@ -263,7 +319,19 @@ export class MobileBridge {
     this.traceLoading = true;
     try {
       const batch = traceBatchSchema.parse(await this.host.traces());
-      for (const mobileId of this.subscriptions) this.event(mobileId, { method: 'trace.batch', params: batch });
+      const sample: TraceSample = { inFlightCount: batch.inFlightCount, rows: new Map(batch.items.map(item => [item.routeId, JSON.stringify(item)])) };
+      for (const mobileId of this.subscriptions) {
+        const peer = this.peers.get(mobileId);
+        if (!peer) continue;
+        const previous = peer.lastTrace;
+        const items = previous ? batch.items.filter(item => previous.rows.get(item.routeId) !== sample.rows.get(item.routeId)) : batch.items;
+        // v1 phones merge rows by route ID. Each new subscription needs its own complete first batch.
+        if (!previous || items.length || previous.inFlightCount !== sample.inFlightCount) {
+          const params: TraceBatch = { inFlightCount: sample.inFlightCount, items };
+          this.event(mobileId, { method: 'trace.batch', params });
+        }
+        peer.lastTrace = sample;
+      }
     } catch { this.issue = '无法读取实时请求'; }
     finally { this.traceLoading = false; }
   }

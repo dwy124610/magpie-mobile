@@ -6,4 +6,5 @@ export interface ScreenProps {
   traces: TraceBatch;
   run: RunAction;
   unbind: () => Promise<void>;
+  quotaFocus?: string;
 }

@@ -53,3 +53,19 @@ dialog{background:var(--surface);color:var(--text);border:1px solid var(--line);
 dialog::backdrop{background:#09172d66}
 .dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 [hidden]{display:none!important}
+.page-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:4px;margin:0 0 16px;border:1px solid var(--line);border-radius:13px;background:var(--soft)}
+.page-tabs button{flex:1;background:transparent;color:var(--muted)}
+.page-tabs button[aria-pressed=true]{background:var(--surface);color:var(--blue);border-color:var(--line)}
+.bot-section{margin:0 0 12px;overflow-wrap:anywhere}
+.bot-line,.bot-setting{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.bot-slot{display:grid;gap:7px;margin:12px 0}
+.bot-slot label,.bot-setting label,summary{font-weight:600}
+.bot-slot select,.bot-setting input[type=number]{background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:8px;min-height:38px;padding:6px 9px;min-width:0}
+.bot-setting input[type=number]{width:85px}
+.bot-section input[type=checkbox]{accent-color:var(--blue);width:18px;height:18px;vertical-align:middle;margin:8px}
+.bot-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.bot-setting,.bot-record,.bot-section details{padding:8px 0;border-top:1px solid var(--line)}
+.bot-section summary{cursor:pointer;padding:4px 0}
+.bot-status{margin:2px 0;color:var(--blue);overflow-wrap:anywhere}
+.bot-status:empty{display:none}
+.bot-record{display:grid;gap:4px;margin-top:6px}

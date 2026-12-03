@@ -137,7 +137,10 @@ export function Chip({ label, icon, onPress, onLongPress, selected, tone = 'neut
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
       onPress={onPress} onLongPress={onLongPress} disabled={disabled}
-      style={({ pressed }) => ({ justifyContent: 'center', minHeight: 44, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 })}>
+      style={({ pressed }) => ({
+        justifyContent: 'center', minHeight: Platform.OS === 'android' ? 48 : 44, minWidth: Platform.OS === 'android' ? 48 : 44,
+        opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
+      })}>
       {pill}
     </Pressable>
   );
@@ -208,11 +211,11 @@ const styles = StyleSheet.create({
   statIcon: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   statBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   badgePill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, alignSelf: 'flex-start', maxWidth: '100%' },
-  button: { flexDirection: 'row', gap: 6, minHeight: 44, paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  button: { flexDirection: 'row', gap: 6, minHeight: Platform.OS === 'android' ? 48 : 44, paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', borderWidth: 1, borderRadius: 20, minHeight: 28, paddingVertical: 4, paddingHorizontal: 10, justifyContent: 'center' },
   segment: { borderRadius: 24, padding: 3, flexDirection: 'row' },
   segmentItem: { flex: 1, minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, minHeight: 44, fontSize: 15 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, minHeight: Platform.OS === 'android' ? 48 : 44, fontSize: 15 },
   modal: { flex: 1, justifyContent: 'flex-end' },
   sheet: { flexShrink: 1, paddingTop: 9, borderTopLeftRadius: 23, borderTopRightRadius: 23, overflow: 'hidden' },
   handle: { width: 40, height: 4, borderRadius: 3, alignSelf: 'center' },

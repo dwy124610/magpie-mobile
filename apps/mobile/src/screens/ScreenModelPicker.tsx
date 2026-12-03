@@ -175,6 +175,6 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0, gap: 2 },
   indicator: { fontSize: 16, fontWeight: '600' },
   providerCard: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
-  providerHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 9, minHeight: 46 },
+  providerHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 9, minHeight: Platform.OS === 'android' ? 48 : 46 },
   providerBody: { paddingHorizontal: 10, paddingBottom: 10, gap: 6 },
 });

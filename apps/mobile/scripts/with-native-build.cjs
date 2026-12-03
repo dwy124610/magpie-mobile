@@ -1,14 +1,38 @@
 const { execFileSync } = require('node:child_process');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { IOSConfig, withAppBuildGradle, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
+const { AndroidConfig, IOSConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
 
 const fallbackSigning = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]+signingConfigs\.debug\b/m;
 const unsignedRelease = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]*=[ \t]*null\b/m;
 
 module.exports = function withNativeBuild(config) {
+  config = withAndroidManifest(config, mod => {
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
+    application.$['android:networkSecurityConfig'] = '@xml/magpie_network_security';
+    return mod;
+  });
+  config = withDangerousMod(config, ['android', mod => {
+    // The pairing protocol permits plain HTTP and WS only on loopback.
+    // Keep Expo's debug-only HTTP access to Metro.
+    const write = (variant, policy) => {
+      const dir = join(mod.modRequest.platformProjectRoot, 'app', 'src', variant, 'res', 'xml');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'magpie_network_security.xml'), `<network-security-config>\n${policy}\n</network-security-config>\n`);
+    };
+    write('main', `  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+    <domain includeSubdomains="false">::1</domain>
+  </domain-config>`);
+    write('debug', '  <base-config cleartextTrafficPermitted="true" />');
+    return mod;
+  }]);
   config = withInfoPlist(config, (mod) => {
     // xcodebuild can choose a new build number without rewriting the native project.
     mod.modResults.CFBundleVersion = '$(CURRENT_PROJECT_VERSION)';
+    mod.modResults.CFBundleShortVersionString = '$(MARKETING_VERSION)';
     return mod;
   });
 
