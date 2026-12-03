@@ -214,31 +214,33 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
         <Label tone="danger">{issues.load}</Label>
         <Button label="重新读取管家" variant="secondary" disabled={!online} onPress={load} />
       </View> : null}
-      <FlatList ref={viewport} testID="bot-stream" inverted data={data} keyExtractor={message => message.id}
-        keyboardShouldPersistTaps="handled" style={styles.list} contentContainerStyle={styles.messages}
-        removeClippedSubviews={false}
-        maintainVisibleContentPosition={preview ? undefined : { minIndexForVisible: 0, autoscrollToTopThreshold: 66 }}
-        viewabilityConfig={{ viewAreaCoveragePercentThreshold: 30, minimumViewTime: 100 }}
-        onViewableItemsChanged={viewability.current}
-        onScroll={event => {
-          atLatest.current = event.nativeEvent.contentOffset.y < 72;
-          if (atLatest.current) setUnseen(false);
-        }}
-        scrollEventThrottle={64}
-        onScrollToIndexFailed={({ index, averageItemLength }) => {
-          if (retryJump.current !== index) return;
-          retryJump.current = undefined;
-          viewport.current?.scrollToOffset({ offset: Math.max(0, averageItemLength * index), animated: false });
-          jumpTimer.current = setTimeout(() => viewport.current?.scrollToIndex({ index, animated: false, viewPosition: 0.4 }), 160);
-        }}
-        ListEmptyComponent={state ? <Label tone="muted" style={styles.empty}>当前没有需要处理的事项。</Label> :
-          !issues.load ? <Label tone="muted" style={styles.empty}>正在读取管家…</Label> : undefined}
-        renderItem={({ item }) => <BotMessageView message={item} canRun={online} pending={pending.has(item.id)}
-          error={issues[item.id]} quick={(action, window) => quick(item.id, action, window)}
-          choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
-          confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />}
-      />
-      {unseen ? <View style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} /></View> : null}
+      <View style={styles.list}>
+        <FlatList ref={viewport} testID="bot-stream" inverted data={data} keyExtractor={message => message.id}
+          keyboardShouldPersistTaps="handled" style={styles.list} contentContainerStyle={styles.messages}
+          removeClippedSubviews={false}
+          maintainVisibleContentPosition={preview ? undefined : { minIndexForVisible: 0, autoscrollToTopThreshold: 66 }}
+          viewabilityConfig={{ viewAreaCoveragePercentThreshold: 30, minimumViewTime: 100 }}
+          onViewableItemsChanged={viewability.current}
+          onScroll={event => {
+            atLatest.current = event.nativeEvent.contentOffset.y < 72;
+            if (atLatest.current) setUnseen(false);
+          }}
+          scrollEventThrottle={64}
+          onScrollToIndexFailed={({ index, averageItemLength }) => {
+            if (retryJump.current !== index) return;
+            retryJump.current = undefined;
+            viewport.current?.scrollToOffset({ offset: Math.max(0, averageItemLength * index), animated: false });
+            jumpTimer.current = setTimeout(() => viewport.current?.scrollToIndex({ index, animated: false, viewPosition: 0.4 }), 160);
+          }}
+          ListEmptyComponent={state ? <Label tone="muted" style={styles.empty}>当前没有需要处理的事项。</Label> :
+            !issues.load ? <Label tone="muted" style={styles.empty}>正在读取管家…</Label> : undefined}
+          renderItem={({ item }) => <BotMessageView message={item} canRun={online} pending={pending.has(item.id)}
+            error={issues[item.id]} quick={(action, window) => quick(item.id, action, window)}
+            choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
+            confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />}
+        />
+        {unseen ? <View pointerEvents="box-none" style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} /></View> : null}
+      </View>
       <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick}>
           {presets.map(preset => <Chip key={preset.id} label={preset.label} icon={preset.icon} testID={`bot-preset-${preset.id}`}
@@ -277,7 +279,7 @@ const styles = StyleSheet.create({
   list: { flex: 1 },
   messages: { gap: 9, paddingHorizontal: 14, paddingVertical: 12 },
   empty: { padding: 20, textAlign: 'center' },
-  newMessages: { alignItems: 'center' },
+  newMessages: { position: 'absolute', left: 0, right: 0, bottom: 6, alignItems: 'center' },
   composer: { gap: 5, paddingHorizontal: 12, paddingBottom: 7, borderTopWidth: StyleSheet.hairlineWidth },
   quick: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
