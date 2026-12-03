@@ -44,19 +44,25 @@ test('expires pending approvals and never retries a claimed write after restart'
   try {
     const store = new BotStore(path, () => now);
     const ids = [randomId(), randomId()];
+    const preview = [{ label: '路由组', before: '仍在使用', after: '已删除' }];
     store.edit(data => {
       for (const [index, id] of ids.entries()) {
         const expiresAt = now + BOT_APPROVAL_MS;
         const message = addMessage(data, { role: 'assistant', status: index ? 'working' : 'done',
           card: { cardType: 'mutation', title: '删除测试组', status: index ? 'working' : 'pending_confirm',
-            approvalId: id, confirmLabel: '删除这个路由组', diffs: [], expiresAt: new Date(expiresAt).toISOString() } }, now);
+            approvalId: id, confirmLabel: '删除这个路由组', diffs: preview, expiresAt: new Date(expiresAt).toISOString() } }, now);
         data.approvals.push({ id, expiresAt, messageId: message.id, status: index ? 'executing' : 'pending', preview: 'fixture',
           action: { method: 'group.delete', params: { groupId: 'sandbox' } } });
       }
+      addMessage(data, { role: 'assistant', status: 'done', card: {
+        cardType: 'mutation', title: '删除旧测试组', status: 'cancelled', diffs: preview,
+      } }, now);
       return true;
     });
     const restarted = new BotStore(path, () => now + BOT_APPROVAL_MS);
     expect(restarted.current.approvals.map(item => item.status)).toEqual(['expired', 'failed']);
-    expect(restarted.current.messages.map(item => item.card?.cardType === 'mutation' && item.card.status)).toEqual(['expired', 'failed']);
+    expect(restarted.current.messages.map(item => item.card)).toMatchObject([
+      { status: 'expired', diffs: [] }, { status: 'failed', diffs: [] }, { status: 'cancelled', diffs: [] },
+    ]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

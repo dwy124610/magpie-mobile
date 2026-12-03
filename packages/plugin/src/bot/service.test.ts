@@ -136,6 +136,9 @@ test('each destructive action uses a persisted approval; cancel/expiry write not
       expect(outcomes[0].botOutcome?.status).toBe(decision === 'expire' ? 'expired' : decision === 'cancel' ? 'cancelled' : 'confirmed');
       expect(outcomes[1]).toEqual(outcomes[0]);
       expect(fixture.actions.filter(action => action.method === method)).toHaveLength(decision === 'confirm' ? 1 : 0);
+      const final = await waitOn(service, id);
+      const effect = final.effect ?? final.card;
+      expect(effect?.cardType === 'mutation' && effect.diffs).toEqual(decision === 'confirm' ? card.diffs : []);
     }
   }
 }));

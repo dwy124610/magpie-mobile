@@ -76,10 +76,10 @@ function boundedMessage(message: BotMessage): BotMessage {
   return botMessageSchema.parse(message);
 }
 
-export function approvalCard(message: BotMessage | undefined, status: BotMutation['status'], errorText?: string): Partial<MessageBody> {
+export function approvalCard(message: BotMessage | undefined, status: 'working' | 'failed' | 'cancelled' | 'expired', errorText?: string): Partial<MessageBody> {
   const old = message?.effect ?? (message?.card?.cardType === 'mutation' ? message.card : undefined);
   if (!old) return {};
-  const card: BotMutation = { ...old, status, errorText };
+  const card: BotMutation = { ...old, status, diffs: status === 'working' ? old.diffs : [], errorText };
   return { [message?.effect ? 'effect' : 'card']: card, status: status === 'failed' ? 'failed' : status === 'working' ? 'working' : 'done' };
 }
 
@@ -104,6 +104,13 @@ export class BotStore {
         if (approval.status === 'executing') { approval.status = 'failed'; changed = true; }
       }
       for (const message of data.messages) {
+        const card = message.effect ?? message.card;
+        if (card?.cardType === 'mutation' && card.diffs.length && (card.status === 'cancelled' || card.status === 'expired' ||
+          (card.status === 'failed' && card.approvalId))) {
+          amendMessage(data, message.id, approvalCard(message, card.status, card.errorText));
+          changed = true;
+          continue;
+        }
         if (message.status !== 'working') continue;
         amendMessage(data, message.id, { ...approvalCard(message, 'failed', errorText), status: 'failed', text: errorText });
         changed = true;
