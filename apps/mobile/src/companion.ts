@@ -135,11 +135,11 @@ export class Companion {
     if (activeMacId) this.activate({ macs, activeMacId });
   }
 
-  run = async <M extends ActionMethod>(method: M, params: ActionParams<M>): Promise<RpcResult> => {
+  run = async <M extends ActionMethod>(method: M, params: ActionParams<M>, requestId?: string): Promise<RpcResult> => {
     const session = this.session;
     if (session?.phase !== 'online') throw new Error(sessionEnded);
     if (method === 'bot.getState') this.botMac = session.macId;
-    return this.request(session, method, params);
+    return this.request(session, method, params, requestId);
   };
 
   unbind(): Promise<void> {
@@ -347,7 +347,7 @@ export class Companion {
     } catch { this.disconnect(session, offline); }
   }
 
-  private async request<M extends ActionMethod>(session: Session, method: M, params: ActionParams<M>): Promise<RpcResult> {
+  private async request<M extends ActionMethod>(session: Session, method: M, params: ActionParams<M>, requestId?: string): Promise<RpcResult> {
     const { channel, peer } = session;
     if (this.session !== session || !channel || !peer) throw new Error(sessionEnded);
     const action = parseAction(method, params);
@@ -356,7 +356,7 @@ export class Companion {
     let id: string;
     let packet: ReturnType<typeof encrypt>;
     try {
-      id = randomId(this.random);
+      id = requestId ?? randomId(this.random);
       if (session.pending.has(id)) throw new Error();
       packet = encrypt(peer.key, peer.mobileId, session.macId, { kind: 'call', id, channel: channel.id, seq, ...action }, this.random);
     } catch { throw new Error(actionFailed); }

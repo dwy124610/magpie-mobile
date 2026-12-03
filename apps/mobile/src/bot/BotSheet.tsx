@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
-import { botReadOrder } from '@magpie-mobile/protocol';
+import { botReadOrder, boundBotMessage, configCard, isBotSnapshotPreset, quotaCard, randomId, timeLabel } from '@magpie-mobile/protocol';
 import type { BotMessage, BotPreset, BotQuickAction, BotSummary, BotWindow, RpcResult } from '@magpie-mobile/protocol';
 import type { Companion } from '../companion';
 import { Icon } from '../icons';
@@ -62,6 +62,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
   const [issues, setIssues] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [choice, setChoice] = useState<WindowChoice>();
+  const [preview, setPreview] = useState<BotMessage>();
   const [unseen, setUnseen] = useState(false);
   const busy = useRef(new Set<string>());
   const viewport = useRef<FlatList<BotMessage>>(null);
@@ -74,7 +75,11 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
   const newest = useRef(state);
   newest.current = state;
   allowRead.current = visible && !settings && !menu && online;
-  const data = useMemo(() => [...(state?.messages ?? [])].reverse(), [state?.messages]);
+  const data = useMemo(() => {
+    const messages = [...(state?.messages ?? [])].reverse();
+    if (preview && !messages.some(message => message.id === preview.id)) messages.unshift(preview);
+    return messages;
+  }, [state?.messages, preview]);
   const jumped = useRef<typeof anchor>(undefined);
 
   const load = useCallback(() => {
@@ -151,9 +156,22 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
     const clean = text.trim();
     if (!clean) return;
     const key = messageId ?? 'input';
-    call(key, () => run('bot.ask', { text: clean, preset, messageId }), () => {
+    const snapshot = !messageId && isBotSnapshotPreset(preset) ? companion.store.getState().snapshot : null;
+    const params = { text: clean, preset, messageId };
+    call(key, async () => {
+      if (!snapshot) return run('bot.ask', params);
+      const id = randomId();
+      setPreview(boundBotMessage({
+        id, order: (state?.messages.at(-1)?.order ?? 0) + 1, createdAt: snapshot.capturedAt, role: 'assistant', status: 'done',
+        card: preset === 'quotas' ? quotaCard(snapshot) : configCard(snapshot),
+        text: preset === 'config' ? `快照采集于 ${timeLabel(snapshot.capturedAt)}` : undefined,
+      }));
+      latest();
+      try { return await run('bot.ask', params, id); }
+      finally { setPreview(undefined); }
+    }, () => {
       if (!preset && !messageId) setDraft(current => current.trim() === clean ? '' : current);
-      if (!messageId) latest();
+      if (!messageId && !snapshot) latest();
     });
   }
   function quick(messageId: string, action: BotQuickAction, window?: string) {

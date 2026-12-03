@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  channelReadySchema, decrypt, deriveSessionKey, encrypt, envelopeSchema, MAX_ENVELOPE_BYTES, pairAcceptedSchema, pairProof, pairWelcomeSchema,
-  parsePairUri, randomId, randomSecret, relayClaimToken, rpcEventSchema, rpcReplySchema, xPublicKey,
+  channelReadySchema, configCard, decrypt, deriveSessionKey, encrypt, envelopeSchema, MAX_ENVELOPE_BYTES, pairAcceptedSchema, pairProof, pairWelcomeSchema,
+  parsePairUri, quotaCard, randomId, randomSecret, relayClaimToken, rpcEventSchema, rpcReplySchema, xPublicKey,
 } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
 import { MobileBridge } from '../packages/plugin/src/bridge';
@@ -122,6 +122,18 @@ test('Mac local page + two channels: settings synchronize, unregistered v1 seque
     const receipt = (await client.run('bot.ask', { preset: 'health', text: '体检建议' })).botReceipt!;
     expect(performance.now() - short).toBeLessThan(300);
     expect(current().bot?.messages.find(message => message.id === receipt.messageId)?.card).toMatchObject({ cardType: 'advice' });
+
+    for (const preset of ['quotas', 'config'] as const) {
+      const requestId = randomId();
+      const snapshot = current().snapshot!;
+      const expected = preset === 'quotas' ? quotaCard(snapshot) : configCard(snapshot);
+      const params = { preset, text: `读取 ${preset}` };
+      expect((await client.run('bot.ask', params, requestId)).botReceipt?.messageId).toBe(requestId);
+      expect(current().bot?.messages.find(message => message.id === requestId)?.card).toEqual(expected);
+      await expect(client.run('bot.ask', params, requestId)).rejects.toThrow('该查询已提交');
+      expect(current().bot?.messages.filter(message => message.id === requestId)).toHaveLength(1);
+      expect(current().bot?.messages.filter(message => message.text === params.text)).toHaveLength(1);
+    }
 
     const inquiry = (await client.run('bot.ask', { text:
       '请查本机额度 synthetic-a@example.test api_key=sentinel-secret\n```ts\nconst privateSnippet = 1;\n```',

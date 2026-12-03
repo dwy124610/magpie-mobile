@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { z } from 'zod';
 import {
   BOT_HISTORY_LIMIT, BOT_MESSAGE_BYTES, MAX_ENVELOPE_BYTES, botCardSchema, botMessageSchema, botModelIdSchema,
-  botResultMatches, botStateSchema, decrypt, encrypt, parseAction, randomId, rpcEventSchema, rpcReplySchema, snapshotPatchSchema, webRandom,
+  botResultMatches, botStateSchema, boundBotMessage, decrypt, encrypt, parseAction, randomId, rpcEventSchema, rpcReplySchema, snapshotPatchSchema, webRandom,
 } from './index';
 import type { BotCard, BotConfig, BotMessage, BotMethod } from './index';
 
@@ -59,6 +59,19 @@ test('all eight methods have strict requests and method-specific replies', () =>
     expect(rpcReplySchema.safeParse({ kind: 'result', channel, seq: 1, id, result: { ...result, ok: true } }).success).toBe(false);
   }
   expect(parseAction('bot.configure', { rules: { checkinRemindHour: 24 } })).toBeUndefined();
+});
+
+test('bounds a large snapshot card while retaining its visible first rows', () => {
+  const row = { label: '额度时段'.repeat(35), value: '剩余额度"'.repeat(80), subtext: '账号可用'.repeat(80) };
+  const sections = Array.from({ length: 12 }, (_, index) => ({
+    heading: `账号 ${index + 1}`, rows: Array.from({ length: 30 }, () => row),
+  }));
+  const message: BotMessage = { id, order: 1, createdAt: time, role: 'assistant', status: 'done',
+    card: { cardType: 'insight', topic: 'quota', title: '额度', sections } };
+  const trimmed = boundBotMessage(message);
+  expect(new TextEncoder().encode(JSON.stringify(trimmed)).byteLength).toBeLessThanOrEqual(BOT_MESSAGE_BYTES);
+  expect(trimmed.card?.cardType === 'insight' && trimmed.card.sections[0]?.rows[0]).toEqual(row);
+  expect(sections[0]?.rows).toHaveLength(30);
 });
 
 test('50 near-budget messages and a large catalog encrypt within the existing frame limit', () => {

@@ -1,6 +1,6 @@
-import { randomId } from '@magpie-mobile/protocol';
+import { accountRef, allowedQuotas, botPercent, businessWindows, configCard, quotaCard, quotaLink, quotaRows, randomId, timeLabel, windowText } from '@magpie-mobile/protocol';
 import type { BotAccountRef, BotCard, BotConfig, BotModel, BotPreset, BotSpeedItem, LiveRouteTraceItem } from '@magpie-mobile/protocol';
-import { accountRef, allowedQuotas, businessWindows, CardActions, inspect, quotaLink, timeLabel } from './monitor';
+import { CardActions, inspect } from './monitor';
 import type { BotData } from './store';
 import type { BotCapabilities, BoundAction, ModelCatalog, Quota, Snapshot, SpeedScope } from './types';
 
@@ -11,8 +11,6 @@ type Projection = { card: BotCard; bindings?: BoundAction[] };
 type SpeedSample = BotData['speeds'][number];
 type Candidate = { quota: Quota; model: string; windows: Quota['windows']; remaining?: number; coolUntil?: string; cooling: boolean };
 const label = (value: string) => value.slice(0, 150);
-const value = (text: string) => text.slice(0, 500);
-const pct = (number: number) => `${Math.round(number * 10) / 10}%`;
 const empty = (label: string, value: string) => [{ label, value }];
 
 export function normalizeSeatModel(modelId: string, providerId: string): string {
@@ -67,17 +65,6 @@ export function alternatives(snapshot: Snapshot, catalog: ModelCatalog, now: num
     (b.remaining ?? -1) - (a.remaining ?? -1) || a.quota.displayLabel.localeCompare(b.quota.displayLabel));
 }
 
-function windowText(window: Quota['windows'][number]) {
-  const quota = window.usedPercent === undefined ? window.displayText || '余量未知' : `剩余 ${pct(100 - window.usedPercent)}`;
-  return value(`${quota}${window.resetsAt ? ` · ${timeLabel(window.resetsAt)}重置` : ''}`);
-}
-function quotaRows(quota: Quota) {
-  const windows = businessWindows(quota);
-  return windows.length ? windows.slice(0, 14).map(window => ({
-    label: label(window.name), value: windowText(window), percent: window.usedPercent,
-  })) : empty('额度', '尚无窗口读数');
-}
-
 export function availableCard(snapshot: Snapshot, catalog: ModelCatalog, now: number, target?: BotAccountRef, scope: SpeedScope = {}): Projection {
   const candidates = alternatives(snapshot, catalog, now, target ?? scope);
   const recommended = candidates.find(candidate => !candidate.cooling && (candidate.remaining ?? 0) > 0);
@@ -94,62 +81,6 @@ export function availableCard(snapshot: Snapshot, catalog: ModelCatalog, now: nu
     title: recommended ? `${label(recommended.quota.displayLabel).slice(0, 120)}还有额度` : '当前可用账号',
     sections, actions: recommended ? [quotaLink(accountRef(recommended.quota))] : [],
   } };
-}
-
-export function quotaCard(snapshot: Snapshot, scope: SpeedScope = {}): Insight {
-  const restricted = !!snapshot.allowedProvider;
-  const quotas = allowedQuotas(snapshot).filter(q => (!scope.providerId || q.providerId === scope.providerId) &&
-    (!scope.accountPin || q.accountPin === scope.accountPin));
-  const sections: Insight['sections'] = quotas.slice(0, 10).map(quota => ({
-    heading: label(quota.displayLabel), rows: [
-      { label: '状态', value: !quota.enabled ? '已停用' : quota.signInStatus === 'expired' ? '登录已过期' : quota.providerName.slice(0, 500) },
-      ...quotaRows(quota),
-    ],
-  }));
-  if (!quotas.length) sections.push({ heading: '账号额度', rows: empty('窗口', '暂无可读取的额度') });
-  if (quotas.length > 10) sections.push({ heading: '其他账号', rows: empty('更多额度', '可在额度页查看其余账号') });
-  if (!restricted) {
-    const periods = [['今日', snapshot.usage.today], ['近 7 天', snapshot.usage['7d']], ['近 30 天', snapshot.usage['30d']]] as const;
-    sections.push({ heading: '整机账单', rows: periods.map(([period, item]) => ({
-      label: period,
-      value: item.costComplete === true ? `$${item.costUsd.toFixed(2)}` : '未计价',
-      subtext: `${item.calls} 次调用 · ${item.inputTokens ? `缓存命中 ${pct(item.cacheReadTokens / item.inputTokens * 100)}` : '暂无输入 Token'}`,
-    })) });
-  }
-  return { cardType: 'insight', topic: 'quota', title: `额度 · ${timeLabel(snapshot.capturedAt)}`, sections,
-    actions: quotas.length === 1 ? [quotaLink(accountRef(quotas[0]!))] : undefined };
-}
-
-export function configCard(snapshot: Snapshot): Insight {
-  const restricted = !!snapshot.allowedProvider;
-  const providers = snapshot.providers.filter(p => !restricted || p.providerId === snapshot.allowedProvider);
-  const sections: Insight['sections'] = [{
-    heading: '供应商号池', rows: providers.slice(0, 20).map(p => ({
-      label: label(p.providerName),
-      value: value(`${p.poolStrategy} · ${p.accountCount} 个账号`),
-      subtext: `429 冷却${p.limitRestOff ? '关闭' : '开启'} · 5xx 冷却${p.restCapOff ? '关闭' : '开启'}`,
-    })),
-  }];
-  if (!restricted) {
-    sections.push({ heading: 'Agent 模型', rows: snapshot.agents.filter(agent => agent.installed || agent.connected).slice(0, 12).flatMap(agent => [
-      { label: label(agent.name), value: value(agent.currentModel || '未选择'),
-        subtext: `推理 ${agent.effort || '默认'} · Fast ${agent.serviceTier === 'off' ? '关闭' : '开启'}` },
-      ...agent.extraSlots.slice(0, 4).map(slot => ({ label: label(slot.label), value: value(slot.currentModel || '未选择'),
-        subtext: `推理 ${slot.effort || '默认'}` })),
-    ]).slice(0, 30) });
-    sections.push({ heading: 'Profile 与会话', rows: [
-      { label: '活动 Profile', value: value(snapshot.profiles.find(p => p.active)?.name || '默认配置') },
-      { label: '最近活跃会话', value: String(snapshot.recentSessions.filter(s => s.activeState === 'running').length) },
-    ] });
-    sections.push({ heading: '路由组', rows: snapshot.routingGroups.slice(0, 10).flatMap(g => [
-      { label: label(g.name), value: value(g.strategy), subtext: `${g.members.filter(member => member.enabled).length} 个启用成员` },
-      ...g.rules.slice(0, 4).map(rule => ({ label: label(rule.targetModel), value: rule.enabled ? '启用' : '停用',
-        subtext: value([rule.intent, rule.agentId, rule.hasImage === true ? '包含图片' : rule.hasImage === false ? '无图片' : '',
-          rule.minContextTokens === undefined ? '' : `至少 ${rule.minContextTokens} Token`, rule.reasoning].filter(Boolean).join(' · ')) })),
-    ]).slice(0, 30) });
-  }
-  for (const section of sections) if (!section.rows.length) section.rows = empty('当前状态', '暂无记录');
-  return { cardType: 'insight', topic: 'config', title: '当前配置', sections };
 }
 
 export function speedTargets(snapshot: Snapshot, models: ModelCatalog, scope: SpeedScope): Array<{ quota: Quota; model: string }> {
@@ -249,7 +180,7 @@ export function traceCard(traces: readonly BotTrace[]): Insight {
         subtext: [failed && first.ms !== undefined ? `首跳 ${first.ms} ms` : '',
           trace.ttftMs === undefined ? '' : `首 Token ${trace.ttftMs} ms`,
           trace.durationMs === undefined ? '' : `总耗时 ${trace.durationMs} ms`,
-          ctx?.limitTokens ? `上下文 ${pct(ctx.usedTokens / ctx.limitTokens * 100)}` : '',
+          ctx?.limitTokens ? `上下文 ${botPercent(ctx.usedTokens / ctx.limitTokens * 100)}` : '',
         ].filter(Boolean).join(' · ') || '暂无耗时记录',
       };
     }) : empty('原因未知', '宿主没有可确认来源的业务请求，无法归因。'),

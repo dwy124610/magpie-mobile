@@ -1,4 +1,4 @@
-import { botCardSchema, botModelIdSchema, randomId } from '@magpie-mobile/protocol';
+import { accountRef, allowedQuotas, beijingTime, botCardSchema, botModelIdSchema, businessWindows, quotaLink, randomId, timeLabel } from '@magpie-mobile/protocol';
 import type { BotAccountRef, BotCard, BotConfig, BotQuickAction } from '@magpie-mobile/protocol';
 import { addMessage, amendMessage } from './store';
 import type { BotStore, Dedupe } from './store';
@@ -9,17 +9,6 @@ type Category = Alert['category'];
 const minute = 60_000;
 const hour = 60 * minute;
 const key = (...parts: Array<string | undefined>) => JSON.stringify(parts);
-
-export const beijingTime = (ms: number) => new Date(ms + 8 * hour).toISOString();
-export const timeLabel = (iso: string) => `${beijingTime(Date.parse(iso)).slice(0, 16).replace('T', ' ')}（北京时间）`;
-export const accountRef = (quota: Quota, window?: string, model?: string): BotAccountRef => ({
-  accountPin: quota.accountPin, providerId: quota.providerId, displayLabel: quota.displayLabel.slice(0, 100), window, model,
-});
-export const businessWindows = (quota: Quota) => quota.windows.filter(window => window.name && window.aside !== true);
-export const allowedQuotas = (snapshot: Snapshot) => snapshot.quotas.filter(q => !snapshot.allowedProvider || q.providerId === snapshot.allowedProvider);
-export const quotaLink = (target: BotAccountRef): BotQuickAction => ({
-  id: randomId(), kind: 'navigate', to: 'quotas', label: `查看${target.displayLabel}额度`, accountPin: target.accountPin,
-});
 
 export class CardActions {
   readonly buttons: BotQuickAction[] = [];

@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { accountRef, quotaCard } from '@magpie-mobile/protocol';
 import { botFixture, FIXTURE_PRIMARY } from '../../../../scripts/bot-fixture';
-import { advise, alternatives, availableCard, quotaCard, speedCard, traceCard } from './advisor';
-import { accountRef } from './monitor';
+import { advise, alternatives, availableCard, speedCard, traceCard } from './advisor';
 import { BotStore } from './store';
 
 test('recommends same-model B with known quota, excludes cooled C, and keeps unattributed pricing distinct', () => {

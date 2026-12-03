@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
+import { allowedQuotas } from '@magpie-mobile/protocol';
 import type { BotMutation, BotWindow } from '@magpie-mobile/protocol';
 import { HostError } from '../hostContract';
-import { allowedQuotas } from './monitor';
 import type { BotCapabilities, BotWrite, Quota, Snapshot } from './types';
 
 const yes = (enabled: boolean) => enabled ? '开启' : '关闭';

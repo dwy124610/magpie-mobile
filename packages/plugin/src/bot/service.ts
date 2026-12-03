@@ -1,11 +1,11 @@
-import { BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, randomId } from '@magpie-mobile/protocol';
+import { accountRef, allowedQuotas, BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, isBotSnapshotPreset, randomId } from '@magpie-mobile/protocol';
 import type { ActionParams, BotAction, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { BotHost, MagpieHost } from '../hostContract';
 import { assistantResult, BOT_UPSTREAM_TIMEOUT_MS, BotUpstreamError, runAgent, targetFor } from './agent';
 import { advise, availableCard, coolingSeats, selectableModels, speedCard, speedTargets, traceCard } from './advisor';
-import { accountRef, allowedQuotas, applyInspection } from './monitor';
+import { applyInspection } from './monitor';
 import { addMessage, amendMessage, approvalCard, BOT_APPROVAL_MS, BotStore } from './store';
 import type { BotData } from './store';
 import { choiceCard, explicitRefresh, explicitSpeed, modelSafeText, References } from './tools';
@@ -125,13 +125,13 @@ export class BotService {
     return botStateSchema.parse({ ...this.store.cursor(), config, models, messages: this.store.current.messages });
   }
 
-  async request(action: BotAction): Promise<RpcResult> {
+  async request(action: BotAction, requestId?: string): Promise<RpcResult> {
     this.store.expire();
     switch (action.method) {
       case 'bot.getState': return { botState: this.state(await this.snapshot()) };
       case 'bot.configure': return { botState: await this.configure(action.params) };
       case 'bot.selfTest': return { botSelfTest: await this.selfTest(action.params) };
-      case 'bot.ask': return { botReceipt: await this.ask(action.params) };
+      case 'bot.ask': return { botReceipt: await this.ask(action.params, requestId) };
       case 'bot.runQuickAction': return { botReceipt: await this.runQuick(action.params) };
       case 'bot.confirmAction': return { botOutcome: await this.confirm(action.params) };
       case 'bot.markRead': return { botCursor: this.store.markRead(action.params.upToMessageId) };
@@ -215,7 +215,7 @@ export class BotService {
     if (this.jobs.size >= 5) throw new HostError('CONFLICT', '有多项任务正在办理，请稍后再试');
   }
 
-  private async ask(params: ActionParams<'bot.ask'>): Promise<BotReceipt> {
+  private async ask(params: ActionParams<'bot.ask'>, requestId?: string): Promise<BotReceipt> {
     const snapshot = await this.snapshot();
     const catalog = this.bot.models();
     const context = this.store.current.messages.find(message => message.id === params.messageId)?.context;
@@ -239,12 +239,15 @@ export class BotService {
     else if (refresh && !scope.providerId) result = { text: '请选择要刷新的供应商。' };
     if (!result) this.busy();
 
+    // The phone renders these read-only cards from its existing snapshot using the RPC ID.
+    const answerId = !params.messageId && isBotSnapshotPreset(params.preset) ? requestId : undefined;
     let message!: BotMessage;
     this.store.edit(data => {
       addMessage(data, { role: 'user', status: 'done', text: modelSafeText(params.text).trim() || '提出了一个问题' }, this.now());
+      if (answerId && data.messages.some(item => item.id === answerId)) throw new HostError('CONFLICT', '该查询已提交');
       message = addMessage(data, { role: 'assistant', status: result ? 'done' : 'working',
         text: result?.text ?? (result ? undefined : live ? '正在测速，可继续处理其他事项。' : '正在办理'), card: result?.card,
-        context: selected }, this.now());
+        context: selected }, this.now(), answerId);
       if (result?.bindings?.length) data.actions.push({ messageId: message.id, bindings: result.bindings });
       return true;
     });

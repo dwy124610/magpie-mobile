@@ -105,9 +105,9 @@ export class MobileBridge {
       this.revoke(macDeviceId);
     });
   }
-  requestBot(action: BotAction): Promise<RpcResult> {
+  requestBot(action: BotAction, requestId?: string): Promise<RpcResult> {
     if (!this.bot) return Promise.reject(new HostError('UNAVAILABLE', '本机管家不可用，请在 Mac 上检查插件和状态文件'));
-    return this.bot.request(action);
+    return this.bot.request(action, requestId);
   }
 
   private botEvent(event: BotEvent) {
@@ -228,7 +228,7 @@ export class MobileBridge {
     if (isBotAction(action)) {
       // Calls that can wait on vendors run independently of the bridge's
       // pairing and write queue. Actual mutations still use host.execute.
-      void this.requestBot(action).then(result => {
+      void this.requestBot(action, id).then(result => {
         if (this.peers.get(mobileId) !== existing) return;
         if (action.method === 'bot.getState') {
           // Capture the current state and subscribe in the same turn.

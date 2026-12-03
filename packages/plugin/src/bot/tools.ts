@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { actionSchemas, botPresetSchema } from '@magpie-mobile/protocol';
+import { accountRef, actionSchemas, allowedQuotas, botPresetSchema } from '@magpie-mobile/protocol';
 import type { BotAccountRef, BotCard, BotPreset } from '@magpie-mobile/protocol';
 import { isMaskedKey, text as safeText } from '../host/collectSafe';
-import { accountRef, allowedQuotas, CardActions } from './monitor';
+import { CardActions } from './monitor';
 import type { BotWrite, BoundAction, ModelCatalog, Snapshot, SpeedScope } from './types';
 
 type Entry = { ref: string; id: string; label: string; provider?: string };

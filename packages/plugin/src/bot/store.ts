@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import {
-  BOT_HISTORY_LIMIT, BOT_MESSAGE_BYTES, botConfigSchema, botMessageSchema, botOutcomeSchema, botReadOrder, botSpeedItemSchema,
+  BOT_HISTORY_LIMIT, botConfigSchema, botMessageSchema, botOutcomeSchema, botReadOrder, botSpeedItemSchema, boundBotMessage,
   count, randomId, timestamp, transportId,
 } from '@magpie-mobile/protocol';
 import type { BotConfig, BotCursor, BotEvent, BotMessage, BotMutation } from '@magpie-mobile/protocol';
@@ -48,8 +48,8 @@ const empty = (): BotData => ({
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function addMessage(data: BotData, body: MessageBody, now: number): BotMessage {
-  const message = boundedMessage({ ...body, id: randomId(), order: ++data.lastOrder, createdAt: new Date(now).toISOString() });
+export function addMessage(data: BotData, body: MessageBody, now: number, id = randomId()): BotMessage {
+  const message = boundBotMessage({ ...body, id, order: ++data.lastOrder, createdAt: new Date(now).toISOString() });
   data.messages.push(message);
   return message;
 }
@@ -57,23 +57,7 @@ export function amendMessage(data: BotData, id: string, patch: Partial<MessageBo
   const index = data.messages.findIndex(message => message.id === id);
   const message = data.messages[index];
   if (!message) return;
-  return data.messages[index] = boundedMessage({ ...message, ...patch });
-}
-
-function boundedMessage(message: BotMessage): BotMessage {
-  if (new TextEncoder().encode(JSON.stringify(message)).length <= BOT_MESSAGE_BYTES) return botMessageSchema.parse(message);
-  const { card } = message;
-  if (card?.cardType === 'insight') {
-    const sections = card.sections.map(section => ({ ...section, rows: [...section.rows] }));
-    const reduced = { ...message, card: { ...card, sections } };
-    while (new TextEncoder().encode(JSON.stringify(reduced)).length > BOT_MESSAGE_BYTES) {
-      const section = [...sections].reverse().find(section => section.rows.length > 1);
-      if (!section) break;
-      section.rows.pop();
-    }
-    return botMessageSchema.parse(reduced);
-  }
-  return botMessageSchema.parse(message);
+  return data.messages[index] = boundBotMessage({ ...message, ...patch });
 }
 
 export function approvalCard(message: BotMessage | undefined, status: 'working' | 'failed' | 'cancelled' | 'expired', errorText?: string): Partial<MessageBody> {

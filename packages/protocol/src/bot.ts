@@ -95,6 +95,17 @@ export const botMessageSchema = z.strictObject({
 export const botReadOrder = (message: Pick<z.infer<typeof botMessageSchema>, 'order' | 'attentionOrder'>): number =>
   Math.max(message.order, message.attentionOrder ?? 0);
 
+export function boundBotMessage(message: BotMessage): BotMessage {
+  let excess = wireBytes(message) - BOT_MESSAGE_BYTES;
+  if (excess <= 0 || message.card?.cardType !== 'insight') return botMessageSchema.parse(message);
+  const sections = message.card.sections.map(section => ({ ...section, rows: [...section.rows] }));
+  for (const section of [...sections].reverse()) {
+    while (excess > 0 && section.rows.length > 1) excess -= wireBytes(section.rows.pop()) + 1;
+  }
+  while (excess > 0 && sections.length > 1) excess -= wireBytes(sections.pop()) + 1;
+  return botMessageSchema.parse({ ...message, card: { ...message.card, sections } });
+}
+
 export const botModelSchema = z.strictObject({
   id: botModelIdSchema, providerName: title,
   accounts: z.array(z.strictObject({ accountPin: id, displayLabel: title })).min(1),
