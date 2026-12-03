@@ -161,6 +161,20 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect((await host.collect(mac, 2)).canUpdateAccounts).toBe(true);
 }));
 
+test('live accounts recover display identity only from an exact cached account ID', () => isolated(async ({ options, respond }) => {
+  respond('/v1/magpie/accounts?models=1', { data: [
+    { provider: command, id: commandPin.split('/')[1], pin: commandPin, label: '', kind: 'account', on: false, models: [] },
+    { provider: command, id: 'another-login', pin: `${command}/another-login`, label: '', kind: 'account', on: true, models: [] },
+  ] });
+  respond('/v1/magpie/agent-models', { agents: {} });
+  respond('/v1/magpie/quotas?kept=1', { data: [] });
+  const state = await createCollector(options).collect(mac, 1);
+  expect(state.quotas[0]).toMatchObject({ displayLabel: commandUser, accountHint: commandUser, enabled: false });
+  expect(state.quotas[1]?.accountHint).toBeUndefined();
+  expect(state.quotas[1]?.displayLabel).toStartWith('身份未提供 · ');
+  noPrivateValues(state);
+}));
+
 test('collector exposes the native OpenCode small slot before a model is selected', () => isolated(async ({ options, respond, put }) => {
   respond('/v1/magpie/accounts?models=1', { data: [] });
   respond('/v1/magpie/agent-models', { agents: { opencode: { model: commandModel } } });

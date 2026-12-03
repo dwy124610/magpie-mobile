@@ -1,9 +1,9 @@
-# Magpie-mobile Bot 管家系统与页面详细设计（DESIGN v1.0）
+# Magpie-mobile Bot 管家系统与页面详细设计（DESIGN v1.1）
 
 | 属性 | 内容 |
 | :--- | :--- |
 | **项目模块** | `magpie-mobile` · Bot 管家扩展 |
-| **关联文档** | `docs/bot/PRD.md`（v1.0）· `docs/bot/ACCEPTANCE.md`（v1.0）· `docs/DESIGN.md`（v1.8） |
+| **关联文档** | `docs/bot/PRD.md`（v1.1）· `docs/bot/ACCEPTANCE.md`（v1.1）· `docs/DESIGN.md`（v1.8） |
 | **技术栈选型** | TypeScript Monorepo（Bun Workspaces）· Zod Schema · React Native（Expo）· 端到端加密中继透传 |
 | **更新日期** | 2026-12-03 |
 
@@ -16,17 +16,19 @@
 | 路径 | 职责边界 |
 | :--- | :--- |
 | `packages/protocol/src/bot.ts` | 定义 `BotConfig`、五类标准化卡片 `BotCard`、`BotMessage` 及新增 RPC / Event 的 Zod Schema。 |
-| `packages/plugin/src/bot/store.ts` | 持久化 `~/.config/magpie/mobile-bot-state.json`（权限 `0600`，`fsync + rename` 原子写）：保存 Bot 配置、去重水位表 `dedupeMap`（上限 200 条）、环形消息流 `messages`（上限 50 条）及待确认动作表 `pendingApprovals`。 |
-| `packages/plugin/src/bot/monitor.ts` | **独立后台巡检器**：无论手机是否在线，每 `30s` 执行一次纯本地被动读取（手机在线时复用 `MobileBridge.refresh()` 快照免重复采集），按五大规则边沿去重后写入提醒卡、触发 Mac 系统通知并向在线手机广播 `bot.event`。 |
-| `packages/plugin/src/bot/advisor.ts` | **确定性快捷诊断器**：处理四大底部快捷胶囊（体检给建议、查全号额度、测速排行、查当前配置）及卡片上的确定性快捷按钮，毫秒级直出结构化卡片，零模型依赖。 |
-| `packages/plugin/src/bot/tools.ts` | **安全工具层与短别名映射**：将脱敏快照中的长哈希 `opaquePin` 在单轮会话内映射为短编号（如 `acc_1`、`grp_1`）防模型抄写出错；实行 **L0 只读 / L1 单步对比 / L2 高危挂起确认** 三级门禁。 |
-| `packages/plugin/src/bot/agent.ts` | **防自锁推理循环**：携带 `X-Magpie-Account` 与专属 `User-Agent: Magpie-Mobile-Bot` 直连本机网关 `/v1/chat/completions`（最多 3 轮 Tool Calling，单轮 `15s` 超时，遇 `429 / 5xx` 自动切 `fallbackModel`）。 |
-| `packages/plugin/page/` | 扩展 `page.html / page.js` 顶部切换页签 `P-M2`，本地 `page.ts` 新增 `/api/bot/state`、`/api/bot/config`、`/api/bot/self-test`。 |
-| `apps/mobile/src/bot/` | 新增 `BotTopPill.tsx` & `BotAlertBanner.tsx`（`P-H2`）、`BotSheet.tsx`（`P-B1` 一体流）、`BotSettingsSheet.tsx`（`P-B2`）与 `BotCards.tsx`（五类卡片渲染器）。 |
+| `packages/plugin/src/bot/store.ts` | 持久化 `~/.config/magpie/mobile-bot-state.json`（权限 `0600`，`fsync + rename` 原子写）：保存 Bot 配置、去重水位表 `dedupeMap`（上限 200 条）、环形消息流 `messages`（上限 50 条）、最近测速样本及 5 分钟有效的待确认动作表 `pendingApprovals`。 |
+| `packages/plugin/src/bot/monitor.ts` | 每 30 秒按账号与窗口巡检。在线复用桥接采样，手机离线时仍能被动读取。同一事件更新原卡，通知与广播由桥接投递。 |
+| `packages/plugin/src/bot/advisor.ts` | 从本机快照与带时间的已测样本生成体检、额度、测速与配置卡。给出兼容模型的可用账号、判断依据与下一步。现场探针交给执行器。 |
+| `packages/plugin/src/bot/tools.ts` | 将本轮短引用解析为真实目标，核对宿主能力，复用现有执行器。查询、普通修改、消耗重置卡和两类删除分别遵循第 4 节。 |
+| `packages/plugin/src/bot/agent.ts` | 直连选定的供应商模型。固定席位时先解析网关原生席位标识。含切备在内共最多 3 轮工具调用，单次等待主模型最多 15 秒，已执行的写入只记一次。 |
+| `packages/plugin/page/` | `P-M2` 增加管家页签，沿用现有本地页面访问校验。Mac 和手机共用配置、自检和消息服务。 |
+| `apps/mobile/src/bot/` | `BotTopPill`、`BotAlertBanner`、`BotSheet`、`BotSettingsSheet` 和 `BotCards`。移动端任务同时在 `App.tsx` 挂载真实入口，在 `src/companion.ts` 接入对应会话。 |
+
+交付顺序为共享契约 [#1](https://github.com/dwy124610/magpie-mobile/issues/1) 完成后，巡检 [#2](https://github.com/dwy124610/magpie-mobile/issues/2)、工具与推理 [#3](https://github.com/dwy124610/magpie-mobile/issues/3)、手机 [#4](https://github.com/dwy124610/magpie-mobile/issues/4) 可并行。插件桥接等待巡检与工具，双端联调等待手机与桥接。[插件桥接](https://github.com/dwy124610/magpie-mobile/issues/5) · [双端联调](https://github.com/dwy124610/magpie-mobile/issues/6)
 
 ## 2. 协议与数据契约扩展（`packages/protocol/src/bot.ts`）
 
-在 `MagpieStateSnapshot` 中仅挂载轻量摘要 `botSummary: { enabled: boolean; unreadCount: number; primaryModel?: string; latestUnreadAlert?: { id: string; title: string; severity: 'warning' | 'danger' | 'info' } }`，保障高频 `state.sync` 极小体积；完整消息流通过打开面板时的 `bot.getState` 与增量事件 `bot.event` 同步。
+在 `MagpieStateSnapshot` 增加可选 `botSummary`，只包含启用状态、未读数量及最新需立即处理的未读提醒摘要。历史、配置和模型目录在 `bot.getState` 中返回。插件仅对本连接已成功调用 `bot.getState` 的客户端发送新事件，避免老手机因严格的帧序号检查丢失后续业务更新。重新连接时按消息 ID 合并全量与增量。
 
 ```typescript
 export interface BotConfig {
@@ -51,8 +53,9 @@ export interface BotConfig {
 }
 
 export type BotQuickAction =
-  | { kind: "rpc"; label: string; tone?: "primary" | "warning" | "danger"; method: string; params: Record<string, unknown>; highRisk?: boolean }
-  | { kind: "prompt"; label: string; query: string };
+  | { id: string; kind: "rpc"; label: string; tone?: "primary" | "warning" | "danger" }
+  | { id: string; kind: "prompt"; label: string; query: string }
+  | { id: string; kind: "navigate"; label: string; to: "quotas"; accountPin: string };
 
 export type BotCard =
   | {
@@ -61,6 +64,7 @@ export type BotCard =
       severity: "warning" | "danger" | "info";
       title: string;
       summary: string;
+      status: "active" | "handled" | "recovered";
       metrics?: Array<{ label: string; value: string }>;
       actions: BotQuickAction[];
     }
@@ -72,12 +76,15 @@ export type BotCard =
         heading: string;
         rows: Array<{ label: string; value: string; subtext?: string; percent?: number; tone?: "success" | "warning" | "danger" }>;
       }>;
+      actions?: BotQuickAction[];  // 例如定位到备用号的额度页
     }
   | {
       cardType: "speed_rank";
       title: string;
-      testedAt: string;
-      items: Array<{ accountPin: string; displayLabel: string; model: string; ok: boolean; latencyMs: number; fastest?: boolean; errorText?: string }>;
+      testedAt?: string;  // 有真实样本时填写
+      items: Array<{ accountPin: string; displayLabel: string; model: string } & (
+        { ok: true; latencyMs: number; fastest?: boolean } | { ok: false; errorText: string }
+      )>;
       actions: BotQuickAction[];
     }
   | {
@@ -95,7 +102,7 @@ export type BotCard =
     }
   | {
       cardType: "mutation";
-      status: "applied" | "pending_confirm" | "confirmed" | "cancelled" | "failed";
+      status: "applied" | "pending_confirm" | "confirmed" | "cancelled" | "expired" | "failed";
       title: string;
       approvalId?: string;
       expiresAt?: string;
@@ -118,13 +125,13 @@ export interface BotMessage {
 
 | 方向 | 方法名（`method`） | 请求参数 | 核心职责与返回 | 对应故事 |
 | :--- | :--- | :--- | :--- | :--- |
-| **手机 → Mac** | `bot.getState` | `{}` | 拉取完整 `BotConfig`、最近 50 条 `BotMessage[]` 及可选供应商模型列表 | US-B01, B02 |
-| **手机 → Mac** | `bot.configure` | `Partial<BotConfig>` | 原子更新 Bot 供应商模型、备用模型或五类巡检规则阈值，双端同步 | US-B01 |
-| **手机 → Mac** | `bot.selfTest` | `{ target: "primary" \| "fallback" }` | 对当前选定的主/备推理模型发送探针请求，返回 `{ ok, latencyMs, errorText }` | US-B01 |
-| **手机 → Mac** | `bot.ask` | `{ text, preset?: "healthcheck" \| "quotas" \| "speed" \| "config" }` | 提交快捷预设（走 `advisor` 确定性引擎）或自然语言问题（走 `BotAgent` 推理） | US-B08~B14 |
-| **手机 → Mac** | `bot.runQuickAction` | `{ messageId, actionIndex }` | 执行提醒卡/建议卡上的确定性动作（高危动作自动转为生成确认卡） | US-B03~B07, B12 |
-| **手机 → Mac** | `bot.confirmAction` | `{ approvalId, decision: "confirm" \| "cancel" }` | 用户点击确认卡上的“确认执行”或“取消”，校验 5 分钟有效期后落盘 | US-B14 |
-| **手机 → Mac** | `bot.markRead` / `clear` | `{ upToMessageId? }` | 清零未读提醒计数并隐藏横条 / 清空历史对话气泡 | US-B02 |
+| 手机 → Mac | `bot.getState` | `{}` | 返回配置、最近 50 条消息、已接入账号的直连模型目录与已读位置 | US-B01, B02 |
+| 手机 → Mac | `bot.configure` | 配置的改动字段 | 校验后增量合并，支持独立修改一项规则 | US-B01 |
+| 手机 → Mac | `bot.selfTest` | 主/备目标，可附候选模型和席位 | 对选定草稿自检，返回连通结果和真实延迟，已保存配置仍由保存动作更新 | US-B01 |
+| 手机 → Mac | `bot.ask` | `{ text, preset?, messageId? }` | 四种快捷预设读快照，也支持沿用当前提醒提问。耗时操作先回消息 ID，再更新原卡 | US-B08～B14 |
+| 手机 → Mac | `bot.runQuickAction` | `{ messageId, actionId, window? }` | 按宿主保存的稳定动作 ID 解析对象，可选窗口须匹配宿主给出的选项。普通写入回显结果，高风险动作生成确认卡 | US-B03～B07, B12 |
+| 手机 → Mac | `bot.confirmAction` | `{ approvalId, decision: "confirm" \| "cancel" }` | 用户点「使用 1 张重置卡」等具体动作或取消。宿主核对 5 分钟有效期与当前状态，回执和持久化的终态一致 | US-B14 |
+| 手机 → Mac | `bot.markRead` / `bot.clear` | `{ upToMessageId }` / `{}` | 前者按当前 Mac 推进到已展示位置。后者清理问答和关联的待确认动作，保留主动提醒、配置与去重记录 | US-B02 |
 | **Mac → 手机** | `bot.event`（Event） | `{ kind: "message.appended" \| "message.updated" \| "config.updated", ... }` | 新主动提醒产生、问答回复完成或确认卡状态变更时实时加密推送至在线手机 | 全量故事 |
 
 ## 3. 防死锁巡检规则表与推理四重保险
@@ -134,18 +141,18 @@ export interface BotMessage {
 | 规则类别 | 触发判定逻辑 | 边沿去重指纹（`dedupeKey`） | 卡片自带确定性快捷按钮 |
 | :--- | :--- | :--- | :--- |
 | **1. 冷却/限流**（US-B03） | 启用账号席位在 `seatHealth` 中出现 `state === "resting"` | `rest:${restKey}:${restUntil ?? "indef"}` | `[立即解除冷却]`（若 `canUnrest`）、`[给替代建议]` |
-| **2. 额度见底**（US-B04） | 启用账号任一非附加窗口 `usedPercent` 达 `90%`（预警档）或 `100%`（耗尽档） | `quota:${accountPin}:${windowName}:${resetsAt}:${90\|100}` | 若 `resets.count > 0` 附带 `[使用重置卡]`（高危确认），否则 `[切省额度建议]` |
-| **3. 快重置余量**（US-B05） | 启用账号窗口距 `resetsAt` 大于 0 且不足 `30 分钟`，同时 `usedPercent` 低于 `70%` | `waste:${accountPin}:${windowName}:${resetsAt}` | `[切为 pace-drain 排空]`、`[把子代理切至该号]` |
+| **2. 额度见底**（US-B04） | 启用账号的业务窗口达到预警值（默认 90%）或耗尽 | 账号、窗口、周期标识同一张卡，90% → 100% 只升级一次 | 有可用卡和执行能力时提供用卡入口，也可查看其他可用账号 |
+| **3. 快重置余量**（US-B05） | 距重置大于 0 且不足 30 分钟，同时已用低于 70% | 账号、窗口、重置时间 | 查看该号额度。池支持 `pace-drain` 时可选择「将此号池切为临期优先」 |
 | **4a. 登录过期**（US-B06） | 启用账号（`enabled === true`）出现 `signInStatus === "expired"` | `expired:${accountPin}`（重新变为 `ok` 或被停用后清除） | `[先停用该故障号]`（`account.update`），正文提示回 Mac 完成 OAuth 重登 |
 | **4b. 重置卡临期**（US-B06） | `resets.nearestExpiresAt` 距当前不足 `24 小时` 且 `autoSpendExpiring === false` | `resetcard:${accountPin}:${nearestExpiresAt}` | `[开启临期自动用卡]`、`[立即使用重置卡]`（高危确认） |
-| **5. 每日漏签**（US-B07） | `checkin.enabled === true` 且 `checkedInToday === false`（过设定整点或 `lastMessage === "上次签到失败"`） | `checkin:${accountPin}:${beijingDate}` | `[一键全部签到]`（`account.checkin`） |
+| **5. 每日漏签**（US-B07） | 支持签到且当日未签，到设定北京时间或已知签到失败 | 每账号与北京日期去重，合并待签数量 | 宿主允许时提供「为所有支持的账号签到」 |
 
 ### 3.2 推理链路防死锁四重保险（`BotAgent`）
 
-1. **席位直连跳过业务路由组**：`BotConfig.primaryModel` 校验器强制要求格式为真实供应商模型 `providerId/modelId`（拒绝 `group/*` 与 `auto`）；发往本机网关 `/v1/chat/completions` 时若指定了 `primaryAccountPin`，自动附加 `X-Magpie-Account: <pin>` 直达该账号。
-2. **自身流量染色隔离**：Bot 发起的所有推理与自检请求统一携带 `User-Agent: Magpie-Mobile-Bot`；`collectTraces` 与慢请求归因工具自动剔除该 `User-Agent` 的记录，防止循环归因。
-3. **主备模型自动切换**：主模型单轮请求设 `15s` 硬超时；若捕获 HTTP `429 / 5xx`、网络超时或该席位正在 `resting`，立即切换 `fallbackModel` 重试一次，并在 `BotMessage` 上标记 `fallbackUsed: true`。
-4. **快捷预设免模型直出**：点击底部 4 个高频胶囊及卡片上的 `kind: "rpc"` 按钮时，直接由 `advisor.ts` 或 `executor.ts` 在本机完成，零 Token 开销。
+1. **直连指定目标**。模型取自宿主账号目录，格式为 `providerId/modelId`。如固定席位，执行前将 `opaquePin` 唯一解析为网关接受的原生席位标识，写入 `X-Magpie-Account`。
+2. **业务轨迹归因**。推理、自检和 Bot 发起的测速携带来源标识。用宿主真正保留的来源或请求关联字段筛出业务请求。无法可靠区分时给出已知事实，保持归因未知。
+3. **主备模型切换**。主模型 429、5xx、冷却或单次等待 15 秒超时时，有合格备用模型可切一次。15 秒是单次等待预算。已经执行的动作不因切备重放。
+4. **快捷查询**。体检、额度、配置和最近测速取本机数据。用户明确要求现场测速才发探针，接收办理回执后仍可继续使用其他页面。
 
 ## 4. 大模型 Tool 映射表与三级安全门禁（`tools.ts`）
 
@@ -154,7 +161,7 @@ export interface BotMessage {
 | **L0 只读** | `get_overview_config` | `collector.collect()` | 直接返回脱敏 `agents / profiles / routingGroups / providers` | US-B08 |
 | **L0 只读** | `get_quotas_and_usage` | `quota.refresh`（可选）+ `collect()` | 按需先刷指定供应商最新配额，返回窗口余量、重置时间与三周期 `usage` | US-B09 |
 | **L0 只读** | `diagnose_recent_traces` | `collector.traces()` + `seatHealth` | 聚合最近 20 条业务请求的 `ttftMs`、`attempts` 跳转链与上下文填充率 | US-B11 |
-| **L0 探针** | `run_speed_benchmark` | `executeAccountTest`（串行/限并发 2） | 对目标供应商启用账号逐一发 `max_tokens: 1` 探针，生成 `speed_rank` 卡 | US-B10 |
+| **L0 探针** | `run_speed_benchmark` | `account.test` | 逐个测试获准的启用账号。返回真实样本和时间，单号展示延迟，多号按可比成功项排序 | US-B10 |
 | **L0 诊断** | `generate_health_advice` | `advisor.analyze()` | 扫描过期号、副槽未分流、临期余量、慢号与漏签，生成 `advice` 建议卡 | US-B12 |
 | **L1 可逆写** | `update_pool_policy` | `provider.setPoolAndPolicy` | 记录修改前策略/权重/`429` 开关 → 串行写入 → 输出 `applied` 对比卡 | US-B13 |
 | **L1 可逆写** | `toggle_account_or_unrest` | `account.update` / `seat.unrest` | 启停故障/过期账号或解除席位冷却 → 输出 `applied` 对比卡 | US-B06, B13 |
@@ -167,19 +174,21 @@ export interface BotMessage {
 ## 5. 双端页面详细 UI 与控件映射
 
 ### 5.1 页面 `P-M2`：Mac 侧边栏插件页「Bot 管家」页签
-在 `packages/plugin/page/page.html` 标题下方新增分段切换栏 `设备绑定 ｜ Bot 管家`，切换至 `Bot 管家` 时展示三张紧凑卡片：引擎与供应商绑定卡（总开关、主/备模型下拉、连通自检与保存）、五大主动巡检规则开关卡、本机最近巡检日志卡。
+在绑定页设置「设备绑定 ｜ Bot 管家」页签。管家首屏展示开关、主模型和最近需处理事项。模型可先试测再保存。备用模型、提醒阈值和巡检记录按需展开，规则开关即时保存。
 
 ### 5.2 页面 `P-H2` & `P-B1` & `P-B2`：移动端控件与数据源映射
 
 | 页面区域 | 控件名称与 `testID` | 交互行为 | 触发 RPC / 本地状态 | 精确数据源映射 |
 | :--- | :--- | :--- | :--- | :--- |
-| **P-H2 顶栏右** | `Bot 管家` 胶囊（`bot-entry`） | 圆点指示开启状态；未读数大于 0 时渲染红底数字徽标；点击打开 `P-B1` 并调 `bot.markRead` | 打开 `BotSheet` + `bot.markRead` | `snapshot.botSummary.{enabled, unreadCount}` |
-| **P-H2 顶栏下** | 主动提醒横条（`bot-alert-banner`） | 存在未读提醒时在顶栏下浮现单行色块条，点正文进 `P-B1`，点 `×` 收起横条 | 打开 `BotSheet` | `snapshot.botSummary.latestUnreadAlert` |
-| **P-B1 头部** | 标题栏 + `设置`（`bot-open-settings`）+ `清空`（`bot-clear`） | 副标题展示当前驱动模型名；点设置滑出 `P-B2` | 打开 `BotSettingsSheet` / `bot.clear` | `botState.config.primaryModel` |
-| **P-B1 消息区** | 融合时间流 `ScrollView`（`bot-stream`） | 按时间正序渲染用户提问气泡、文本回复与 **5 类标准卡片** | 卡片内按钮调 `bot.runQuickAction` 或 `bot.confirmAction` | `botState.messages[]` |
+| **P-H2 顶栏右** | `bot-entry` | 四个业务 Tab 共用入口，仅有未读时显示数量，保留机器切换和连接状态 | 打开 `BotSheet` | `snapshot.botSummary` |
+| **P-H2 顶栏下** | `bot-alert-banner` | 只展开一条需立即处理的提醒。点正文直达原卡，收起只作用于这条横条 | 打开指定消息 | `botSummary.latestUnreadAlert` |
+| **P-B1 头部** | `bot-open-settings`、`bot-clear` | 顶部保留标题与设置，清空对话在更多操作里 | `BotSettingsSheet` / `bot.clear` | 当前 Mac |
+| **P-B1 消息区** | `bot-stream` | 卡片优先给出账号、事实和一个具体动作。可追问或定位额度页，返回保留原卡位置。按实际展示位置标已读 | `bot.markRead`、`bot.runQuickAction`、`bot.confirmAction` | `botState.messages[]` |
 | **P-B1 快捷栏** | 横向胶囊条（`bot-preset-health` / `quotas` / `speed` / `config`） | 单手点按秒发 `🩺 体检建议`、`💰 查全号额度`、`⚡ 测速排行`、`📋 查配置` | `bot.ask({ text, preset })` | 静态常量（在线即启用） |
 | **P-B1 输入栏** | 输入框（`bot-input`）+ 发送按钮（`bot-send`） | 未绑定 `primaryModel` 时显示引导条；已绑定时提交自然语言问题 | `bot.ask({ text })` | `Boolean(botState.config.primaryModel)` |
-| **P-B2 设置层** | 主/备模型选择、自检（`bot-self-test`）与 5 类开关 | 复用 `ModelPicker` 选本机供应商模型，点“连通自检”回显延迟，拨动开关实时调用 `bot.configure` | `bot.configure` / `bot.selfTest` | `botState.config` 与 `snapshot.quotas[].models` |
+| **P-B2 设置层** | 模型选择、`bot-self-test`、规则开关 | 复用 `ScreenModelPicker.tsx` 的选择控件。试测当前草稿并在行内反馈，点保存提交模型，提醒开关独立即时保存 | `bot.selfTest` / `bot.configure` | `bot.getState` 返回的配置与宿主模型目录 |
+
+静态图用于对照布局。横条触发、文案、按钮主次和阅读位置按上表与双端验收执行。
 
 ## 6. 视觉原型参考图集（`docs/bot/mockups/`）
 

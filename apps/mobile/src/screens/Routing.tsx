@@ -1,9 +1,10 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View, useColorScheme } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
 import { DonutChart, EmptyIllustration, MiniSparkline, PipelineDiagram, ProportionBar, RingGauge } from '../charts';
 import { BrandBadge, Icon } from '../icons';
-import { AnimatedChevron, CollapsibleSection, PulseDot, StaggeredItem, animateExpand, useReduceMotion } from '../motion';
+import { useClockValue } from '../clock';
+import { AnimatedChevron, PulseDot, animateExpand, useReduceMotion } from '../motion';
 import type { ScreenProps } from '../screenProps';
 import { BadgePill, Button, Card, Chip, Field, Label, Section, Segmented, Sheet, usePalette } from '../ui';
 import { formatAccountIdentity, relativeTimeLabel, shortModelName, strategyMeta } from './accountDisplay';
@@ -61,13 +62,13 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
   </View>;
 }
 
-function statusBadge(trace: Trace): { label: string; tone: Tone } {
+function statusBadge(trace: Trace, now = Date.now()): { label: string; tone: Tone } {
   const last = trace.attempts[trace.attempts.length - 1]?.status;
   const reported = trace.httpStatus ?? (typeof last === 'number' ? last : undefined);
   const code = reported !== undefined && reported >= 100 && reported <= 599 ? reported : undefined;
   const codeLabel = code === undefined ? '' : ` · ${code}`;
   if (trace.status === 'in_flight') {
-    return { tone: 'primary', label: `生成中 ${durationLabel(trace.durationMs ?? Math.max(0, Date.now() - Date.parse(trace.startedAt)))}` };
+    return { tone: 'primary', label: `生成中 ${durationLabel(trace.durationMs ?? Math.max(0, now - Date.parse(trace.startedAt)))}` };
   }
   if (trace.status === 'error' || (code ?? 0) >= 400) return { tone: 'danger', label: `异常${codeLabel}` };
   if (hasRetry(trace)) return { tone: 'warning', label: `Failover${codeLabel}` };
@@ -100,7 +101,7 @@ function FastBadge({ tier, surfaceBg }: { tier: Trace['serviceTier']; surfaceBg?
   return tier ? <BadgePill icon="zap" label={tier === 'priority' ? 'Fast' : 'Ultrafast'} tone="warning" surfaceBg={surfaceBg} /> : null;
 }
 
-function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents: ScreenProps['snapshot']['agents'] }) {
+const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents: ScreenProps['snapshot']['agents'] }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const [statusFilter, setStatusFilter] = useState<TraceStatusFilter>('all');
@@ -130,9 +131,8 @@ function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents
   const hasAnyFilter = statusFilter !== 'all' || !!activeAgent || !!activeProvider || !!activeProject;
 
   const current = opened && traces.items.find(trace => trace.routeId === opened.routeId);
-  useEffect(() => {
-    if (current) setOpened(before => before?.routeId === current.routeId ? current : before);
-  }, [current]);
+  const renderTrace = useCallback(({ item }: { item: Trace }) =>
+    <TraceCard trace={item} rich={richMode} onOpen={setOpened} />, [richMode]);
 
   function clearFilters() {
     setStatusFilter('all');
@@ -254,14 +254,19 @@ function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents
         data={visible} keyExtractor={trace => trace.routeId}
         ItemSeparatorComponent={TraceSeparator}
         ListEmptyComponent={emptyBlock}
-        renderItem={({ item }) => <TraceCard trace={item} rich={richMode} onOpen={() => setOpened(item)} />} />
+        initialNumToRender={6} maxToRenderPerBatch={4} windowSize={7}
+        renderItem={renderTrace} />
     ) : (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" testID="routing-live-list">
-        {headerControls}
-        {groups.length === 0 ? emptyBlock : groups.map(group => {
+      <SectionList style={styles.screen} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" testID="routing-live-list"
+        ListHeaderComponent={headerControls} ListEmptyComponent={emptyBlock}
+        stickySectionHeadersEnabled={false} initialNumToRender={6} maxToRenderPerBatch={4} windowSize={7}
+        sections={groups.map(group => ({ ...group, data: collapsedGroups.has(group.key) ? [] : group.items }))}
+        keyExtractor={trace => trace.routeId} renderItem={renderTrace} ItemSeparatorComponent={TraceSeparator}
+        renderSectionFooter={TraceSeparator}
+        renderSectionHeader={({ section: group }) => {
           const expanded = !collapsedGroups.has(group.key);
           return (
-            <View key={group.key} style={styles.groupBlock}>
+            <View style={styles.groupBlock}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => toggleGroup(group.key)}
                 style={({ pressed }) => [styles.groupHeader, { backgroundColor: p.surface, borderColor: p.border, opacity: pressed ? 0.78 : 1 }]}>
                 {groupMode === 'provider'
@@ -276,25 +281,29 @@ function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents
                 {group.abnormalCount > 0 && <BadgePill icon="alert" label={`${group.abnormalCount} 异常`} tone="warning" />}
                 <AnimatedChevron expanded={expanded} color={p.muted} />
               </Pressable>
-              <CollapsibleSection expanded={expanded} style={styles.groupItems}>
-                {group.items.map((item, idx) => (
-                  <StaggeredItem key={item.routeId} index={idx}>
-                    <TraceCard trace={item} rich={richMode} onOpen={() => setOpened(item)} />
-                  </StaggeredItem>
-                ))}
-              </CollapsibleSection>
             </View>
           );
-        })}
-      </ScrollView>
+        }} />
     )}
     {opened && <TraceDetail trace={current || opened} onClose={() => setOpened(undefined)} />}
   </>;
-}
+});
 
 function TraceSeparator() { return <View style={styles.separator} />; }
 
-function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpen: () => void }) {
+function RequestBadge({ trace, rich = false }: { trace: Trace; rich?: boolean }) {
+  const label = useClockValue(now => statusBadge(trace, now).label);
+  const { tone } = statusBadge(trace);
+  return <BadgePill label={label} tone={tone} surfaceBg={rich && tone === 'warning'}
+    icon={rich ? tone === 'success' ? 'check-circle' : tone === 'primary' ? 'zap' : 'alert' : undefined} />;
+}
+
+function TraceAge({ startedAt }: { startedAt: string }) {
+  const label = useClockValue(now => relativeTimeLabel(startedAt, now));
+  return label ? <Label size={11} tone="muted">{label}</Label> : null;
+}
+
+const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpen: (trace: Trace) => void }) {
   const p = usePalette();
   const colors = CONTEXT_COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const badge = statusBadge(trace);
@@ -306,7 +315,6 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
   const modelChanged = Boolean(requestedShort && servedShort && requestedShort !== servedShort);
   const providerId = traceProviderKey(trace);
   const cachePct = traceCachePercent(trace);
-  const relTime = relativeTimeLabel(trace.startedAt);
   const border = badge.tone === 'success' ? p.border : p[badge.tone];
   const ctx = trace.contextWindow;
   const ctxPercent = ctx && ctx.limitTokens > 0 ? Math.min(100, Math.round((ctx.usedTokens / ctx.limitTokens) * 100)) : undefined;
@@ -314,14 +322,14 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
   if (!rich) {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={`${badge.label}，${title}，${servedFull || trace.requestedModel}`}
-        accessibilityHint="查看路由详情" testID={`routing-trace-${trace.routeId}`} onPress={onOpen}
+        accessibilityHint="查看路由详情" testID={`routing-trace-${trace.routeId}`} onPress={() => onOpen(trace)}
         style={({ pressed }) => [styles.traceCard, {
           borderColor: border, backgroundColor: badge.tone === 'warning' ? p.warningSoft : p.surface, opacity: pressed ? 0.72 : 1,
         }]}>
         <View style={styles.cardTop}>
           <BrandBadge id={trace.agentId} label={trace.agentName} kind="agent" size={24} />
           <Label weight="bold" size={13} numberOfLines={1} style={{ flex: 1 }}>{title}</Label>
-          <BadgePill label={badge.label} tone={badge.tone} />
+          <RequestBadge trace={trace} />
         </View>
         <View style={styles.compactBottom}>
           <Label size={12} tone="muted" numberOfLines={1} style={{ flex: 1 }}>
@@ -338,7 +346,7 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
   return (
     <Pressable accessibilityRole="button"
       accessibilityLabel={`${badge.label}，${title}，${servedFull || trace.requestedModel}`}
-      accessibilityHint="查看路由详情" testID={`routing-trace-${trace.routeId}`} onPress={onOpen}
+      accessibilityHint="查看路由详情" testID={`routing-trace-${trace.routeId}`} onPress={() => onOpen(trace)}
       style={({ pressed }) => [styles.traceCard, {
         borderColor: border,
         backgroundColor: badge.tone === 'warning' ? p.warningSoft : p.surface,
@@ -349,7 +357,7 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
         <View style={styles.cardHeadCopy}>
           <View style={styles.inlineRow}>
             <Label weight="bold" size={14} numberOfLines={1} style={{ flexShrink: 1 }}>{trace.agentName || trace.agentId}</Label>
-            {!!relTime && <Label size={11} tone="muted">{relTime}</Label>}
+            <TraceAge startedAt={trace.startedAt} />
           </View>
           <View style={styles.inlineRow}>
             <Icon name="folder" size={12} color={p.muted} />
@@ -357,8 +365,7 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
           </View>
         </View>
         <View style={styles.badgeCol}>
-          <BadgePill label={badge.label} tone={badge.tone} surfaceBg={badge.tone === 'warning'}
-            icon={badge.tone === 'success' ? 'check-circle' : badge.tone === 'primary' ? 'zap' : 'alert'} />
+          <RequestBadge trace={trace} rich />
           <FastBadge tier={trace.serviceTier} surfaceBg={badge.tone === 'warning'} />
         </View>
       </View>
@@ -449,7 +456,7 @@ function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpe
       )}
     </Pressable>
   );
-}
+});
 
 function TraceDetail({ trace, onClose }: { trace: Trace; onClose: () => void }) {
   const p = usePalette();
@@ -630,7 +637,7 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
         </View>
         {seatHealth.length === 0 && <Label tone="muted" size={13}>全部号池席位健康，暂无冷却或过载账号。</Label>}
         {seatHealth.map((seat, index) => {
-          const identity = formatAccountIdentity({ displayLabel: seat.displayLabel, accountHint: seat.accountHint, providerName: seat.providerName });
+          const identity = formatAccountIdentity(snapshot.quotas.find(quota => quota.accountPin === seat.accountPin) ?? seat);
           return <View key={seat.restKey} style={[styles.seat, index > 0 && { borderTopColor: p.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 }]}>
             <BrandBadge id={seat.providerId} label={seat.providerName} size={32} />
             <View style={styles.seatCopy}>

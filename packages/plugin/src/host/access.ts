@@ -71,15 +71,12 @@ export function opaquePin(options: HostOptions, pin: string): string {
 export async function readAccounts(options: HostOptions, providerId?: string): Promise<HostAccount[]> {
   const response = object(await requestJSON(options, `/v1/magpie/accounts?models=1${providerId ? `&provider=${encodeURIComponent(providerId)}` : ''}`));
   if (!Array.isArray(response.data)) throw new HostError('HOST_ERROR', '无法读取 Magpie 的账号列表');
-  const counts = new Map<string, number>();
   return response.data.flatMap((item: unknown): HostAccount[] => {
     const x = object(item);
     const provider = str(x.provider);
     const id = str(x.id);
     const pin = str(x.pin);
     if (!provider || !id || pin !== `${provider}/${id}` || (x.kind !== 'account' && x.kind !== 'key') || (providerId && provider !== providerId)) return [];
-    const index = (counts.get(provider) ?? 0) + 1;
-    counts.set(provider, index);
     const user = str(x.user).trim();
     const hostLabel = str(x.label).trim();
     const maskedKey = x.kind === 'key' && isMaskedKey(hostLabel) ? hostLabel : undefined;

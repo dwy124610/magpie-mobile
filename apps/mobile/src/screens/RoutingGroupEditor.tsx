@@ -293,7 +293,7 @@ export function RoutingGroupEditor({ group, snapshot, run, onClose }: {
         const matchedQuota = member.pinnedAccountPin ? snapshot.quotas.find(quota => quota.accountPin === member.pinnedAccountPin) : undefined;
         const pinLabel = member.pinnedAccountPin && (matchedQuota
           ? (() => { const info = formatAccountIdentity(matchedQuota); return info.secondary ? `${info.primary} (${info.secondary})` : info.primary; })()
-          : member.pinnedAccountLabel || '不可用账号');
+          : formatAccountIdentity({ displayLabel: member.pinnedAccountLabel ?? '', accountPin: member.pinnedAccountPin }).primary);
         return <Card key={member.localKey}>
           <ChoiceRow icon="cpu" label={`${index + 1}. ${member.target}`} caption={member.enabled ? undefined : '已停用'} disclosure disabled={pending}
             testID={`routing-member-edit-${index}`} onPress={() => setPanel({ kind: 'member', index })} />

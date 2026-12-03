@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './icons';
@@ -9,22 +9,33 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 let cachedReduced = false;
+const reducedListeners = new Set<() => void>();
+let reducedSubscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
+function updateReduced(value: boolean) {
+  if (value === cachedReduced) return;
+  cachedReduced = value;
+  for (const listener of reducedListeners) listener();
+}
+function subscribeReduced(listener: () => void) {
+  reducedListeners.add(listener);
+  if (reducedListeners.size === 1) {
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', updateReduced);
+    reducedSubscription = sub;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+      if (reducedSubscription === sub) updateReduced(value);
+    }).catch(() => {});
+  }
+  return () => {
+    reducedListeners.delete(listener);
+    if (!reducedListeners.size) {
+      reducedSubscription?.remove();
+      reducedSubscription = undefined;
+    }
+  };
+}
 
 export function useReduceMotion() {
-  const [reduced, setReduced] = useState(cachedReduced);
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      cachedReduced = value;
-      if (active) setReduced(value);
-    }).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
-      cachedReduced = value;
-      setReduced(value);
-    });
-    return () => { active = false; sub.remove(); };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(subscribeReduced, () => cachedReduced);
 }
 
 export function animateExpand(reduced = cachedReduced) {
@@ -117,8 +128,8 @@ export function PulseDot({ color, active = true, size = 8 }: { color: string; ac
     if (!active || reduced) { pulse.setValue(0); return; }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 1200, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 400, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 1200, easing: Easing.out(Easing.quad), useNativeDriver: true, isInteraction: false }),
+        Animated.timing(pulse, { toValue: 0, duration: 400, useNativeDriver: true, isInteraction: false }),
       ]),
     );
     loop.start();

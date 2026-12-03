@@ -44,13 +44,19 @@ test('actual client and plugin synchronize writes, traces and Mac switching over
     await phone.bind((await first.bridge.createPairing()).uri, 'QA Phone');
     await awaitState(() => state().status === 'online', 'First Mac is not online');
     expect(state().snapshot?.macInfo.macId).toBe(first.mac.macId);
+    const unchangedQuotas = state().snapshot!.quotas;
     await phone.run('agent.setEffort', { agentId: 'fixture-agent', effort: 'high' });
+    expect(state().snapshot?.quotas).toBe(unchangedQuotas);
     expect(state().snapshot?.agents[0]?.effort).toBe('high');
     await first.host.execute({ method: 'agent.setEffort', params: { agentId: 'fixture-agent', effort: 'low' } });
     await awaitState(() => state().snapshot?.agents[0]?.effort === 'low', 'Mac change was not pushed');
     phone.setLive(true);
     await awaitState(() => Boolean(state().traces.items.length), 'Trace subscription did not receive a batch');
     expect(state().traces.items[0]?.contextWindow?.cachedTokens).toBe(4_800);
+    const unchangedTraces = state().traces;
+    const sampleCount = first.samples();
+    await awaitState(() => first.samples() > sampleCount, 'Trace poll did not continue');
+    expect(state().traces).toBe(unchangedTraces);
     phone.setLive(false);
     await phone.run('state.getNow', {}); // Barrier after the unsubscribe on the same encrypted channel.
     const stoppedAt = first.samples();

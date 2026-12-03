@@ -1,5 +1,6 @@
 export interface AccountIdentityInput {
   displayLabel: string;
+  accountPin?: string;
   accountHint?: string;
   kind?: 'account' | 'key';
   planName?: string;
@@ -15,15 +16,20 @@ export interface FormattedAccountIdentity {
   renameInitialDraft: string;
 }
 
+export function isNumberedAccountLabel(label: string) {
+  return /^(?:账号|账户|account|API Key)\s*\d+$/i.test(label.trim());
+}
+
 export function formatAccountIdentity(account: AccountIdentityInput): FormattedAccountIdentity {
   const display = account.displayLabel.trim();
   const hint = account.accountHint?.trim() || '';
   const kindLabel = account.kind === 'key' ? 'API Key' : '订阅账号';
   const planBadge = account.planName && account.planName !== account.providerName ? account.planName : undefined;
-  const fallback = /^(?:账号|API Key)\s+\d+$/.test(display);
+  const fallback = isNumberedAccountLabel(display) || /^(?:身份未提供|API Key) · [\w-]{8}$/.test(display);
   const hasCustomAlias = Boolean(display) && !fallback && (!hint || display.toLowerCase() !== hint.toLowerCase());
-  const primary = display || hint || kindLabel;
-  const secondary = hasCustomAlias && hint ? hint : (!hint && fallback ? kindLabel : undefined);
+  const unavailable = `${account.kind === 'key' ? 'API Key' : '身份未提供'}${account.accountPin ? ` · ${account.accountPin.slice(0, 8)}` : ''}`;
+  const primary = hasCustomAlias ? display : hint || (fallback ? unavailable : display) || unavailable;
+  const secondary = hasCustomAlias && hint ? hint : undefined;
   return {
     primary,
     secondary,

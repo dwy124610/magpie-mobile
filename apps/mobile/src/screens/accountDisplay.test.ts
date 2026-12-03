@@ -44,6 +44,17 @@ describe('accountDisplay', () => {
     expect(key.renameInitialDraft).toBe('');
   });
 
+  test('replaces legacy numbered labels with actual identity and uses a stable fallback', () => {
+    expect(formatAccountIdentity({ displayLabel: '账号 2', accountHint: 'alice@example.com', kind: 'account' })).toMatchObject({
+      primary: 'alice@example.com', hasCustomAlias: false, renameInitialDraft: '',
+    });
+    expect(formatAccountIdentity({ displayLabel: 'API Key 1', accountHint: 'sk-ab…1234', kind: 'key' }).primary).toBe('sk-ab…1234');
+    const missing = formatAccountIdentity({ displayLabel: '账号 1', accountPin: 'stable-id-123', kind: 'account' });
+    expect(missing.primary).toBe('身份未提供 · stable-i');
+    expect(missing.renameInitialDraft).toBe('');
+    expect(formatAccountIdentity({ displayLabel: missing.primary, accountPin: 'stable-id-123', kind: 'account' }).hasCustomAlias).toBe(false);
+  });
+
   test('localizes known strategies and formats short model names and relative time', () => {
     expect(strategyMeta('weight').shortTitle).toBe('按权重分配');
     expect(strategyMeta('custom-js').title).toBe('custom-js');

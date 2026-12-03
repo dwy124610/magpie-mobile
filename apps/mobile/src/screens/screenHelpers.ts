@@ -1,5 +1,5 @@
 import type { ActionMethod, ActionParams } from '@magpie-mobile/protocol';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { ScreenProps } from '../screenProps';
 
@@ -13,7 +13,7 @@ export function useScreenAction(run: ScreenProps['run']) {
     return () => { mounted.current = false; };
   }, []);
 
-  async function execute<M extends ActionMethod>(title: string, method: M, params: ActionParams<M>) {
+  const execute = useCallback(async function execute<M extends ActionMethod>(title: string, method: M, params: ActionParams<M>) {
     if (locked.current || !mounted.current) return;
     locked.current = true;
     setPending(true);
@@ -30,7 +30,7 @@ export function useScreenAction(run: ScreenProps['run']) {
       locked.current = false;
       if (mounted.current) setPending(false);
     }
-  }
+  }, [run]);
 
   return { pending, execute };
 }

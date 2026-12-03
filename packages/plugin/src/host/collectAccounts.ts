@@ -57,9 +57,9 @@ export class Accounts {
 
   customAlias(account: HostAccount): string | undefined {
     const key = this.#keys.get(account.pin);
-    const raw = str(account.label).trim();
+    const raw = str(account.label || key?.name).trim();
     const alias = keyOf(raw);
-    if (!alias || isMaskedKey(raw) || [account.user, account.id, account.pin, key?.masked, account.maskedKey].some((val) => keyOf(val) === alias)) return;
+    if (!alias || /^(?:账号|账户|account|API Key)\s*\d+$/i.test(raw) || isMaskedKey(raw) || [account.user, account.id, account.pin, key?.masked, account.maskedKey].some((val) => keyOf(val) === alias)) return;
     return accountIdentity(raw, 80);
   }
 
@@ -72,7 +72,7 @@ export class Accounts {
 
   label(account: HostAccount): string {
     return this.customAlias(account) ?? this.hint(account) ??
-      `${account.kind === 'key' ? 'API Key' : '账号'} ${(this.byProvider.get(account.provider)?.indexOf(account) ?? 0) + 1}`;
+      `${account.kind === 'key' ? 'API Key' : '身份未提供'} · ${account.opaquePin.slice(0, 8)}`;
   }
 
   traceLabel(account: HostAccount): string {
