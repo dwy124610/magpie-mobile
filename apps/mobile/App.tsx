@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { getRandomValues } from 'expo-crypto';
 import { modelName } from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
@@ -13,6 +12,7 @@ import { Companion } from './src/companion';
 import { Icon } from './src/icons';
 import type { IconName } from './src/icons';
 import { PulseDot } from './src/motion';
+import { nativeRandom } from './src/nativeRandom';
 import { PairScreen } from './src/PairScreen';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
@@ -59,7 +59,7 @@ function Shell() {
     get: (key) => SecureStore.getItemAsync(key, options),
     set: (key, value) => SecureStore.setItemAsync(key, value, options),
     remove: (key) => SecureStore.deleteItemAsync(key, options),
-  }, (size) => getRandomValues(new Uint8Array(size))));
+  }, nativeRandom));
   const state = useStore(companion.store, useShallow(state => ({
     loaded: state.loaded, macs: state.macs, activeMacId: state.activeMacId, status: state.status, error: state.error,
     hasSnapshot: state.snapshot !== null,

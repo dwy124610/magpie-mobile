@@ -7,6 +7,7 @@ import type { BotMessage, BotPreset, BotQuickAction, BotSummary, BotWindow, RpcR
 import type { Companion } from '../companion';
 import { Icon } from '../icons';
 import type { IconName } from '../icons';
+import { nativeRandom } from '../nativeRandom';
 import { Button, Chip, Label, Sheet, usePalette } from '../ui';
 import { BotMessageView } from './BotCards';
 import { BotSettingsSheet } from './BotSettingsSheet';
@@ -160,10 +161,10 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
     const params = { text: clean, preset, messageId };
     call(key, async () => {
       if (!snapshot) return run('bot.ask', params);
-      const id = randomId();
+      const id = randomId(nativeRandom);
       setPreview(boundBotMessage({
         id, order: (state?.messages.at(-1)?.order ?? 0) + 1, createdAt: snapshot.capturedAt, role: 'assistant', status: 'done',
-        card: preset === 'quotas' ? quotaCard(snapshot) : configCard(snapshot),
+        card: preset === 'quotas' ? quotaCard(snapshot, undefined, nativeRandom) : configCard(snapshot),
         text: preset === 'config' ? `快照采集于 ${timeLabel(snapshot.capturedAt)}` : undefined,
       }));
       latest();

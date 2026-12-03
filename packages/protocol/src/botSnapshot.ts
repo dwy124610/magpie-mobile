@@ -1,5 +1,6 @@
 import type { BotAccountRef, BotCard, BotPreset, BotQuickAction } from './bot';
 import { randomId } from './crypto';
+import type { RandomBytes } from './crypto';
 import type { MagpieStateSnapshot } from './state';
 
 type Snapshot = MagpieStateSnapshot;
@@ -20,8 +21,8 @@ export const accountRef = (quota: Quota, window?: string, model?: string): BotAc
 });
 export const businessWindows = (quota: Quota) => quota.windows.filter(window => window.name && window.aside !== true);
 export const allowedQuotas = (snapshot: Snapshot) => snapshot.quotas.filter(q => !snapshot.allowedProvider || q.providerId === snapshot.allowedProvider);
-export const quotaLink = (target: BotAccountRef): BotQuickAction => ({
-  id: randomId(), kind: 'navigate', to: 'quotas', label: `查看${target.displayLabel}额度`, accountPin: target.accountPin,
+export const quotaLink = (target: BotAccountRef, random?: RandomBytes): BotQuickAction => ({
+  id: randomId(random), kind: 'navigate', to: 'quotas', label: `查看${target.displayLabel}额度`, accountPin: target.accountPin,
 });
 
 export function windowText(window: Quota['windows'][number]) {
@@ -35,7 +36,7 @@ export function quotaRows(quota: Quota) {
   })) : empty('额度', '尚无窗口读数');
 }
 
-export function quotaCard(snapshot: Snapshot, scope: { providerId?: string; accountPin?: string } = {}): Insight {
+export function quotaCard(snapshot: Snapshot, scope: { providerId?: string; accountPin?: string } = {}, random?: RandomBytes): Insight {
   const restricted = !!snapshot.allowedProvider;
   const quotas = allowedQuotas(snapshot).filter(q => (!scope.providerId || q.providerId === scope.providerId) &&
     (!scope.accountPin || q.accountPin === scope.accountPin));
@@ -56,7 +57,7 @@ export function quotaCard(snapshot: Snapshot, scope: { providerId?: string; acco
     })) });
   }
   return { cardType: 'insight', topic: 'quota', title: `额度 · ${timeLabel(snapshot.capturedAt)}`, sections,
-    actions: quotas.length === 1 ? [quotaLink(accountRef(quotas[0]!))] : undefined };
+    actions: quotas.length === 1 ? [quotaLink(accountRef(quotas[0]!), random)] : undefined };
 }
 
 export function configCard(snapshot: Snapshot): Insight {
