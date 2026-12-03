@@ -107,7 +107,7 @@ export const rpcReplySchema = z.union([
   z.strictObject({ kind: z.literal('result'), ...header, id: transportId, result: resultSchema }),
   z.strictObject({ kind: z.literal('result'), ...header, id: transportId, error: rpcErrorSchema }),
 ]);
-export const rpcEventSchema = z.union([
+export const rpcEventSchema = z.discriminatedUnion('method', [
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('state.sync'), params: stateSyncSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),

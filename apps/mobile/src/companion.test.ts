@@ -217,6 +217,36 @@ test('requires authenticated unbind, rejects stale pending calls and selects the
   }
 });
 
+test('reconnects after loss and suspends retries until the app returns to the foreground', async () => {
+  const { a, uri, stop } = fixture();
+  const phone = new Companion(new MemoryVault(), webRandom, async (...args: Parameters<typeof decrypt>) => {
+    await Bun.sleep(3);
+    return decrypt(...args);
+  });
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    const first = a.peer;
+    first!.socket.close();
+    await waitFor(() => a.peer !== first && phone.store.getState().status === 'online');
+    const beforeBackground = phone.store.getState().snapshot;
+    phone.setForeground(false);
+    expect(phone.store.getState().snapshot).toBe(beforeBackground);
+    await expect(phone.run('state.getNow', {})).rejects.toThrow('断开');
+    const reads = a.calls.length;
+    await Bun.sleep(350);
+    expect(a.calls.length).toBe(reads);
+    expect(phone.store.getState().status).toBe('offline');
+    phone.setForeground(true);
+    phone.setForeground(true);
+    await connected(phone, a);
+    expect(phone.store.getState().snapshot?.macInfo.macId).toBe(a.macId);
+  } finally {
+    phone.dispose();
+    await stop();
+  }
+});
+
 test('authenticates channel order, applies newer snapshots and merges live traces by route', async () => {
   const { a, b, uri, stop } = fixture();
   const phone = new Companion(new MemoryVault());

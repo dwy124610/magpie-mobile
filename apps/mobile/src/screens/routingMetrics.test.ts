@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extractTraceDimensions, groupTraces, summarizeTraces, traceCachePercent } from './routingMetrics';
+import { compactProjectLabel, extractTraceDimensions, groupTraces, summarizeTraces, traceCachePercent } from './routingMetrics';
 import type { Trace } from './routingMetrics';
 
 const baseTrace = (overrides: Partial<Trace> = {}): Trace => ({
@@ -52,9 +52,23 @@ describe('routingMetrics', () => {
     const dims = extractTraceDimensions(items, []);
     expect(dims.providers).toEqual(['anthropic', 'openai']);
     expect(dims.projects).toEqual(['team/api', 'team/web']);
+    const reordered = extractTraceDimensions([items[1]!, items[0]!, items[2]!], []);
+    expect(reordered.projects).toEqual(dims.projects);
+    expect(reordered.providers).toEqual(dims.providers);
     const byProject = groupTraces(items, 'project');
     expect(byProject.find(g => g.key === 'team/api')?.count).toBe(2);
     expect(byProject.find(g => g.key === 'team/web')?.abnormalCount).toBe(1);
     expect(traceCachePercent(items[0]!)).toBe(60);
   });
+});
+
+test('compact project labels keep identifiable ends and leave full filter keys distinct', () => {
+  const prefix = '📂'.repeat(24);
+  const suffix = '目'.repeat(23);
+  const first = prefix + '甲乙' + suffix;
+  const second = prefix + '丙丁' + suffix;
+  expect(compactProjectLabel(prefix)).toBe(prefix);
+  expect(compactProjectLabel(first)).toBe(prefix + '…' + suffix);
+  const rows = [baseTrace({ folder: first }), baseTrace({ folder: second })];
+  expect(new Set(extractTraceDimensions(rows, []).projects)).toEqual(new Set([first, second]));
 });

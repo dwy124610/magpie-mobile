@@ -23,25 +23,28 @@ const validLabel = (value: unknown, limit: number): value is string => typeof va
 export class CompanionVault {
   constructor(private readonly vault: Vault) {}
 
-  async load(): Promise<Selection> {
+  async load(): Promise<{ selection: Selection; activeRecord?: MacRecord }> {
     return this.io(async () => {
       const raw = await this.vault.get(indexKey);
-      if (raw === null) return { macs: [], activeMacId: null };
+      if (raw === null) return { selection: { macs: [], activeMacId: null } };
       const saved = JSON.parse(raw) as Record<string, unknown>;
       const savedActive = saved.activeMacId === null ? null : transportId.parse(saved.activeMacId);
       if (!Array.isArray(saved.macIds)) throw new Error(VAULT_ERROR);
       const macIds = saved.macIds.map((id: unknown) => transportId.parse(id));
       if (new Set(macIds).size !== macIds.length) throw new Error(VAULT_ERROR);
       const macs: PairedMac[] = [];
+      let activeRecord: MacRecord | undefined;
       for (const macId of macIds) {
         const record = await this.get(macId);
-        if (record) macs.push(metadata(record));
+        if (!record) continue;
+        macs.push(metadata(record));
+        if (!activeRecord || macId === savedActive) activeRecord = record;
       }
-      const activeMacId = macs.some((mac) => mac.macId === savedActive) ? savedActive : macs[0]?.macId ?? null;
+      const activeMacId = activeRecord?.macId ?? null;
       const selection = { macs, activeMacId };
       // Removing a record takes priority over updating the index. Repair an interrupted index write.
       if (macs.length !== macIds.length || activeMacId !== savedActive) await this.saveSelection(selection);
-      return selection;
+      return { selection, activeRecord };
     });
   }
 

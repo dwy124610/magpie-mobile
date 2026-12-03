@@ -1,5 +1,5 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
 import { DonutChart, EmptyIllustration, MiniSparkline, PipelineDiagram, ProportionBar, RingGauge } from '../charts';
 import { BrandBadge, Icon } from '../icons';
@@ -13,7 +13,7 @@ import type { RoutingGroup } from './RoutingGroupEditor';
 import { ChoiceRow } from './ScreenModelPicker';
 import { costLabel } from './cost';
 import {
-  extractTraceDimensions, groupTraces, hasRetry, isAbnormal, summarizeTraces, traceCachePercent, traceProjectKey, traceProviderKey,
+  compactProjectLabel, extractTraceDimensions, groupTraces, hasRetry, isAbnormal, summarizeTraces, traceCachePercent, traceProjectKey, traceProviderKey,
 } from './routingMetrics';
 import type { Trace, TraceGroupMode, TraceStatusFilter } from './routingMetrics';
 import { compactCount, dateTimeLabel, durationLabel, shortProjectPath, useScreenAction } from './screenHelpers';
@@ -35,6 +35,7 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
   const p = usePalette();
   const [tab, setTab] = useState<(typeof TABS)[number]>(LIVE);
   const [editing, setEditing] = useState<RoutingGroup>();
+  const displayTraces = useDeferredValue(traces);
   useEffect(() => { onLiveChange?.(tab === LIVE); }, [onLiveChange, tab]);
   useEffect(() => () => onLiveChange?.(false), [onLiveChange]);
 
@@ -57,7 +58,7 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
         <Segmented values={TABS} selected={tab} onChange={value => setTab(value === STATE ? STATE : LIVE)} />
       </View>
     </View>
-    {tab === LIVE ? <LiveRequests traces={traces} agents={snapshot.agents} />
+    {tab === LIVE ? <LiveRequests traces={displayTraces} agents={snapshot.agents} />
       : <RouteState snapshot={snapshot} run={run} onEdit={setEditing} />}
   </View>;
 }
@@ -123,7 +124,8 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
       if (activeProject && traceProjectKey(trace) !== activeProject) return false;
       return true;
     })
-    .sort((a, b) => Number(b.status === 'in_flight') - Number(a.status === 'in_flight') || Date.parse(b.startedAt) - Date.parse(a.startedAt)),
+    // mergeTraces already provides reverse chronological order within each status.
+    .sort((a, b) => Number(b.status === 'in_flight') - Number(a.status === 'in_flight')),
     [traces.items, statusFilter, activeAgent, activeProvider, activeProject]);
 
   const summary = useMemo(() => summarizeTraces(visible), [visible]);
@@ -212,7 +214,11 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
           }} />
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <FlatList horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}
+        data={dims.projects} keyExtractor={project => project} initialNumToRender={2} maxToRenderPerBatch={3} windowSize={3}
+        renderItem={({ item: project }) => <Chip icon="folder" label={project} displayLabel={compactProjectLabel(project)} selected={activeProject === project}
+          testID={`routing-filter-project-${project}`} onPress={() => setActiveProject(before => before === project ? undefined : project)} />}
+        ListHeaderComponent={<View style={styles.chips}>
         <Chip icon="layers" label="全部" selected={!hasAnyFilter} testID="routing-filter-all" onPress={clearFilters} />
         <Chip icon="alert" label="异常/重试" selected={statusFilter === 'abnormal'} testID="routing-filter-abnormal"
           onPress={() => setStatusFilter(before => before === 'abnormal' ? 'all' : 'abnormal')} />
@@ -228,11 +234,7 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
           <Chip key={`prov-${provider}`} icon="cpu" label={provider} selected={activeProvider === provider}
             testID={`routing-filter-provider-${provider}`} onPress={() => setActiveProvider(before => before === provider ? undefined : provider)} />
         ))}
-        {dims.projects.map(project => (
-          <Chip key={`proj-${project}`} icon="folder" label={project} selected={activeProject === project}
-            testID={`routing-filter-project-${project}`} onPress={() => setActiveProject(before => before === project ? undefined : project)} />
-        ))}
-      </ScrollView>
+        </View>} />
     </View>
   );
 
@@ -254,12 +256,12 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
         data={visible} keyExtractor={trace => trace.routeId}
         ItemSeparatorComponent={TraceSeparator}
         ListEmptyComponent={emptyBlock}
-        initialNumToRender={6} maxToRenderPerBatch={4} windowSize={7}
+        initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5}
         renderItem={renderTrace} />
     ) : (
       <SectionList style={styles.screen} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled" testID="routing-live-list"
         ListHeaderComponent={headerControls} ListEmptyComponent={emptyBlock}
-        stickySectionHeadersEnabled={false} initialNumToRender={6} maxToRenderPerBatch={4} windowSize={7}
+        stickySectionHeadersEnabled={false} initialNumToRender={3} maxToRenderPerBatch={3} windowSize={5}
         sections={groups.map(group => ({ ...group, data: collapsedGroups.has(group.key) ? [] : group.items }))}
         keyExtractor={trace => trace.routeId} renderItem={renderTrace} ItemSeparatorComponent={TraceSeparator}
         renderSectionFooter={TraceSeparator}
@@ -298,10 +300,10 @@ function RequestBadge({ trace, rich = false }: { trace: Trace; rich?: boolean })
     icon={rich ? tone === 'success' ? 'check-circle' : tone === 'primary' ? 'zap' : 'alert' : undefined} />;
 }
 
-function TraceAge({ startedAt }: { startedAt: string }) {
+const TraceAge = memo(function TraceAge({ startedAt }: { startedAt: string }) {
   const label = useClockValue(now => relativeTimeLabel(startedAt, now));
   return label ? <Label size={11} tone="muted">{label}</Label> : null;
-}
+});
 
 const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpen: (trace: Trace) => void }) {
   const p = usePalette();
@@ -328,7 +330,7 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
         }]}>
         <View style={styles.cardTop}>
           <BrandBadge id={trace.agentId} label={trace.agentName} kind="agent" size={24} />
-          <Label weight="bold" size={13} numberOfLines={1} style={{ flex: 1 }}>{title}</Label>
+          <Label weight="bold" size={13} numberOfLines={1} style={{ flex: 1 }}>{compactProjectLabel(title)}</Label>
           <RequestBadge trace={trace} />
         </View>
         <View style={styles.compactBottom}>
@@ -361,7 +363,7 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
           </View>
           <View style={styles.inlineRow}>
             <Icon name="folder" size={12} color={p.muted} />
-            <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{folder || '未标注项目'}</Label>
+            <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{compactProjectLabel(folder) || '未标注项目'}</Label>
           </View>
         </View>
         <View style={styles.badgeCol}>

@@ -8,7 +8,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-let cachedReduced = false;
+// Keep the first frame still until the native accessibility preference is known.
+let cachedReduced = true;
 const reducedListeners = new Set<() => void>();
 let reducedSubscription: ReturnType<typeof AccessibilityInfo.addEventListener> | undefined;
 function updateReduced(value: boolean) {
@@ -36,6 +37,28 @@ function subscribeReduced(listener: () => void) {
 
 export function useReduceMotion() {
   return useSyncExternalStore(subscribeReduced, () => cachedReduced);
+}
+
+export function useSlideProgress(visible: boolean) {
+  const reduced = useReduceMotion();
+  const progress = useRef(new Animated.Value(visible && reduced ? 1 : 0)).current;
+  useEffect(() => {
+    const toValue = visible ? 1 : 0;
+    if (reduced) { progress.setValue(toValue); return; }
+    const animation = Animated.timing(progress, { toValue, duration: 220, easing: Easing.out(Easing.cubic),
+      useNativeDriver: true, isInteraction: false });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, reduced, visible]);
+  return progress;
+}
+
+export function PageTransition({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const progress = useSlideProgress(true);
+  return <Animated.View style={[style, {
+    opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }),
+    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
+  }]}>{children}</Animated.View>;
 }
 
 export function animateExpand(reduced = cachedReduced) {
@@ -101,13 +124,14 @@ export function StaggeredItem({ index, children, style }: {
   const anim = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useEffect(() => {
     if (reduced) { anim.setValue(1); return; }
-    const delay = Math.min(index * 40, 220);
+    const delay = Math.min(index * 5, 30);
     const timer = Animated.timing(anim, {
       toValue: 1,
       duration: 210,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
+      isInteraction: false,
     });
     timer.start();
     return () => timer.stop();

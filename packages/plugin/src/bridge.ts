@@ -134,7 +134,7 @@ export class MobileBridge {
     socket.onclose = () => {
       if (this.socket !== socket) return;
       this.disconnected();
-      if (this.running) this.reconnect = setTimeout(() => this.connect(), 2_000);
+      if (this.running) this.reconnect = setTimeout(() => this.connect(), 750);
     };
   }
   private disconnected() {

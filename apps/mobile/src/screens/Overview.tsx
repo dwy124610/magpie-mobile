@@ -1,6 +1,6 @@
 import type { AgentModelSlot, ServiceTier } from '@magpie-mobile/protocol';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { memo, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { EmptyIllustration, RingGauge } from '../charts';
 import { BrandBadge, Icon, brandColor } from '../icons';
 import { AnimatedChevron, CollapsibleSection, PulseDot, StaggeredItem, animateExpand, useReduceMotion } from '../motion';
@@ -133,8 +133,8 @@ export function Overview({ snapshot, run }: ScreenProps) {
   const today = snapshot.usage.today;
   const todayCost = completeCost(today);
 
-  return <>
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+  const header = (
+    <View style={styles.sections}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft} accessible accessibilityRole="header">
           <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
@@ -219,50 +219,18 @@ export function Overview({ snapshot, run }: ScreenProps) {
         )}
       </View>
 
-      <View style={styles.block}>
-        <Section title="最近活跃会话" icon="folder" subtitle={`最近 ${sessions.length} 项工作区会话`} />
-        <Card>
-          {sessions.length === 0 ? (
-            <View style={styles.emptyInline}>
-              <Icon name="folder" size={20} color={p.muted} />
-              <Label tone="muted">暂无最近活跃会话。</Label>
-            </View>
-          ) : sessions.map((session, index) => {
-            const running = session.activeState === 'running';
-            return <View key={session.sessionId} testID={`overview-session-${index}`}
-              style={[styles.session, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.border, paddingTop: 10 }]}>
-              <View style={styles.sessionRow}>
-                <BrandBadge id={session.agentId} label={session.agentName} kind="agent" size={32} />
-                <View style={styles.sessionBody}>
-                  <View style={styles.sessionTitleRow}>
-                    <PulseDot color={running ? p.success : p.muted} active={running} size={7} />
-                    <Label weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
-                      {shortProjectPath(session.projectFolder) || '未命名项目'}
-                    </Label>
-                    <BadgePill label={running ? '进行中' : '空闲'} tone={running ? 'success' : 'neutral'} />
-                  </View>
-                  <View style={styles.sessionMetaRow}>
-                    <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-                      {session.agentName} · {shortModelName(session.model) || '模型未知'}
-                    </Label>
-                  </View>
-                  <View style={styles.sessionMetaRow}>
-                    <Label size={11} tone="muted">{compactCount(session.totalTokens)} tok</Label>
-                    <Label size={11} tone="muted">·</Label>
-                    <Label size={11} tone="muted">{relativeTimeLabel(session.updatedAt) || dateTimeLabel(session.updatedAt)}</Label>
-                  </View>
-                </View>
-                <View style={styles.sessionCost}>
-                  <Label size={13} weight="bold" tone={running && session.costComplete ? 'primary' : 'muted'}>
-                    {costLabel(completeCost(session))}
-                  </Label>
-                </View>
-              </View>
-            </View>;
-          })}
-        </Card>
-      </View>
-    </ScrollView>
+      <Section title="最近活跃会话" icon="folder" subtitle={`最近 ${sessions.length} 项工作区会话`} />
+    </View>
+  );
+
+  return <>
+    <FlatList style={styles.scroll} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={header} data={sessions} keyExtractor={item => item.sessionId}
+      initialNumToRender={2} maxToRenderPerBatch={4} windowSize={5}
+      renderItem={({ item, index }) => <SessionRow session={item} index={index} last={index === sessions.length - 1} />}
+      ListEmptyComponent={<Card><View style={styles.emptyInline}>
+        <Icon name="folder" size={20} color={p.muted} /><Label tone="muted">暂无最近活跃会话。</Label>
+      </View></Card>} />
 
     {!readOnly && picker && pickerAgent && (picker.slotId === undefined || pickerSlot) && <Sheet
       title={`切换 ${pickerAgent.name} ${pickerSlot?.label || '主模型'}`}
@@ -280,6 +248,44 @@ export function Overview({ snapshot, run }: ScreenProps) {
     </Sheet>}
   </>;
 }
+
+const SessionRow = memo(function SessionRow({ session, index, last }: {
+  session: ScreenProps['snapshot']['recentSessions'][number]; index: number; last: boolean;
+}) {
+  const p = usePalette();
+  const running = session.activeState === 'running';
+  return <View testID={`overview-session-${index}`}
+    style={[styles.sessionPanel, { backgroundColor: p.surface, borderColor: p.border },
+      index === 0 && styles.sessionFirst, last && styles.sessionLast]}>
+    <View style={[styles.sessionRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.border, paddingTop: 10 }]}>
+      <BrandBadge id={session.agentId} label={session.agentName} kind="agent" size={32} />
+      <View style={styles.sessionBody}>
+        <View style={styles.sessionTitleRow}>
+          <PulseDot color={running ? p.success : p.muted} active={running} size={7} />
+          <Label weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {shortProjectPath(session.projectFolder) || '未命名项目'}
+          </Label>
+          <BadgePill label={running ? '进行中' : '空闲'} tone={running ? 'success' : 'neutral'} />
+        </View>
+        <View style={styles.sessionMetaRow}>
+          <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {session.agentName} · {shortModelName(session.model) || '模型未知'}
+          </Label>
+        </View>
+        <View style={styles.sessionMetaRow}>
+          <Label size={11} tone="muted">{compactCount(session.totalTokens)} tok</Label>
+          <Label size={11} tone="muted">·</Label>
+          <Label size={11} tone="muted">{relativeTimeLabel(session.updatedAt) || dateTimeLabel(session.updatedAt)}</Label>
+        </View>
+      </View>
+      <View style={styles.sessionCost}>
+        <Label size={13} weight="bold" tone={running && session.costComplete ? 'primary' : 'muted'}>
+          {costLabel(completeCost(session))}
+        </Label>
+      </View>
+    </View>
+  </View>;
+});
 
 function ProfilePill({ label, icon, selected, disabled, onPress, onDelete, testID }: {
   label: string; icon?: 'plus' | 'bookmark'; selected?: boolean; disabled: boolean; onPress: () => void; onDelete?: () => void; testID: string;
@@ -525,7 +531,8 @@ function EffortControl({ values, selected, disabled, onChange, testID }: {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  page: { width: '100%', alignSelf: 'center', maxWidth: 640, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28, gap: 14 },
+  page: { width: '100%', alignSelf: 'center', maxWidth: 640, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 28 },
+  sections: { gap: 14, paddingBottom: 8 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerBadge: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
@@ -562,7 +569,9 @@ const styles = StyleSheet.create({
   slotEffortBody: { paddingTop: 2 },
   restartNotice: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
   disabled: { opacity: 0.5 },
-  session: { gap: 4 },
+  sessionPanel: { paddingHorizontal: 14, paddingVertical: 5, borderLeftWidth: 1, borderRightWidth: 1 },
+  sessionFirst: { paddingTop: 14, borderTopWidth: 1, borderTopLeftRadius: 15, borderTopRightRadius: 15 },
+  sessionLast: { paddingBottom: 14, borderBottomWidth: 1, borderBottomLeftRadius: 15, borderBottomRightRadius: 15 },
   sessionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sessionBody: { flex: 1, minWidth: 0, gap: 3 },
   sessionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

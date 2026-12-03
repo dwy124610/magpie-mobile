@@ -11,8 +11,9 @@ import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
 import { Icon } from './src/icons';
 import type { IconName } from './src/icons';
-import { PulseDot } from './src/motion';
+import { PageTransition, PulseDot } from './src/motion';
 import { nativeRandom } from './src/nativeRandom';
+import { nativeDecrypt } from './src/nativeDecrypt';
 import { PairScreen } from './src/PairScreen';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
@@ -59,7 +60,7 @@ function Shell() {
     get: (key) => SecureStore.getItemAsync(key, options),
     set: (key, value) => SecureStore.setItemAsync(key, value, options),
     remove: (key) => SecureStore.deleteItemAsync(key, options),
-  }, nativeRandom));
+  }, nativeRandom, nativeDecrypt));
   const state = useStore(companion.store, useShallow(state => ({
     loaded: state.loaded, macs: state.macs, activeMacId: state.activeMacId, status: state.status, error: state.error,
     hasSnapshot: state.snapshot !== null,
@@ -93,9 +94,13 @@ function Shell() {
     return () => companion.dispose();
   }, [companion]);
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (value) => setVisible(value === 'active'));
+    companion.setForeground(AppState.currentState !== 'background');
+    const subscription = AppState.addEventListener('change', (value) => {
+      setVisible(value === 'active');
+      if (value === 'active' || value === 'background') companion.setForeground(value === 'active');
+    });
     return () => subscription.remove();
-  }, []);
+  }, [companion]);
   useEffect(() => {
     companion.setLive(visible && !pairing && !botOpen && tab === '实时路由' && routeLive);
   }, [botOpen, companion, pairing, routeLive, tab, visible]);
@@ -172,9 +177,12 @@ function Shell() {
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
         </View> : null}
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
-        {online ? <View key={active.macId} style={styles.content}>
-          <ScreenContent companion={companion} tab={tab} onLiveChange={setRouteLive} quotaFocus={quotaTrip?.accountPin} />
-        </View> : <View style={styles.center}>
+        {state.hasSnapshot ? <PageTransition key={`${active.macId}:${tab}`} style={styles.content}>
+          <View style={styles.content} pointerEvents={online ? 'auto' : 'none'}
+            accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
+            <ScreenContent companion={companion} tab={tab} onLiveChange={setRouteLive} quotaFocus={quotaTrip?.accountPin} />
+          </View>
+        </PageTransition> : <View style={styles.center}>
           <EmptyIllustration kind="offline" />
           <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : 'Mac 暂未连接'}</Label>
           <Label tone="muted" style={styles.centerText}>{state.error || (state.status === 'connecting' ? '正在建立端到端加密通道…' : '请确认 Mac 上的 Magpie 正在运行且联网正常。')}</Label>

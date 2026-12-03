@@ -1,12 +1,14 @@
+import { memo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import {
-  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   useColorScheme, useWindowDimensions,
 } from 'react-native';
 import type { KeyboardTypeOptions, StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icons';
 import type { IconName } from './icons';
+import { useReduceMotion, useSlideProgress } from './motion';
 
 const light = {
   bg: '#F4F7FA', surface: '#FFFFFF', soft: '#EEF3F8', border: '#DCE4EF', text: '#121B2D', muted: '#52647D',
@@ -90,7 +92,7 @@ export function StatTile({ icon, label, value, sub, tone = 'primary', right, sty
   );
 }
 
-export function BadgePill({ label, icon, tone = 'neutral', surfaceBg, style }: {
+export const BadgePill = memo(function BadgePill({ label, icon, tone = 'neutral', surfaceBg, style }: {
   label: string; icon?: IconName; tone?: 'primary' | 'success' | 'warning' | 'danger' | 'neutral';
   surfaceBg?: boolean; style?: StyleProp<ViewStyle>;
 }) {
@@ -104,7 +106,7 @@ export function BadgePill({ label, icon, tone = 'neutral', surfaceBg, style }: {
       <Label size={11} weight="medium" numberOfLines={1} style={{ color: fg, flexShrink: 1 }}>{label}</Label>
     </View>
   );
-}
+});
 
 interface Clickable { label: string; icon?: IconName; onPress?: () => void; disabled?: boolean; testID?: string }
 export function Button({ label, icon, onPress, variant = 'primary', disabled, testID }: Clickable & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' }) {
@@ -121,8 +123,8 @@ export function Button({ label, icon, onPress, variant = 'primary', disabled, te
   );
 }
 
-export function Chip({ label, icon, onPress, onLongPress, selected, tone = 'neutral', disabled, testID }: Clickable & {
-  onLongPress?: () => void; selected?: boolean; tone?: 'primary' | 'success' | 'warning' | 'danger' | 'neutral';
+export function Chip({ label, displayLabel, icon, onPress, onLongPress, selected, tone = 'neutral', disabled, testID }: Clickable & {
+  displayLabel?: string; onLongPress?: () => void; selected?: boolean; tone?: 'primary' | 'success' | 'warning' | 'danger' | 'neutral';
 }) {
   const p = usePalette();
   const foreground = selected ? p.onPrimary : tone === 'neutral' ? p.muted : p[tone];
@@ -130,7 +132,7 @@ export function Chip({ label, icon, onPress, onLongPress, selected, tone = 'neut
   const pill = (
     <View style={[styles.chip, { borderColor: tone === 'neutral' && !selected ? p.border : background, backgroundColor: background }]}>
       {icon && <Icon name={icon} size={13} color={foreground} strokeWidth={2} />}
-      <Label weight="medium" size={12} style={{ color: foreground }}>{label}</Label>
+      <Label weight="medium" size={12} style={{ color: foreground }}>{displayLabel ?? label}</Label>
     </View>
   );
   if (!onPress && !onLongPress) return pill;
@@ -181,15 +183,30 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const progress = useSlideProgress(true);
+  const reduced = useReduceMotion();
+  const closing = useRef(false);
+  const close = () => {
+    if (closing.current) return;
+    if (reduced) return onClose();
+    closing.current = true;
+    Animated.timing(progress, { toValue: 0, duration: 220, useNativeDriver: true, isInteraction: false }).start(({ finished }) => {
+      closing.current = false;
+      if (finished) { onClose(); progress.setValue(1); }
+    });
+  };
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal transparent animationType="none" onRequestClose={close} statusBarTranslucent>
       <KeyboardAvoidingView behavior="padding" style={styles.modal}>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭抽屉" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: '#0D192866' }]} />
-        <View accessibilityViewIsModal style={[styles.sheet, { maxHeight: height - insets.top - 24, backgroundColor: p.surface, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: progress, backgroundColor: '#0D192866' }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭抽屉" onPress={close} style={StyleSheet.absoluteFill} />
+        </Animated.View>
+        <Animated.View accessibilityViewIsModal style={[styles.sheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [48, 0] }) }],
+          maxHeight: height - insets.top - 24, backgroundColor: p.surface, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={[styles.handle, { backgroundColor: p.track }]} />
-          <View style={styles.sheetTitle}><Label size={18} weight="bold">{title}</Label><Chip label="完成" onPress={onClose} /></View>
+          <View style={styles.sheetTitle}><Label size={18} weight="bold">{title}</Label><Chip label="完成" onPress={close} /></View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

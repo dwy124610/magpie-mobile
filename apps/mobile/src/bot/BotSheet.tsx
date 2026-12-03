@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSlideProgress } from '../motion';
 import { useStore } from 'zustand';
 import { botReadOrder, boundBotMessage, configCard, isBotSnapshotPreset, quotaCard, randomId, timeLabel } from '@magpie-mobile/protocol';
 import type { BotMessage, BotPreset, BotQuickAction, BotSummary, BotWindow, RpcResult } from '@magpie-mobile/protocol';
@@ -49,11 +50,14 @@ export function BotAlertBanner({ alert, open, dismiss }: { alert: Alert; open: (
   </View>;
 }
 
+const AnimatedSafeAreaView = Animated.createAnimatedComponent(SafeAreaView);
+
 export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
   companion: Companion; visible: boolean; anchor?: { id: string; order: number };
   onClose: () => void; onNavigate: (accountPin: string) => void;
 }) {
   const p = usePalette();
+  const progress = useSlideProgress(visible);
   const state = useStore(companion.store, value => value.bot);
   const online = useStore(companion.store, value => value.status === 'online');
   const run = companion.run;
@@ -190,10 +194,11 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
     });
   }
 
-  return <SafeAreaView edges={['top', 'left', 'right', 'bottom']}
+  return <AnimatedSafeAreaView edges={['top', 'left', 'right', 'bottom']}
     pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible}
     importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-    style={[styles.overlay, { backgroundColor: p.bg, opacity: visible ? 1 : 0 }]}>
+    style={[styles.overlay, { backgroundColor: p.bg, opacity: progress,
+      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }]}>
     <KeyboardAvoidingView style={styles.main} behavior="padding" accessibilityViewIsModal={visible}>
       <View style={[styles.header, { backgroundColor: p.surface, borderColor: p.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回业务页" testID="bot-close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={styles.iconButton}>
@@ -260,7 +265,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
         onPress={() => call('clear', () => run('bot.clear', {}), () => setMenu(false))} />
       {issues.clear ? <Label tone="danger">{issues.clear}</Label> : null}
     </Sheet> : null}
-  </SafeAreaView>;
+  </AnimatedSafeAreaView>;
 }
 
 const styles = StyleSheet.create({

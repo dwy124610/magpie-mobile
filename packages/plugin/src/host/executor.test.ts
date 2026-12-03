@@ -70,6 +70,23 @@ test('pinned probe uses the exact host selector and one token on the account mod
   expect(calls[1]?.body).toEqual({ model: `${provider}/vendor/alternate`, messages: [{ role: 'user', content: '.' }], max_tokens: 1, stream: false });
 }));
 
+test('uses a supported output budget on the pinned OpenAI Luna route', () => fixture(async ({ options, write, respond }) => {
+  const model = 'openai/gpt-6-luna';
+  const pin = 'openai/123456abcd';
+  write('providers.json', { providers: [{ id: 'openai', preset: 'openai' }] });
+  respond(call => {
+    if (call.path === '/v1/magpie/accounts?models=1&provider=openai') {
+      return Response.json({ data: [{ provider: 'openai', id: '123456abcd', pin, kind: 'key', on: true, models: [model] }] });
+    }
+    expect(call.path).toBe('/v1/chat/completions');
+    expect(call.headers.get('X-Magpie-Account')).toBe(pin);
+    expect(call.body).toMatchObject({ model, max_tokens: 16 });
+    return Response.json({ choices: [{}] });
+  });
+  const { execute } = createExecutor({ ...options, allowedProvider: 'openai' });
+  expect(await execute({ method: 'account.test', params: { accountPin: opaquePin(options, pin), model } })).toMatchObject({ ok: true });
+}));
+
 test('refuses raw, stale, foreign, and non-listed selectors without sending a probe', () => fixture(async ({ options, calls }) => {
   const { execute } = createExecutor(options);
   const accountPin = opaquePin(options, rawPin);

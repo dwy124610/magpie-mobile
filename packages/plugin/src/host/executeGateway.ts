@@ -169,11 +169,13 @@ export async function executeAccountTest(options: HostOptions, { accountPin, mod
 
   const start = performance.now();
   const elapsed = () => Math.round(performance.now() - start);
+  // The OpenAI Luna route rejects a one-token output budget.
+  const maxTokens = picked === 'openai/gpt-6-luna' ? 16 : 1;
   try {
     const reply = asObject(await requestJSON(options, '/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'Magpie-Mobile', ...source?.headers, 'X-Magpie-Account': account.pin },
-      body: JSON.stringify({ model: picked, messages: [{ role: 'user', content: '.' }], max_tokens: 1, stream: false }),
+      body: JSON.stringify({ model: picked, messages: [{ role: 'user', content: '.' }], max_tokens: maxTokens, stream: false }),
     }));
     source?.observe(reply);
     if (reply?.error != null || !Array.isArray(reply?.choices) || reply.choices.length === 0) {

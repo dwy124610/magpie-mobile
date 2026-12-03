@@ -1,10 +1,26 @@
 import { describe, expect, test } from 'bun:test';
+import { base64urlnopad } from '@scure/base';
+import { gcm } from '@noble/ciphers/aes.js';
 import {
   DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macIdForKey, pairProof, parseAction, parsePairUri,
   randomId, randomSecret, signRelayChallenge, signingPublicKey, snapshotPatchSchema, verifyRelayChallenge, xPublicKey,
 } from './index';
 
 describe('cross-platform protocol', () => {
+  test('exchanges the same ciphertext as v1, including full-size snapshot payloads', () => {
+    const key = crypto.getRandomValues(new Uint8Array(32));
+    const sender = randomId(), target = randomId(), utf8 = new TextEncoder();
+    const aad = utf8.encode(JSON.stringify(['magpie-mobile/envelope/1', sender, target]));
+    for (const length of [1, 2, 3, 65536]) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const payload = { text: '喜'.repeat(length) };
+      const previous = base64urlnopad.encode(gcm(key, iv, aad).encrypt(utf8.encode(JSON.stringify(payload))));
+      const frame = encrypt(key, sender, target, payload, () => iv);
+      expect(frame.ct).toBe(previous);
+      expect(decrypt(key, { ...frame, ct: previous }, sender, target)).toEqual(payload);
+      expect(() => decrypt(key, { ...frame, ct: previous + '=' }, sender, target)).toThrow();
+    }
+  });
   test('pairs by QR across UTF-8 names and derives the same session key', () => {
     const macId = randomId();
     const mobileId = randomId();

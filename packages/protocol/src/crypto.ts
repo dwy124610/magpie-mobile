@@ -3,7 +3,7 @@ import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { base64urlnopad } from '@scure/base';
+import { base64url, base64urlnopad } from '@scure/base';
 import { envelopeSchema } from './wire';
 import type { EncryptedEnvelope, PairClaim } from './wire';
 
@@ -14,6 +14,7 @@ export const decode = (text: string): Uint8Array => base64urlnopad.decode(text);
 const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
 const utf8Text = (value: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(value);
 const tagged = (domain: string, ...values: unknown[]): Uint8Array => utf8(JSON.stringify([`magpie-mobile/${domain}/1`, ...values]));
+export const envelopeAAD = (senderId: string, targetId: string) => tagged('envelope', senderId, targetId);
 export const randomId = (random: RandomBytes = webRandom): string => encode(random(24));
 export const randomSecret = (random: RandomBytes = webRandom): string => encode(random(32));
 export const xPublicKey = (privateKey: string): string => encode(x25519.getPublicKey(decode(privateKey)));
@@ -52,11 +53,14 @@ export function verifyRelayChallenge(publicKey: string, macId: string, nonce: st
 
 export function encrypt(key: Uint8Array, senderId: string, targetId: string, payload: unknown, random: RandomBytes = webRandom): EncryptedEnvelope {
   const iv = random(12);
-  const ct = gcm(key, iv, tagged('envelope', senderId, targetId)).encrypt(utf8(JSON.stringify(payload)));
-  return envelopeSchema.parse({ v: 1, senderId, targetId, iv: encode(iv), ct: encode(ct) });
+  const ct = gcm(key, iv, envelopeAAD(senderId, targetId)).encrypt(utf8(JSON.stringify(payload)));
+  // The padded codec uses the runtime's native base64 implementation when available.
+  return envelopeSchema.parse({ v: 1, senderId, targetId, iv: encode(iv), ct: base64url.encode(ct).replace(/=+$/, '') });
 }
 export function decrypt(key: Uint8Array, envelope: EncryptedEnvelope, senderId: string, targetId: string): unknown {
   if (senderId !== envelope.senderId || targetId !== envelope.targetId) throw new Error('ID mismatch');
-  const plaintext = gcm(key, decode(envelope.iv), tagged('envelope', senderId, targetId)).decrypt(decode(envelope.ct));
+  if (envelope.ct.includes('=')) throw new Error('Expected unpadded ciphertext');
+  const ciphertext = base64url.decode(envelope.ct.padEnd(Math.ceil(envelope.ct.length / 4) * 4, '='));
+  const plaintext = gcm(key, decode(envelope.iv), envelopeAAD(senderId, targetId)).decrypt(ciphertext);
   return JSON.parse(utf8Text(plaintext));
 }

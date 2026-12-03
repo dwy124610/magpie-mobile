@@ -91,6 +91,13 @@ export function traceProviderKey(trace: Trace): string {
   return slash > 0 ? trace.requestedModel.slice(0, slash) : '未分类供应商';
 }
 
+// Keep long directory names out of single-line native text layout. The filter key and detail view keep the full name.
+export function compactProjectLabel(value: string): string {
+  if (value.length <= 48) return value;
+  const points = [...value];
+  return points.length <= 48 ? value : points.slice(0, 24).join('') + '…' + points.slice(-23).join('');
+}
+
 export function traceProjectKey(trace: Trace): string {
   return shortProjectPath(trace.folder) || '未标注项目';
 }
@@ -110,8 +117,8 @@ export function extractTraceDimensions(
   }
   return {
     agents: [...agentMap].map(([id, name]) => ({ id, name: name || id })),
-    providers: [...providers],
-    projects: [...projects],
+    providers: [...providers].sort(),
+    projects: [...projects].sort(),
   };
 }
 

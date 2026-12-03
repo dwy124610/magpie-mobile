@@ -68,11 +68,14 @@ export class Companion {
   private writes = Promise.resolve();
   private session?: Session;
   private pairing?: AbortController;
+  private foreground = true;
+  private retry?: Timer;
+  private retryDelay = 250;
   private live = false;
   private botMac?: string;
   private disposed = false;
 
-  constructor(vault: Vault, private readonly random: RandomBytes = webRandom) {
+  constructor(vault: Vault, private readonly random: RandomBytes = webRandom, private readonly openFrame: typeof decrypt = decrypt) {
     this.records = new CompanionVault(vault);
   }
 
@@ -96,7 +99,7 @@ export class Companion {
         activeMacId: record.macId,
       };
       await this.records.bind(record, activeMacId === record.macId ? undefined : next);
-      this.activate(next);
+      this.activate(next, null, record);
     });
   }
 
@@ -132,7 +135,21 @@ export class Companion {
 
   reconnect(): void {
     const { activeMacId, macs } = this.store.getState();
-    if (activeMacId) this.activate({ macs, activeMacId });
+    if (activeMacId && this.foreground) this.activate({ macs, activeMacId });
+  }
+
+  setForeground(active: boolean): void {
+    if (this.disposed || active === this.foreground) return;
+    this.foreground = active;
+    this.retryDelay = 250;
+    if (active) this.reconnect();
+    else {
+      clearTimeout(this.retry);
+      if (this.session) {
+        this.closeSession();
+        this.store.setState({ status: 'offline', error: null });
+      }
+    }
   }
 
   run = async <M extends ActionMethod>(method: M, params: ActionParams<M>, requestId?: string): Promise<RpcResult> => {
@@ -163,6 +180,7 @@ export class Companion {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    clearTimeout(this.retry);
     this.pairing?.abort();
     this.closeSession();
     this.store.setState({ status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null });
@@ -178,8 +196,8 @@ export class Companion {
     if (this.disposed) throw new Error(closed);
     if (this.store.getState().loaded) return;
     try {
-      const selection = await this.records.load();
-      this.activate(selection);
+      const { selection, activeRecord } = await this.records.load();
+      this.activate(selection, null, activeRecord);
     } catch {
       if (!this.disposed) this.store.setState({ error: VAULT_ERROR });
       throw new Error(VAULT_ERROR);
@@ -212,7 +230,7 @@ export class Companion {
       });
       if (!response.ok) throw new Error();
       const { encryptedWelcome } = pairAcceptedSchema.parse(await response.json());
-      const { accessToken, snapshot } = pairWelcomeSchema.parse(decrypt(key, encryptedWelcome, macId, device.mobileId));
+      const { accessToken, snapshot } = pairWelcomeSchema.parse(await this.openFrame(key, encryptedWelcome, macId, device.mobileId));
       if (snapshot.macInfo.macId !== macId) throw new Error();
       return {
         macId, relay, mobileId: device.mobileId, privateKey, macPublicKey: pub, accessToken,
@@ -227,29 +245,32 @@ export class Companion {
     }
   }
 
-  private activate(selection: Selection, error: string | null = null): void {
+  private activate(selection: Selection, error: string | null = null, record?: MacRecord): void {
     if (this.disposed) return;
+    clearTimeout(this.retry);
     this.closeSession();
     const { activeMacId } = selection;
-    const sameMac = this.store.getState().activeMacId === activeMacId;
-    if (!sameMac) this.botMac = undefined;
-    const session: Session | undefined = activeMacId ? {
+    const previous = this.store.getState();
+    const sameMac = previous.activeMacId === activeMacId;
+    if (!sameMac) { this.botMac = undefined; this.retryDelay = 250; }
+    const session: Session | undefined = activeMacId && this.foreground ? {
       macId: activeMacId, phase: 'opening', pending: new Map(), live: false,
     } : undefined;
     this.session = session;
     this.store.setState({
-      ...selection, loaded: true, status: session ? 'connecting' : 'idle', snapshot: null, traces: emptyTraces(), error,
-      bot: sameMac ? this.store.getState().bot : null,
+      ...selection, loaded: true, status: session ? 'connecting' : activeMacId ? 'offline' : 'idle',
+      snapshot: sameMac && !record ? previous.snapshot : null, traces: sameMac && !record ? previous.traces : emptyTraces(), error,
+      bot: sameMac ? previous.bot : null,
     });
     if (session && this.session === session) {
       session.timer = setTimeout(() => this.disconnect(session, offline), connectTimeout);
-      void this.open(session);
+      void this.open(session, record);
     }
   }
 
-  private async open(session: Session): Promise<void> {
+  private async open(session: Session, knownRecord?: MacRecord): Promise<void> {
     try {
-      const record = await this.records.get(session.macId);
+      const record = knownRecord ?? await this.records.get(session.macId);
       if (this.session !== session) return;
       if (!record) throw new Error(VAULT_ERROR);
       const { macId, mobileId, relay, privateKey, macPublicKey, accessToken } = record;
@@ -270,8 +291,16 @@ export class Companion {
       try { this.send(session, { type: 'mobile.authenticate', mobileId, accessToken }); }
       catch { this.disconnect(session, offline); }
     };
+    let incoming = Promise.resolve();
+    let queued = 0;
     socket.onmessage = ({ data }) => {
-      if (this.session === session && typeof data === 'string' && data.length <= MAX_ENVELOPE_BYTES) this.receive(session, data);
+      if (this.session !== session || typeof data !== 'string' || data.length > MAX_ENVELOPE_BYTES) return;
+      queued += data.length;
+      if (queued > 4 * MAX_ENVELOPE_BYTES) return this.disconnect(session, offline);
+      // Native decryption is asynchronous. Apply controls and encrypted sequence numbers in wire order.
+      incoming = incoming.then(async () => {
+        if (this.session === session) await this.receive(session, data);
+      }).catch(() => this.disconnect(session, offline)).finally(() => { queued -= data.length; });
     };
     socket.onerror = socket.onclose = () => this.disconnect(session, offline);
   }
@@ -281,7 +310,7 @@ export class Companion {
     session.socket.send(JSON.stringify(packet));
   }
 
-  private receive(session: Session, raw: string): void {
+  private async receive(session: Session, raw: string): Promise<void> {
     let message: unknown;
     try { message = JSON.parse(raw); } catch { return; }
     const control = relayControlSchema.safeParse(message);
@@ -291,7 +320,8 @@ export class Companion {
     const envelope = envelopeSchema.safeParse(message);
     if (!envelope.success) return;
     let data: unknown;
-    try { data = decrypt(peer.key, envelope.data, session.macId, peer.mobileId); } catch { return; }
+    try { data = await this.openFrame(peer.key, envelope.data, session.macId, peer.mobileId); } catch { return; }
+    if (session !== this.session) return;
 
     const channel = session.channel;
     if (!channel) {
@@ -302,8 +332,8 @@ export class Companion {
       void this.finishConnection(session);
       return;
     }
-    const reply = rpcReplySchema.safeParse(data);
-    const parsed = reply.success ? reply : rpcEventSchema.safeParse(data);
+    if (!data || typeof data !== 'object' || !('kind' in data)) return;
+    const parsed = data.kind === 'event' ? rpcEventSchema.safeParse(data) : rpcReplySchema.safeParse(data);
     if (!parsed.success) return;
     const frame = parsed.data;
     if (frame.channel !== channel.id || frame.seq !== channel.inbound + 1) return;
@@ -338,6 +368,7 @@ export class Companion {
       const snapshot = session.channel?.snapshot;
       if (!result.snapshot || !snapshot || result.ok === false || result.errorText) throw new Error(offline);
       clearTimeout(session.timer);
+      this.retryDelay = 250;
       session.phase = 'online';
       this.store.setState({ status: 'online', snapshot, error: null });
       if (this.session === session) this.syncLive(session);
@@ -424,7 +455,7 @@ export class Companion {
   private applySnapshot(session: Session, snapshot: MagpieStateSnapshot): void {
     const channel = session.channel;
     if (!channel || (channel.snapshot && snapshot.revision <= channel.snapshot.revision)) return;
-    channel.snapshot = shareUnchanged(channel.snapshot, snapshot);
+    channel.snapshot = shareUnchanged(channel.snapshot ?? this.store.getState().snapshot, snapshot);
     if (session.phase === 'online') this.store.setState({ snapshot: channel.snapshot });
   }
 
@@ -473,6 +504,10 @@ export class Companion {
     if (this.session !== session) return;
     this.closeSession();
     this.store.setState({ status: 'offline', snapshot: null, traces: emptyTraces(), error });
+    if (error && this.foreground && !this.disposed && !this.session) {
+      this.retry = setTimeout(() => this.reconnect(), this.retryDelay);
+      this.retryDelay = Math.min(this.retryDelay * 2, 4_000);
+    }
   }
 
   private closeSession(): void {

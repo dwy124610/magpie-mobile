@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
@@ -48,7 +49,7 @@ export type IconName =
   | 'scale'
   | 'bar-chart';
 
-export function Icon({ name, size = 18, color = '#52647D', strokeWidth = 1.85 }: {
+export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', strokeWidth = 1.85 }: {
   name: IconName; size?: number; color?: string; strokeWidth?: number;
 }) {
   const props = { stroke: color, strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
@@ -257,7 +258,7 @@ export function Icon({ name, size = 18, color = '#52647D', strokeWidth = 1.85 }:
       </>}
     </Svg>
   );
-}
+});
 
 const BRAND_STYLES: Array<{ match: RegExp; bg: string; fg: string; glyph?: string; icon?: IconName }> = [
   { match: /claude|anthropic/i, bg: '#D97757', fg: '#FFFFFF', glyph: 'C' },
@@ -293,7 +294,7 @@ export function brandColor(id: string, label = ''): string {
   return BRAND_STYLES.find(item => item.match.test(probe))?.bg ?? FALLBACK_COLORS[hashIndex(probe)]!;
 }
 
-export function BrandBadge({ id, label, kind = 'provider', size = 34 }: {
+export const BrandBadge = memo(function BrandBadge({ id, label, kind = 'provider', size = 34 }: {
   id: string; label?: string; kind?: 'agent' | 'provider' | 'account' | 'key'; size?: number;
 }) {
   const probe = `${id} ${label ?? ''}`.trim();
@@ -317,7 +318,7 @@ export function BrandBadge({ id, label, kind = 'provider', size = 34 }: {
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   badge: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
