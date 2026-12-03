@@ -217,7 +217,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
       <FlatList ref={viewport} testID="bot-stream" inverted data={data} keyExtractor={message => message.id}
         keyboardShouldPersistTaps="handled" style={styles.list} contentContainerStyle={styles.messages}
         removeClippedSubviews={false}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 66 }}
+        maintainVisibleContentPosition={preview ? undefined : { minIndexForVisible: 0, autoscrollToTopThreshold: 66 }}
         viewabilityConfig={{ viewAreaCoveragePercentThreshold: 30, minimumViewTime: 100 }}
         onViewableItemsChanged={viewability.current}
         onScroll={event => {
