@@ -9,7 +9,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge) {
   const asset = (name: string) => Bun.file(new URL(`../page/${name}`, import.meta.url));
   const headers = {
     'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': `default-src 'none'; script-src 'self' ${origin}; style-src 'self' ${origin}; img-src data:; connect-src 'self' ${origin}; frame-ancestors 'self' http://127.0.0.1:* http://localhost:* app:; base-uri 'none'; form-action 'none'`,
+    'Content-Security-Policy': `default-src 'none'; script-src 'self' ${origin}; style-src 'self' ${origin}; img-src data:; connect-src 'self' ${origin}; frame-ancestors 'self' http://127.0.0.1:* http://localhost:* app: wails://localhost; base-uri 'none'; form-action 'none'`,
   };
   // Desktop WKWebView and the Magpie web proxy both give page JS an opaque origin.
   // CORS is allowed for API responses only; neither HTML (which contains the token) nor assets use it.
