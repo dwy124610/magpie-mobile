@@ -147,11 +147,11 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
     });
   }
 
-  const latest = () => {
+  const latest = (animated = true) => {
     atLatest.current = true;
     setUnseen(false);
     retryJump.current = undefined;
-    viewport.current?.scrollToOffset({ offset: 0, animated: true });
+    viewport.current?.scrollToOffset({ offset: 0, animated });
   };
   function send(text: string, preset?: BotPreset, messageId?: string) {
     const clean = text.trim();
@@ -167,7 +167,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
         card: preset === 'quotas' ? quotaCard(snapshot, undefined, nativeRandom) : configCard(snapshot),
         text: preset === 'config' ? `快照采集于 ${timeLabel(snapshot.capturedAt)}` : undefined,
       }));
-      latest();
+      latest(false);
       try { return await run('bot.ask', params, id); }
       finally { setPreview(undefined); }
     }, () => {
@@ -238,7 +238,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
           choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
           confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />}
       />
-      {unseen ? <View style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={latest} /></View> : null}
+      {unseen ? <View style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} /></View> : null}
       <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick}>
           {presets.map(preset => <Chip key={preset.id} label={preset.label} icon={preset.icon} testID={`bot-preset-${preset.id}`}
