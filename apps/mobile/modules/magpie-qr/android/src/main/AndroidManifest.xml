@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <application>
     <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />
+    <!-- Android uses ZXing to scan and Expo Camera only for permission requests. -->
+    <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" tools:node="remove" />
   </application>
 </manifest>
