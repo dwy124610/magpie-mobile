@@ -133,7 +133,7 @@ Expo `app.json` / `app.config.ts` 对应写法：
 
 ## 6. 一键上传命令模板
 
-本机尚无 iOS 工程（`apps/mobile` 未落地），下面模板在首次 `xcodebuild archive` 产出 `.xcarchive` / `.ipa` 后即可无交互上传。鉴权走 API Key，不依赖 Xcode GUI 登录态。
+`apps/mobile` 已落地，交接附件包含签名的 `1.0.0 (2)` IPA 与归档。只有 [正式验收门禁](ACCEPTANCE.md) 全部通过后才执行下列上传命令；鉴权走既有 API Key，不依赖 Xcode GUI 登录态。
 
 ### 6.1 `xcodebuild` 归档并直接上传（推荐）
 
@@ -206,4 +206,4 @@ eas submit --platform ios --latest \
 - Profile 已安装到本机 Xcode Provisioning Profiles 目录，含 iOS Distribution + Apple Distribution 两张证书。
 - TestFlight 内部组 `Core Testers` 已创建，账户持有人已加入，构建版本分发为「自动分发 Xcode 构建版本」。
 
-首次 IPA 上传仍需等 `apps/mobile` 工程落地后执行第 6 节命令；基础设施侧已无 Bundle ID / App 记录 / 签名 Profile / API 鉴权 / 内部测试组阻塞。
+已有签名 IPA；截至 [Air 实测](QA_AIR_20261203.md) 仍未上传。签名与鉴权记录对应当时的机器，换机后如需重签，须确认同一 Distribution 私钥和 Profile 可用。
