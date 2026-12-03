@@ -46,8 +46,8 @@ function AccountSwitch({ label, testID, disabled, value, onChange }: {
   </View>;
 }
 
-function AccountRow({ account, weightMode, probe, probing, pending, readOnly, testID, onRename, onWeight, onTest, onEnable }: {
-  account: Account; weightMode: boolean; probe?: ProbeResult; probing: boolean; pending: boolean; readOnly: boolean; testID: string;
+function AccountRow({ account, weightMode, probe, probing, pending, readOnly, canUpdate, testID, onRename, onWeight, onTest, onEnable }: {
+  account: Account; weightMode: boolean; probe?: ProbeResult; probing: boolean; pending: boolean; readOnly: boolean; canUpdate: boolean; testID: string;
   onRename: () => void; onWeight: () => void; onTest: () => void; onEnable: (enabled: boolean) => void;
 }) {
   const p = usePalette();
@@ -59,10 +59,10 @@ function AccountRow({ account, weightMode, probe, probing, pending, readOnly, te
         {account.signInStatus === 'expired' && <Label size={12} tone="warning">登录已失效</Label>}
       </View>
       {readOnly ? <Label size={12} tone="muted">{account.enabled ? '已启用' : '已停用'}</Label> : <View style={styles.controls}>
-        <Chip label="改名" onPress={onRename} disabled={pending} testID={`accounts-rename-${testID}`} />
+        <Chip label="改名" onPress={onRename} disabled={pending || !canUpdate} testID={`accounts-rename-${testID}`} />
         <Chip label={probing ? '测速中…' : '测速'} onPress={onTest} disabled={pending} testID={`accounts-test-${testID}`} />
         <AccountSwitch testID={`accounts-enabled-${testID}`} label={`${displayLabel}，启用账号`}
-          disabled={pending} value={account.enabled} onChange={onEnable} />
+          disabled={pending || !canUpdate} value={account.enabled} onChange={onEnable} />
       </View>}
     </View>
     {(weightMode || (!probing && probe)) && <View style={styles.row}>
@@ -255,6 +255,7 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
   const [probes, setProbes] = useState<ReadonlyMap<string, ProbeResult>>(() => new Map());
   const { pending, execute } = useScreenAction(run);
   const { allowedProvider } = snapshot;
+  const canUpdate = !allowedProvider && snapshot.canUpdateAccounts !== false;
   const groups = useMemo(() => providerGroups(snapshot.providers, snapshot.quotas), [snapshot.providers, snapshot.quotas]);
   const selectedProvider = dialog?.kind === 'strategy' ? snapshot.providers.find(provider => provider.providerId === dialog.providerId) : undefined;
   const selectedAccount = dialog?.kind === 'rename' || dialog?.kind === 'weight'
@@ -276,6 +277,9 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
       <Label size={22} weight="bold">号池管理</Label>
       {!allowedProvider && <Chip label="+ 添加供应商" tone="primary" disabled={pending} onPress={() => setDialog({ kind: 'add' })} testID="accounts-add" />}
     </View>
+    {!canUpdate && snapshot.quotas.length > 0 && <Label tone="muted">{allowedProvider
+      ? '当前 Mac 的供应商白名单限制了账号启停和改名。'
+      : '要启停账号或改名，请在 Mac 的 Magpie 中打开「设置 → 网络与共享 → 浏览器访问」，选择「本机」。'}</Label>}
     {!groups.length && <Card><Label tone="muted">当前 Mac 暂无供应商账号。</Label></Card>}
     {groups.map(([providerId, { name, provider, accounts }], index) => {
       const readOnly = !!allowedProvider && providerId !== allowedProvider;
@@ -292,7 +296,7 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
         </View>
         {!accounts.length && <Label tone="muted" size={12}>暂无可管理的账号</Label>}
         {accounts.map((account, row) => <AccountRow key={account.accountPin} account={account} weightMode={provider?.poolStrategy === 'weight'}
-          probe={probes.get(account.accountPin)} probing={probing === account.accountPin} pending={pending} readOnly={readOnly} testID={`${index}-${row}`}
+          probe={probes.get(account.accountPin)} probing={probing === account.accountPin} pending={pending} readOnly={readOnly} canUpdate={canUpdate} testID={`${index}-${row}`}
           onRename={() => setDialog({ kind: 'rename', accountPin: account.accountPin })}
           onWeight={() => setDialog({ kind: 'weight', accountPin: account.accountPin })}
           onTest={() => void measure(account.accountPin)}
@@ -304,7 +308,7 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
       onPress={() => setDialog({ kind: 'unbind' })} />
     {dialog?.kind === 'strategy' && selectedProvider && <StrategySheet key={selectedProvider.providerId} provider={selectedProvider}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
-    {(dialog?.kind === 'rename' || dialog?.kind === 'weight') && selectedAccount && <EditAccountSheet
+    {((dialog?.kind === 'rename' && canUpdate) || dialog?.kind === 'weight') && selectedAccount && <EditAccountSheet
       key={`${dialog.kind}-${selectedAccount.accountPin}`} kind={dialog.kind} account={selectedAccount}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
     {dialog?.kind === 'add' && !allowedProvider && <AddProviderSheet presets={snapshot.providerPresets} run={run} onClose={close} />}

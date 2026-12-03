@@ -10,7 +10,9 @@ import { collectRestingSeats } from './collectTrace';
 import { nativeField, requireProvider, requireUnrestricted } from './executeGateway';
 
 type Page = { origin: string; key: string; port: number };
-const pagePaths = new Set(['/api/state', '/api/providers', '/api/agent-fast', '/api/gateway/trace', '/api/gateway/unrest', '/api/settings/codex-service-tier']);
+const accountPaths = ['/login/on', '/login/off', '/keys/on', '/keys/off', '/keys/rename', '/provider/accountname'] as const;
+const pagePaths = new Set(['/api/state', '/api/providers', '/api/agent-fast', '/api/gateway/trace', '/api/gateway/unrest',
+  '/api/settings/codex-service-tier', ...accountPaths.map(path => `/api${path}`)]);
 function unavailable(): never { throw new HostError('UNAVAILABLE', '请在 Mac 的 Magpie 设置中开启本机浏览器访问，或配置本机 Web 服务地址与密钥'); }
 
 async function pageOf(options: HostOptions): Promise<Page | undefined> {
@@ -35,25 +37,24 @@ async function pageOf(options: HostOptions): Promise<Page | undefined> {
 
 export async function nativeWebConfigured(options: HostOptions): Promise<boolean> { return !!await pageOf(options); }
 
-async function requestPage(options: HostOptions, page: Page, path: string, body?: Row): Promise<Row> {
+async function requestPage(options: HostOptions, page: Page, path: string, body?: Row, signal?: AbortSignal): Promise<Row> {
   if (!pagePaths.has(path)) throw new HostError('BAD_REQUEST', '本机页面接口不受移动端支持');
   const headers = { Cookie: `magpie_web_${page.port}=${page.key}` };
   const reply = row(await requestJSON({ ...options, gatewayUrl: page.origin }, path, body === undefined ? { headers } : {
-    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   }));
   if (reply.error || reply.fileError) throw new HostError('HOST_ERROR', '本机 Magpie 未确认此操作，请刷新检查');
   return reply;
 }
 
-async function activePage(options: HostOptions): Promise<{ page: Page; trace: Row }> {
+async function activePage(options: HostOptions): Promise<{ page: Page; providers: Row }> {
   requireUnrestricted(options, '本机页面接口可能发现其他供应商，无法在白名单模式安全执行');
   const page = await pageOf(options) ?? unavailable();
   const gateway = row(await readJSON(options, 'gateway.json'));
   const expected = count(gateway.pid);
   if (!expected) throw new HostError('UNAVAILABLE', '无法确认本机正在提供网关服务的 Magpie 进程');
-  const [trace, live, providers] = await Promise.all([
-    requestPage(options, page, '/api/gateway/trace'), requestJSON(options, '/v1/magpie/trace').then(row),
-    requestPage(options, page, '/api/providers'),
+  const [live, providers] = await Promise.all([
+    requestJSON(options, '/v1/magpie/trace').then(row), requestPage(options, page, '/api/providers'),
   ]);
   // Web traces have no top-level pid; mine there also includes forwarded
   // traces. Only providers.gateway.mine identifies a Web process serving it.
@@ -61,8 +62,15 @@ async function activePage(options: HostOptions): Promise<{ page: Page; trace: Ro
   if (owner.mine !== true || owner.running !== true || owner.url !== loopbackGateway(options.gatewayUrl) || count(live.pid) !== expected) {
     throw new HostError('CONFLICT', '本机页面与当前 Magpie 网关不一致，请在 Mac 上检查');
   }
-  if (!Array.isArray(trace.routes)) throw new HostError('HOST_ERROR', '本机页面没有返回有效的网关状态');
-  return { page, trace };
+  return { page, providers };
+}
+
+export async function openWebAccountEditor(options: HostOptions) {
+  const { page, providers } = await activePage(options);
+  return {
+    state: providers,
+    post: (path: typeof accountPaths[number], body: Row) => requestPage(options, page, `/api${path}`, body, AbortSignal.timeout(25_000)),
+  };
 }
 
 export async function executeAgentServiceTier(options: HostOptions, { agentId, tier }: ActionParams<'agent.setServiceTier'>): Promise<RpcResult> {
@@ -103,7 +111,9 @@ export async function executeAgentServiceTier(options: HostOptions, { agentId, t
 export async function executeSeatUnrest(options: HostOptions, { restKey }: ActionParams<'seat.unrest'>): Promise<RpcResult> {
   requireUnrestricted(options, '本机席位恢复接口无法在白名单模式安全执行');
   if (!/^[A-Za-z0-9_-]{43}$/.test(restKey)) throw new HostError('NOT_FOUND', '找不到此席位，请刷新状态');
-  const { page, trace } = await activePage(options);
+  const { page } = await activePage(options);
+  const trace = await requestPage(options, page, '/api/gateway/trace');
+  if (!Array.isArray(trace.routes)) throw new HostError('HOST_ERROR', '本机页面没有返回有效的网关状态');
   const accounts = new Accounts(await readAccounts(options), undefined, undefined);
   const match = [...collectRestingSeats(options, trace, accounts, new Date()).entries()].find(([, value]) => value.seat.restKey === restKey);
   if (!match) throw new HostError('NOT_FOUND', '此席位的冷却已结束或状态已变化，请刷新');

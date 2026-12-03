@@ -60,6 +60,7 @@ export const quotaSchema = z.object({
 export const snapshotSchema = z.object({
   schemaVersion: z.literal(1), revision: count, capturedAt: timestamp,
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
+  canUpdateAccounts: z.boolean().optional(),
   macInfo: z.object({ macId: transportId, hostname: label, magpieVersion: label, gatewayPort: z.number().int().min(1).max(65535) }),
   agents: z.array(agentSchema), profiles: z.array(z.object({ name: label, active: z.boolean() })),
   recentSessions: z.array(z.object({

@@ -81,7 +81,7 @@ export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect
   return {
     async collect(mac, revision) {
       const now = new Date();
-      const [{ accounts, file, cache, logins }, state, selected, settings, profiles, trace, concurrency, quotas, checkins, totals, groupTemplates, canUnrest] = await Promise.all([
+      const [{ accounts, file, cache, logins }, state, selected, settings, profiles, trace, concurrency, quotas, checkins, totals, groupTemplates, webConfigured] = await Promise.all([
         loadAccounts(mac.magpieVersion, !restricted), desktopCache(options, 'agents', mac.magpieVersion), agentModels(),
         readJSON(options, 'settings.json').then(row), readJSON(options, 'profiles.json').then(row), readTrace(),
         requestJSON(options, '/v1/magpie/concurrency').then(row),
@@ -96,9 +96,10 @@ export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect
       if (!concurrency.data || !Array.isArray(concurrency.active)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法读取的并发状态');
       const snapshot = snapshotSchema.safeParse({
         schemaVersion: 1, revision, capturedAt: now.toISOString(), macInfo: mac, allowedProvider: options.allowedProvider,
+        canUpdateAccounts: !restricted && (!!options.adminKey || webConfigured),
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
         recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
-        seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now, canUnrest), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
+        seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now, webConfigured), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
         providers: accounts.providers(), usage: totals.usage, routingGroups: collectGroups(file, state, accounts),
         groupTemplates, providerPresets: collectPresets(cache),
       });

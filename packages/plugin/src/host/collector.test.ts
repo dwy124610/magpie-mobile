@@ -153,7 +153,10 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect(calls.filter((c) => c.includes('/quotas'))).toEqual(['GET /v1/magpie/quotas?kept=1']);
   expect(calls).not.toContain(`GET ${templatesPath}`);
   expect(state.allowedProvider).toBeUndefined();
+  expect(state.canUpdateAccounts).toBe(false);
   expect(state.groupTemplates.map((template) => template.ready)).toEqual([false, false, false]);
+  await put('web-page.json', { mode: 'local', key: 'fixture-local-web-access' });
+  expect((await host.collect(mac, 2)).canUpdateAccounts).toBe(true);
 }));
 
 test('collector exposes the native OpenCode small slot before a model is selected', () => isolated(async ({ options, respond, put }) => {
@@ -200,6 +203,7 @@ test('collector caches sanitized native template readiness and admin failures be
   const clock = spyOn(performance, 'now').mockReturnValue(1_000);
   try {
     const [first, concurrent] = await Promise.all([host.collect(mac, 1), host.collect(mac, 2)]);
+    expect(first.canUpdateAccounts).toBe(true);
     expect(first.groupTemplates).toEqual([
       { kind: 'smart', title: 'Smart', summary: '按任务难度分流', ready: true },
       { kind: 'thrifty', title: 'Thrifty', summary: '优先省钱', ready: false, missingHint: '需要一个适合简单任务的低成本模型' },
@@ -240,6 +244,7 @@ test('restricted collector uses cached data and caps both live trace and consent
   const host = createCollector({ ...options, allowedProvider: command, adminKey: fixtureAdmin });
   const snapshot = await host.collect(mac, 2);
   expect(snapshot.allowedProvider).toBe(command);
+  expect(snapshot.canUpdateAccounts).toBe(false);
   expect(snapshot.groupTemplates.map((template) => template.ready)).toEqual([false, false, false]);
   expect(snapshot.quotas).toHaveLength(1);
   expect(snapshot.quotas[0]).toMatchObject({ accountPin: opaquePin(options, commandPin), enabled: true, windows: [{ name: 'Weekly', usedPercent: 12, aside: true }] });
