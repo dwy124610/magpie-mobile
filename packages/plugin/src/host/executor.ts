@@ -9,8 +9,7 @@ import { executeProfileDelete, executeSetAutoReset } from './executeFiles';
 import { executeAccountUpdate, executeAddApiKey, executePoolAndPolicy } from './executeAdmin';
 import { executeGroupCreate, executeGroupDelete, executeGroupUpdate } from './executeGroups';
 import { executeAgentEffort, executeAgentModel, executeCheckin, executeProfileCLI } from './executeCli';
-
-const unavailable = (message: string): never => { throw new HostError('UNAVAILABLE', message); };
+import { executeAgentServiceTier, executeSeatUnrest } from './nativeWeb';
 
 export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'> {
   const serial = new Serial();
@@ -28,13 +27,10 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'profile.delete': return await executeProfileDelete(options, action.params);
             case 'agent.setModel': return await executeAgentModel(options, action.params);
             case 'agent.setEffort': return await executeAgentEffort(options, action.params);
-            case 'agent.setServiceTier':
-              // The live agent-models route supplies Ref, not the selected option's
-              // FastFor or tier eligibility. Do not write from last-known GUI options.
-              return unavailable('无法通过网关确认 Agent 当前模型的加速选项，请在 Mac 的 Magpie 窗口中修改');
+            case 'agent.setServiceTier': return await executeAgentServiceTier(options, action.params);
             case 'profile.apply': return await executeProfileCLI(options, 'use', action.params);
             case 'profile.saveCurrent': return await executeProfileCLI(options, 'save', action.params);
-            case 'seat.unrest': return unavailable('只有 Mac 上正在运行的 Magpie 窗口能解除此席位的冷却');
+            case 'seat.unrest': return await executeSeatUnrest(options, action.params);
             case 'group.create': return await executeGroupCreate(options, action.params);
             case 'group.update': return await executeGroupUpdate(options, action.params);
             case 'group.delete': return await executeGroupDelete(options, action.params);

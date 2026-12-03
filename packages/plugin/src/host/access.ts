@@ -10,6 +10,8 @@ export interface HostOptions {
   allowedProvider?: string;
   exe?: string;
   adminKey?: string;
+  webUrl?: string;
+  webKey?: string;
 }
 export interface HostAccount {
   provider: string;

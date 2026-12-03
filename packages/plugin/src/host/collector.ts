@@ -10,12 +10,15 @@ import { collectAgents, collectGroups, collectPresets, collectProfiles, collectS
 import { collectSeatHealth, collectTraces, traceRoutes } from './collectTrace';
 import { recordList, requestAdmin } from './executeAdmin';
 import { UsageReader } from './usage';
+import { nativeWebConfigured } from './nativeWeb';
+import { NativeUsageReader } from './nativeUsage';
 
 const templateTtlMs = 60_000;
 type GroupTemplates = MagpieStateSnapshot['groupTemplates'];
 
 export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect' | 'traces'> {
   const usage = new UsageReader(options.configDir);
+  const nativeUsage = new NativeUsageReader(options);
   const restricted = options.allowedProvider !== undefined;
   let lastAccounts: Accounts | undefined;
   let traceRequest: Promise<unknown> | undefined;
@@ -78,23 +81,25 @@ export function createCollector(options: HostOptions): Pick<MagpieHost, 'collect
   return {
     async collect(mac, revision) {
       const now = new Date();
-      const [{ accounts, file, cache, logins }, state, selected, settings, profiles, trace, concurrency, quotas, checkins, totals, groupTemplates] = await Promise.all([
+      const [{ accounts, file, cache, logins }, state, selected, settings, profiles, trace, concurrency, quotas, checkins, totals, groupTemplates, canUnrest] = await Promise.all([
         loadAccounts(mac.magpieVersion, !restricted), desktopCache(options, 'agents', mac.magpieVersion), agentModels(),
         readJSON(options, 'settings.json').then(row), readJSON(options, 'profiles.json').then(row), readTrace(),
         requestJSON(options, '/v1/magpie/concurrency').then(row),
         // kept=1 never asks vendors. Under the acceptance red line it still
         // isn't passive enough: CachedCards also walks provider.All().
         restricted ? readJSON(options, 'quotas.json') : requestJSON(options, '/v1/magpie/quotas?kept=1'),
-        readJSON(options, 'plugin-checkin.json').then(row), usage.read(now), templates(),
+        readJSON(options, 'plugin-checkin.json').then(row),
+        restricted ? usage.read(now).then(usage => ({ usage, sessions: undefined })) : nativeUsage.read(),
+        templates(), nativeWebConfigured(options),
       ]);
       const cards = restricted ? accounts.keptCards(quotas) : requiredArray(quotas, 'data', '缓存额度');
       if (!concurrency.data || !Array.isArray(concurrency.active)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法读取的并发状态');
       const snapshot = snapshotSchema.safeParse({
         schemaVersion: 1, revision, capturedAt: now.toISOString(), macInfo: mac, allowedProvider: options.allowedProvider,
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
-        recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings),
-        seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
-        providers: accounts.providers(), usage: totals, routingGroups: collectGroups(file, state, accounts),
+        recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
+        seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now, canUnrest), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
+        providers: accounts.providers(), usage: totals.usage, routingGroups: collectGroups(file, state, accounts),
         groupTemplates, providerPresets: collectPresets(cache),
       });
       if (!snapshot.success) throw new HostError('HOST_ERROR', '本机 Magpie 状态不符合移动端协议');

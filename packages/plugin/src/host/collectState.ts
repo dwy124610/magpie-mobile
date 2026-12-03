@@ -6,6 +6,7 @@ import { opaquePin, readJSON } from './access';
 import type { Accounts } from './collectAccounts';
 import { agentIdOf, agentName, array, count, iso, number, ref, refs, row, serviceTier, shortFolder, str, sumCounts, text, unique } from './collectSafe';
 import type { Row } from './collectSafe';
+import { sessionUsageKey, type SessionUsage } from './nativeUsage';
 
 // appdir.Cache: the installed instance uses the XDG (or home) cache; portable
 // instances use Config/cache. Don't look in the installed user's cache for a
@@ -26,7 +27,7 @@ export async function desktopCache(options: HostOptions, key: 'agents' | 'provid
 }
 
 const noTier: ServiceTier[] = [];
-function fieldsOptions(field: Row, state: Row): Row[] {
+export function fieldsOptions(field: Row, state: Row): Row[] {
   const list = count(field.list) ?? 0;
   if (!list) return array(field.options).map(row);
   const options = array(state.options);
@@ -55,6 +56,14 @@ const followingMain = (agent: string, key: string) => agent === 'codex' && key =
 const isFast = (entry: Row) => entry.canFast === true || entry.ownFast === true || str(entry.fastFor) !== '';
 const canUltra = (entry: Row) => entry.canUltra === true || entry.ultraOk === true;
 
+export function agentServiceTier(settings: Row, agentId: string, model: string): ServiceTier | 'off' {
+  // Gateway picks and model-wide tiers can reapply acceleration after Codex's
+  // default tier has removed the client's own service_tier.
+  return refs(row(settings.ultraPicks)[agentId]).includes(model) ? 'ultrafast'
+    : refs(row(settings.fastPicks)[agentId]).includes(model) ? 'priority'
+    : serviceTier(row(settings.modelTiers)[model]) ?? (agentId === 'codex' ? serviceTier(settings.codexServiceTier) : undefined) ?? 'off';
+}
+
 export function collectAgents(desktop: Row, selected: Row, providers: Row, settings: Row, accounts: Accounts): MagpieStateSnapshot['agents'] {
   const cached = new Map(array(desktop.agents).map(row).map((agent) => [str(agent.id), agent]));
   const models = new Map<string, Row>();
@@ -78,8 +87,7 @@ export function collectAgents(desktop: Row, selected: Row, providers: Row, setti
     const pickOptions = options.flatMap((o) => ref(o.ref) ?? []);
     const tiers: ServiceTier[] = isFast(currentOption) || isFast(currentFacts) ? ['priority'] : noTier;
     const supportedServiceTiers = canUltra(currentOption) || canUltra(currentFacts) ? ['priority', 'ultrafast'] as ServiceTier[] : tiers;
-    const forcedTier = id === 'codex' ? str(settings.codexServiceTier) : '';
-    const cachedTier = serviceTier(currentFacts.tier) ?? (currentOption.ultra === true ? 'ultrafast' : currentOption.fast === true ? 'priority' : 'off');
+    const currentTier = agentServiceTier(settings, id, currentModel);
     const knownSlots = extraModelSlots.get(id) ?? [];
     const keys = unique([...Object.keys(picks).filter((k) => k !== 'model'), ...knownSlots]);
     const extraSlots: AgentModelSlot[] = keys.flatMap((slotId) => {
@@ -100,7 +108,7 @@ export function collectAgents(desktop: Row, selected: Row, providers: Row, setti
     const effortOptions = refs(fieldsOptions(effort, desktop).map((o) => o.value));
     return [{ id, name: text(a.name) ?? agentName(id), installed: a.cliMissing !== true, connected: a.wired === true || Object.hasOwn(selected, id), currentModel,
       effort: ref(effort.value), supportedEfforts: effortOptions.length ? effortOptions : modelEfforts(currentModel),
-      serviceTier: forcedTier === 'default' ? 'off' : serviceTier(forcedTier) ?? cachedTier,
+      serviceTier: currentTier,
       supportedServiceTiers, extraSlots, availableModels: unique([...(pickOptions.length ? pickOptions : fills), ...(currentModel ? [currentModel] : [])]),
       requiresRestart: (count(a.stale) ?? 0) > 0 || Object.keys(row(a.appRestart)).length > 0 || a.appBack === true }];
   });
@@ -201,18 +209,21 @@ export function collectPresets(cache: Row): MagpieStateSnapshot['providerPresets
 
 // Recent *gateway* sessions, not transcript files. The gateway's retention and
 // the user's per-agent consent limit what may be displayed here.
-export function collectSessions(options: HostOptions, routes: Row[], concurrency: Row, settings: Row): MagpieStateSnapshot['recentSessions'] {
+export function collectSessions(options: HostOptions, routes: Row[], concurrency: Row, settings: Row, cumulative?: ReadonlyMap<string, SessionUsage>): MagpieStateSnapshot['recentSessions'] {
   const consent = row(settings.sessionReads);
   if (consent.asked !== true) return [];
   const allowed = row(consent.agents);
   type Session = MagpieStateSnapshot['recentSessions'][number];
   const sessions = new Map<string, Session>();
+  const nativeKeys = new Map<string, string>();
   function record(source: Row, active: boolean) {
     const agentId = agentIdOf(source.agent);
     const raw = str(source.session);
     const start = iso(active ? source.started : source.time);
     if (!raw || !start || agentId === 'unknown' || (Object.hasOwn(allowed, agentId) ? allowed[agentId] !== true : consent.all !== true)) return;
-    const sessionId = opaquePin(options, `session\0${agentId}\0${raw}`);
+    const reported = str(row(settings.clientAgents)[agentId]) || agentId;
+    const sessionId = opaquePin(options, `session\0${reported}\0${raw}`);
+    nativeKeys.set(sessionId, sessionUsageKey(reported, raw));
     const started = new Date(start);
     const updated = !active && source.done === true ? new Date(started.getTime() + (number(source.ms) ?? 0)) : started;
     const updatedAt = Number.isFinite(updated.getTime()) && updated.getUTCFullYear() <= 9999 ? updated.toISOString() : start;
@@ -220,7 +231,8 @@ export function collectSessions(options: HostOptions, routes: Row[], concurrency
     const recent = !last || updatedAt >= last.updatedAt;
     const folder = shortFolder(source.folder);
     const model = ref(source.served) ?? ref(source.model);
-    sessions.set(sessionId, { sessionId, agentId, agentName: agentName(agentId),
+    const displayedAgent = recent ? agentId : last!.agentId;
+    sessions.set(sessionId, { sessionId, agentId: displayedAgent, agentName: agentName(displayedAgent),
       projectFolder: (recent && folder ? folder : last?.projectFolder || folder) ?? '', title: '',
       model: (recent && model ? model : last?.model || model) ?? '', updatedAt: recent ? updatedAt : last!.updatedAt,
       activeState: active || source.done === false || last?.activeState === 'running' ? 'running' : 'idle',
@@ -229,5 +241,9 @@ export function collectSessions(options: HostOptions, routes: Row[], concurrency
   }
   for (const route of routes) record(route, false);
   for (const item of array(concurrency.active).map(row)) record(item, true);
+  for (const session of sessions.values()) {
+    const total = cumulative?.get(nativeKeys.get(session.sessionId)!);
+    if (total) Object.assign(session, total);
+  }
   return [...sessions.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.sessionId.localeCompare(b.sessionId)).slice(0, 20);
 }

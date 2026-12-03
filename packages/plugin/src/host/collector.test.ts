@@ -82,6 +82,10 @@ async function isolated(run: (ctx: { options: HostOptions; calls: string[]; put:
       classifier: commandModel, intentSure: 0.6, rules: [{ use: commandModel, tokens: 100, images: true, intent: 'quick fix', agents: ['codex'] }] }] });
     respond('/v1/magpie/trace', traceResponse);
     respond('/v1/magpie/concurrency', concurrency);
+    for (const period of ['today', '7d', '30d', 'all']) respond(`/v1/magpie/usage?period=${period}`, {
+      period, calls: 0, errors: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, cost: 0, unpriced: 0,
+      bucket: period === '7d' || period === '30d' ? 'day' : 'hour', series: [], models: [], agents: [], sessions: [],
+    });
     await run({ options: { configDir, gatewayUrl: server.url.origin, pinSalt: 'collector-test-salt' }, calls, put, respond });
   } finally {
     await server.stop(true);

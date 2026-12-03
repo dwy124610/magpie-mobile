@@ -106,7 +106,7 @@ export function collectTraces(options: HostOptions, trace: unknown, accounts: Ac
 }
 
 type Seat = MagpieStateSnapshot['seatHealth'][number];
-export function collectSeatHealth(options: HostOptions, trace: unknown, concurrency: unknown, accounts: Accounts, now: Date): Seat[] {
+export function collectRestingSeats(options: HostOptions, trace: unknown, accounts: Accounts, now: Date, canUnrest = false) {
   const rests = new Map<string, { at: number; seat: Seat }>();
   const lifted = row(row(trace).lifted);
   const observe = (rest: Row, id: string, provider: string | undefined, who: string, at: number) => {
@@ -120,7 +120,7 @@ export function collectSeatHealth(options: HostOptions, trace: unknown, concurre
     rests.set(key, { at, seat: { restKey: opaquePin(options, `rest\0${key}`), providerId: account.provider,
       accountPin: account.opaquePin, providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account),
       modelId: ref(rest.model), state: 'resting', reason: reasons.get(str(rest.why)), restUntil,
-      canUnrest: false } }); // Unrest is an in-process GUI function, not an authenticated gateway endpoint here.
+      canUnrest: canUnrest && options.allowedProvider === undefined } });
   };
   for (const r of traceRoutes(trace)) {
     const at = Date.parse(iso(r.time) ?? '');
@@ -133,7 +133,11 @@ export function collectSeatHealth(options: HostOptions, trace: unknown, concurre
       observe(row(attempt.rest), str(attempt.id), providerId(same?.provider), str(same?.who), finished);
     }
   }
-  const seats = [...rests.values()].map(({ seat }) => seat);
+  return rests;
+}
+
+export function collectSeatHealth(options: HostOptions, trace: unknown, concurrency: unknown, accounts: Accounts, now: Date, canUnrest = false): Seat[] {
+  const seats = [...collectRestingSeats(options, trace, accounts, now, canUnrest).values()].map(({ seat }) => seat);
   const resting = new Set(seats.filter((s) => !s.modelId).map((s) => s.accountPin));
   for (const [id, raw] of Object.entries(row(row(concurrency).data))) {
     const lane = row(raw);
