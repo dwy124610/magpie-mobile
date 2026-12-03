@@ -122,7 +122,8 @@ test('collector emits only sanitized, protocol-valid live and cached projections
     serviceTier: 'priority', supportedServiceTiers: ['priority', 'ultrafast'], availableModels: [commandModel], requiresRestart: true,
     extraSlots: [expect.objectContaining({ slotId: 'subagent_model', currentModel: '', allowSameAsMain: true })] });
   expect(state.profiles).toEqual([{ name: 'Fixture', active: true }]);
-  expect(state.recentSessions[0]).toMatchObject({ title: '', projectFolder: 'work/demo', activeState: 'running', totalTokens: 170 });
+  expect(state.recentSessions[0]).toMatchObject({ title: '', projectFolder: 'work/demo', activeState: 'running', totalTokens: 170,
+    costUsd: 0, costComplete: false });
   expect(state.providers[0]).toMatchObject({ providerId: command, poolStrategy: 'weight', limitRestOff: true, restCapOff: true, accountCount: 1 });
   expect(state.routingGroups[0]).toMatchObject({ id: 'work', intentSureThreshold: 0.6, members: [expect.objectContaining({ target: commandModel, pinnedAccountLabel: 'Work seat', pinnedAccountPin: opaquePin(options, commandPin) })],
     rules: [expect.objectContaining({ id: '1', targetModel: commandModel, intent: 'quick fix', hasImage: true, minContextTokens: 100 })] });

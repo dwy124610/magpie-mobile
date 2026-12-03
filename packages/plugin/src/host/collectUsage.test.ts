@@ -38,6 +38,33 @@ test('usage uses host-local day boundaries, cache-inclusive tokens and one logic
   expect(JSON.stringify(result)).not.toContain('FIXTURE_ERROR');
 }));
 
+test('usage distinguishes reported zero from missing prices at every aggregation level', () => isoFile(async (file, reader) => {
+  const now = new Date(2026, 2, 12, 12);
+  await writeFile(file, [
+    line(new Date(2026, 2, 11, 12), { model: 'confirmed-free', cost: 0 }),
+    line(now, { model: 'priced', cost: 0.25 }),
+    line(now, { agent: 'opencode', model: 'missing', cost: undefined, handed_on: true }),
+    line(now, { agent: 'opencode', model: 'missing', cost: null }),
+    line(now, { agent: 'opencode', model: 'invalid', cost: -1 }),
+  ].join(''));
+  const state = await reader.read(now);
+  expect(state.today).toMatchObject({ calls: 3, costUsd: 0.25, costComplete: false });
+  expect(state['7d']).toMatchObject({ costUsd: 0.25, costComplete: false });
+  expect(state['30d']).toMatchObject({ costUsd: 0.25, costComplete: false });
+  expect(state['7d'].dailyBars.at(-2)).toMatchObject({ calls: 1, costUsd: 0, costComplete: true });
+  expect(state['7d'].dailyBars.at(-3)).toMatchObject({ calls: 0, costUsd: 0, costComplete: true });
+  expect(state['7d'].dailyBars.at(-1)).toMatchObject({ costUsd: 0.25, costComplete: false });
+  expect(state.today.byModel).toEqual(expect.arrayContaining([
+    expect.objectContaining({ model: 'priced', costUsd: 0.25, costComplete: true }),
+    expect.objectContaining({ model: 'missing', costUsd: 0, costComplete: false }),
+    expect.objectContaining({ model: 'invalid', costUsd: 0, costComplete: false }),
+  ]));
+  expect(state['7d'].byAgent).toEqual(expect.arrayContaining([
+    expect.objectContaining({ agent: 'codex', costUsd: 0.25, costComplete: true }),
+    expect.objectContaining({ agent: 'opencode', costUsd: 0, costComplete: false }),
+  ]));
+}));
+
 test('usage reader resumes append-only byte offsets, then rebuilds after truncation or replacement', () => isoFile(async (file, reader) => {
   const now = new Date(2026, 5, 9, 12);
   const pending = Buffer.from(line(now, { model: '模型-bare' }));

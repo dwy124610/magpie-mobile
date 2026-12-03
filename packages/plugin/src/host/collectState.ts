@@ -225,7 +225,7 @@ export function collectSessions(options: HostOptions, routes: Row[], concurrency
       model: (recent && model ? model : last?.model || model) ?? '', updatedAt: recent ? updatedAt : last!.updatedAt,
       activeState: active || source.done === false || last?.activeState === 'running' ? 'running' : 'idle',
       totalTokens: sumCounts(last?.totalTokens ?? 0, active ? 0 : count(source.tokens) ?? 0),
-      costUsd: 0 }); // Gateway routes don't include computed USD; wire doesn't have an unknown value.
+      costUsd: 0, costComplete: false }); // Trace doesn't contain the session's cumulative price.
   }
   for (const route of routes) record(route, false);
   for (const item of array(concurrency.active).map(row)) record(item, true);

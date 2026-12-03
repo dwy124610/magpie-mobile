@@ -12,9 +12,9 @@ function datesEnding(now: Date, days: number): string[] {
   return Array.from({ length: days }, (_, i) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + i + 1, 12)));
 }
 
-type Ranking = { calls: number; tokens: number; costUsd: number };
-type Totals = Omit<UsageAggregateBucket, 'byAgent' | 'byModel'>;
-const zeroTotals = (): Totals => ({ calls: 0, errors: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 });
+type Totals = Omit<UsageAggregateBucket, 'byAgent' | 'byModel'> & { costComplete: boolean };
+type Ranking = Pick<Totals, 'calls' | 'costUsd' | 'costComplete'> & { tokens: number };
+const zeroTotals = (): Totals => ({ calls: 0, errors: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0, costComplete: true });
 function totalInto(bucket: Totals, item: Totals) {
   bucket.calls = sumCounts(bucket.calls, item.calls);
   bucket.errors = sumCounts(bucket.errors, item.errors);
@@ -22,11 +22,13 @@ function totalInto(bucket: Totals, item: Totals) {
   bucket.outputTokens = sumCounts(bucket.outputTokens, item.outputTokens);
   bucket.cacheReadTokens = sumCounts(bucket.cacheReadTokens, item.cacheReadTokens);
   bucket.costUsd = sumValues(bucket.costUsd, item.costUsd);
+  bucket.costComplete &&= item.costComplete;
 }
 function rankInto(rank: Map<string, Ranking>, id: string, item: Ranking) {
   const prev = rank.get(id);
   rank.set(id, prev ? {
-    calls: sumCounts(prev.calls, item.calls), tokens: sumCounts(prev.tokens, item.tokens), costUsd: sumValues(prev.costUsd, item.costUsd),
+    calls: sumCounts(prev.calls, item.calls), tokens: sumCounts(prev.tokens, item.tokens),
+    costUsd: sumValues(prev.costUsd, item.costUsd), costComplete: prev.costComplete && item.costComplete,
   } : { ...item });
 }
 function rankOrder([a, x]: [string, Ranking], [b, y]: [string, Ranking]): number {
@@ -39,7 +41,7 @@ class Bucket {
 
   add(item: Totals, model: string, agent: string) {
     totalInto(this.totals, item);
-    const rank = { calls: item.calls, tokens: sumCounts(item.inputTokens, item.outputTokens), costUsd: item.costUsd };
+    const rank = { calls: item.calls, tokens: sumCounts(item.inputTokens, item.outputTokens), costUsd: item.costUsd, costComplete: item.costComplete };
     rankInto(this.models, model, rank);
     rankInto(this.agents, agent, rank);
   }
@@ -175,13 +177,14 @@ export class UsageReader {
     const httpStatus = count(r.status) ?? 0;
     const canceled = httpStatus === 499 && (r.err_type === 'agent_canceled' || r.err === 'the agent canceled the request');
     const counted = r.handed_on !== true;
+    const recordedCost = number(r.cost);
     const item: Totals = {
       calls: counted ? 1 : 0,
       errors: counted && !canceled && (httpStatus >= 400 || str(r.err) !== '') ? 1 : 0,
       inputTokens: sumCounts(count(r.in) ?? 0, cacheReadTokens, count(r.cache_write) ?? 0),
       outputTokens: count(r.out) ?? 0,
       cacheReadTokens,
-      costUsd: number(r.cost) ?? 0,
+      costUsd: recordedCost ?? 0, costComplete: recordedCost !== undefined,
     };
     const day = this.#days.get(date) ?? new Bucket();
     day.add(item, ref(r.model) ?? 'unknown', agentIdOf(r.agent));
