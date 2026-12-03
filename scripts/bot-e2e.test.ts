@@ -122,6 +122,16 @@ test('Mac local page + two channels: settings synchronize, unregistered v1 seque
     const receipt = (await client.run('bot.ask', { preset: 'health', text: '体检建议' })).botReceipt!;
     expect(performance.now() - short).toBeLessThan(300);
     expect(current().bot?.messages.find(message => message.id === receipt.messageId)?.card).toMatchObject({ cardType: 'advice' });
+
+    const inquiry = (await client.run('bot.ask', { text:
+      '请查本机额度 synthetic-a@example.test api_key=sentinel-secret\n```ts\nconst privateSnippet = 1;\n```',
+    })).botReceipt!;
+    await until(() => current().bot?.messages.some(message => message.id === inquiry.messageId && message.status === 'done') === true,
+      'sanitized account inquiry did not return');
+    expect(fake.prompts.length).toBeGreaterThan(1);
+    expect(JSON.stringify(fake.prompts.map(call => call.body))).not.toMatch(/example\.test|sentinel-secret|privateSnippet/);
+    expect(fake.actions).toHaveLength(0);
+
     client.reconnect();
     await until(() => current().status === 'online' && current().bot?.messages.some(message => message.id === receipt.messageId) === true, 'did not restore Bot state');
     await client.run('bot.getState', {});

@@ -116,9 +116,9 @@ export function botFixture(options: Options = {}) {
         if (/reply with ok/i.test(ask)) return { choices: [{ message: { content: 'OK' } }] };
         if (/停用/.test(ask)) return call('apply_change', { change: 'account_enabled', target: ask.match(/\ba\d+\b/i)?.[0], value: 'false' });
         if (/稳健|steady/i.test(ask)) return call('apply_change', { change: 'group_strategy', value: 'order' });
-        if (/重置卡/.test(ask)) return call('apply_change', { change: 'spend_reset' });
-        if (/待删.*(?:组|r2)/.test(ask) || /删除.*r2/.test(ask)) return call('apply_change', { change: 'group_delete', target: 'r2' });
-        if (/删除.*f2/.test(ask)) return call('apply_change', { change: 'profile_delete', target: 'f2' });
+        if (/重置卡|\bspend (?:a )?reset\b/i.test(ask)) return call('apply_change', { change: 'spend_reset', target: ask.match(/\ba\d+\b/i)?.[0] });
+        if (/待删.*(?:组|r2)|(?:删除|\bdelete\b).*r2/i.test(ask)) return call('apply_change', { change: 'group_delete', target: 'r2' });
+        if (/(?:删除|\bdelete\b).*f2/i.test(ask)) return call('apply_change', { change: 'profile_delete', target: 'f2' });
         if (/额度|账单/.test(ask) && !messages.some(message => message.role === 'tool')) return call('lookup', { preset: 'quotas' });
         return { choices: [{ message: { content: '已从本机读取可用信息。' } }] };
       },
