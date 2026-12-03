@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="80" y="36" width="1040" height="608" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect x="80" y="36" width="200" height="608" rx="16" fill="#1e293b"/>
+    <circle cx="104" cy="60" r="6" fill="#ef4444"/><circle cx="124" cy="60" r="6" fill="#f59e0b"/><circle cx="144" cy="60" r="6" fill="#10b981"/>
+    <text x="104" y="108" font-size="13" fill="#cbd5e1">Agents</text>
+    <text x="104" y="140" font-size="13" fill="#cbd5e1">Providers</text>
+    <text x="104" y="188" font-size="11" font-weight="600" fill="#64748b">PLUGINS</text>
+    <rect x="92" y="202" width="176" height="36" rx="8" fill="#334155"/>
+    <text x="108" y="225" font-size="13" font-weight="600" fill="#ffffff">移动端绑定</text>
+    <circle cx="248" cy="220" r="4.5" fill="#10b981"/>
+
+    <text x="308" y="78" font-size="22" font-weight="700" fill="#0f172a">移动端绑定</text>
+    <rect x="478" y="56" width="292" height="28" rx="14" fill="#dcfce7"/>
+    <circle cx="494" cy="70" r="4.5" fill="#10b981"/>
+    <text x="506" y="74" font-size="12" font-weight="600" fill="#166534">已连接加密中继 · 官方 · 余 6.2 GB</text>
+
+    <rect x="308" y="100" width="232" height="36" rx="13" fill="#eef3f8" stroke="#dce4ef"/>
+    <rect x="312" y="104" width="112" height="28" rx="9" fill="#ffffff" stroke="#dce4ef"/>
+    <text x="368" y="123" font-size="12" font-weight="600" fill="#2159e5" text-anchor="middle">设备绑定</text>
+    <text x="480" y="123" font-size="12" fill="#52647d" text-anchor="middle">Bot 管家</text>
+
+    <g filter="url(#cardShadow)">
+      <rect x="308" y="148" width="380" height="268" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="328" y="176" font-size="14" font-weight="700" fill="#0f172a">连接方式</text>
+      <rect x="328" y="190" width="340" height="36" rx="10" fill="#eef3f8"/>
+      <rect x="332" y="194" width="108" height="28" rx="8" fill="#2159e5"/>
+      <text x="386" y="213" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">官方服务器</text>
+      <text x="498" y="213" font-size="12" fill="#52647d" text-anchor="middle">自建</text>
+      <text x="598" y="213" font-size="12" fill="#52647d" text-anchor="middle">局域网</text>
+      <text x="328" y="248" font-size="12" font-weight="600" fill="#334155">官方 KEY</text>
+      <rect x="328" y="256" width="340" height="34" rx="8" fill="#eef3f8" stroke="#dce4ef"/>
+      <text x="340" y="278" font-size="13" fill="#94a3b8">•••••••••••• mmk_</text>
+      <text x="328" y="312" font-size="12" fill="#52647d">流量 3.8 / 10.0 GB</text>
+      <rect x="328" y="322" width="340" height="8" rx="4" fill="#eef3f8"/>
+      <rect x="328" y="322" width="129" height="8" rx="4" fill="#2159e5"/>
+      <rect x="328" y="348" width="140" height="36" rx="9" fill="#2159e5"/>
+      <text x="398" y="371" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">保存连接方式</text>
+    </g>
+
+    <g filter="url(#cardShadow)">
+      <rect x="704" y="148" width="380" height="268" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <rect x="819" y="168" width="150" height="150" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+      <rect x="834" y="183" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="920" y="183" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="834" y="269" width="34" height="34" fill="none" stroke="#0f172a" stroke-width="6"/>
+      <rect x="878" y="203" width="32" height="68" fill="#0f172a"/>
+      <text x="894" y="340" font-size="12" fill="#64748b" text-anchor="middle">54 秒后失效 · 官方中继</text>
+      <rect x="819" y="356" width="150" height="36" rx="9" fill="#2159e5"/>
+      <text x="894" y="379" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">刷新配对二维码</text>
+    </g>
+
+    <g filter="url(#cardShadow)">
+      <rect x="308" y="432" width="776" height="180" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="328" y="462" font-size="14" font-weight="700" fill="#0f172a">已授权移动设备 (1)</text>
+      <line x1="328" y1="478" x2="1060" y2="478" stroke="#f1f5f9"/>
+      <text x="328" y="512" font-size="13" font-weight="600" fill="#0f172a">iPhone 16 Pro</text>
+      <text x="448" y="512" font-size="12" fill="#10b981">● 在线</text>
+      <text x="328" y="534" font-size="12" fill="#64748b">官方中继 · 余 6.2 GB</text>
+      <rect x="990" y="494" width="66" height="28" rx="7" fill="#ffffff" stroke="#ef4444"/>
+      <text x="1023" y="513" font-size="12" font-weight="600" fill="#ef4444" text-anchor="middle">解绑</text>
+    </g>
+  </g>
+</svg>

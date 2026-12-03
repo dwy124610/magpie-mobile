@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+
+  <g filter="url(#shadow)">
+    <rect x="70" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="78" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="195" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="92" y="86" width="168" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="105" cy="99" r="4.5" fill="#10b981"/>
+    <text x="116" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <rect x="268" y="86" width="58" height="26" rx="13" fill="#dcfce7"/>
+    <text x="297" y="103" font-size="10" font-weight="600" fill="#166534" text-anchor="middle">E2EE</text>
+    <rect x="330" y="86" width="54" height="26" rx="13" fill="#dbeafe"/>
+    <text x="357" y="103" font-size="10" font-weight="600" fill="#1d4ed8" text-anchor="middle">管家</text>
+    <text x="92" y="142" font-size="18" font-weight="700" fill="#0f172a">控制台</text>
+    <text x="92" y="164" font-size="12" fill="#64748b">官方 · 余 6.2 GB</text>
+    <rect x="92" y="184" width="296" height="72" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="108" y="214" font-size="13" font-weight="600" fill="#0f172a">Command Code Plan</text>
+    <text x="108" y="236" font-size="12" fill="#64748b">主模型已同步</text>
+    <rect x="78" y="590" width="324" height="42" fill="#ffffff"/>
+    <line x1="78" y1="590" x2="402" y2="590" stroke="#e2e8f0"/>
+    <text x="118" y="616" font-size="11" font-weight="600" fill="#2563eb" text-anchor="middle">控制台</text>
+    <text x="198" y="616" font-size="11" fill="#64748b" text-anchor="middle">实时路由</text>
+    <text x="278" y="616" font-size="11" fill="#64748b" text-anchor="middle">额度用量</text>
+    <text x="354" y="616" font-size="11" fill="#64748b" text-anchor="middle">号池</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="430" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="438" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="555" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <text x="454" y="100" font-size="16" font-weight="700" fill="#0f172a">切换已绑定的 Mac</text>
+    <rect x="454" y="124" width="292" height="88" rx="12" fill="#eff6ff" stroke="#2563eb"/>
+    <text x="470" y="154" font-size="14" font-weight="700" fill="#0f172a">✓ MacBook-Pro</text>
+    <text x="470" y="176" font-size="12" fill="#2563eb">官方 · 余 6.2 GB</text>
+    <text x="470" y="196" font-size="11" fill="#64748b">在线 · Magpie 0.1.5297</text>
+    <rect x="454" y="224" width="292" height="88" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="470" y="254" font-size="14" font-weight="700" fill="#0f172a">工作室 iMac</text>
+    <text x="470" y="276" font-size="12" fill="#334155">局域网 · 192.168.1.8</text>
+    <text x="470" y="296" font-size="11" fill="#64748b">已绑定 · 点击切换</text>
+    <rect x="454" y="324" width="292" height="88" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="470" y="354" font-size="14" font-weight="700" fill="#0f172a">VPS 实验机</text>
+    <text x="470" y="376" font-size="12" fill="#334155">自建 · magpie.example.com</text>
+    <text x="470" y="396" font-size="11" fill="#64748b">已绑定 · 点击切换</text>
+    <rect x="454" y="428" width="292" height="40" rx="10" fill="#2159e5"/>
+    <text x="600" y="453" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">扫码绑定新 Mac</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="790" y="40" width="340" height="600" rx="38" fill="#0f172a"/>
+    <rect x="798" y="48" width="324" height="584" rx="31" fill="#f8fafc"/>
+    <rect x="915" y="56" width="90" height="20" rx="10" fill="#0f172a"/>
+    <rect x="812" y="86" width="168" height="26" rx="13" fill="#ffffff" stroke="#e2e8f0"/>
+    <circle cx="825" cy="99" r="4.5" fill="#94a3b8"/>
+    <text x="836" y="103" font-size="12" font-weight="600" fill="#0f172a">MacBook-Pro ▾</text>
+    <text x="812" y="160" font-size="18" font-weight="700" fill="#0f172a">Mac 暂未连接</text>
+    <text x="812" y="188" font-size="13" fill="#c22d36">流量已用尽。请更换 KEY</text>
+    <text x="812" y="208" font-size="13" fill="#c22d36">或改用局域网 / 自建服务器</text>
+    <text x="812" y="228" font-size="13" fill="#c22d36">后重新扫码。</text>
+    <rect x="812" y="256" width="160" height="40" rx="10" fill="#2159e5"/>
+    <text x="892" y="281" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">重新连接</text>
+    <rect x="812" y="312" width="292" height="88" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+    <text x="828" y="344" font-size="13" font-weight="700" fill="#0f172a">MacBook-Pro</text>
+    <text x="828" y="366" font-size="12" fill="#c22d36">官方 · 流量已用尽</text>
+    <text x="828" y="384" font-size="11" fill="#64748b">需要在 Mac 更新 KEY 后重扫</text>
+  </g>
+</svg>

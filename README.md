@@ -11,6 +11,8 @@
 
 [Bot 管家](./docs/bot/PRD.md)覆盖账号巡检、额度与配置查询、现场测速和受支持的宿主操作。[Bot 验收矩阵](./docs/bot/ACCEPTANCE.md)
 
+[连接方式](./docs/transport/PRD.md)覆盖局域网、自建 VPS 与官方 KEY 流量包。[设计](./docs/transport/DESIGN.md) · [验收](./docs/transport/ACCEPTANCE.md)
+
 ## 核心文档索引
 
 - **产品需求文档（PRD v1.5）**：[`docs/PRD.md`](./docs/PRD.md)（5 大 Epic、15 条正常业务主流程用户故事）
@@ -20,7 +22,8 @@
 - **1.0.0 发行复核与 TestFlight 实际状态**：[`docs/RELEASE_20261203.md`](./docs/RELEASE_20261203.md)
 - **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（当前分支、安装包下载、实测进度与待办）
 - **远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（从 main 接手继续验收与发布）
-- **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/)
+- **连接方式（局域网 / 自建 / 官方 KEY）**：[`docs/transport/PRD.md`](./docs/transport/PRD.md) · [`DESIGN`](./docs/transport/DESIGN.md) · [`ACCEPTANCE`](./docs/transport/ACCEPTANCE.md)
+- **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/) · 连接方式示意图 [`docs/transport/mockups/`](./docs/transport/mockups/)
 - **iOS / App Store 应用图标**：[`docs/assets/app-icon-1024.png`](./docs/assets/app-icon-1024.png)（1024×1024，无透明通道）
 
 ## 目录结构（Bun Workspaces Monorepo）

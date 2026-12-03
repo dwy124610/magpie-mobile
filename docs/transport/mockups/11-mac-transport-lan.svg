@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="680" fill="#f1f5f9"/>
+  <g filter="url(#shadow)">
+    <rect x="80" y="36" width="1040" height="608" rx="16" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect x="80" y="36" width="200" height="608" rx="16" fill="#1e293b"/>
+    <circle cx="104" cy="60" r="6" fill="#ef4444"/><circle cx="124" cy="60" r="6" fill="#f59e0b"/><circle cx="144" cy="60" r="6" fill="#10b981"/>
+    <text x="104" y="188" font-size="11" font-weight="600" fill="#64748b">PLUGINS</text>
+    <rect x="92" y="202" width="176" height="36" rx="8" fill="#334155"/>
+    <text x="108" y="225" font-size="13" font-weight="600" fill="#ffffff">移动端绑定</text>
+    <circle cx="248" cy="220" r="4.5" fill="#10b981"/>
+
+    <text x="308" y="78" font-size="22" font-weight="700" fill="#0f172a">移动端绑定</text>
+    <rect x="478" y="56" width="268" height="28" rx="14" fill="#dcfce7"/>
+    <circle cx="494" cy="70" r="4.5" fill="#10b981"/>
+    <text x="506" y="74" font-size="12" font-weight="600" fill="#166534">已连接 · 局域网 · 192.168.1.8</text>
+
+    <g filter="url(#cardShadow)">
+      <rect x="308" y="108" width="776" height="292" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="328" y="138" font-size="14" font-weight="700" fill="#0f172a">连接方式</text>
+      <rect x="328" y="152" width="340" height="36" rx="10" fill="#eef3f8"/>
+      <text x="386" y="175" font-size="12" fill="#52647d" text-anchor="middle">官方服务器</text>
+      <text x="498" y="175" font-size="12" fill="#52647d" text-anchor="middle">自建</text>
+      <rect x="556" y="156" width="108" height="28" rx="8" fill="#2159e5"/>
+      <text x="610" y="175" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">局域网</text>
+
+      <text x="328" y="214" font-size="12" font-weight="600" fill="#334155">本机地址</text>
+      <rect x="328" y="224" width="220" height="32" rx="8" fill="#dbeafe" stroke="#2159e5"/>
+      <circle cx="348" cy="240" r="5" fill="#2159e5"/>
+      <text x="362" y="245" font-size="12" font-weight="600" fill="#1e3a8a">192.168.1.8 · Wi-Fi</text>
+      <rect x="328" y="264" width="220" height="32" rx="8" fill="#eef3f8" stroke="#dce4ef"/>
+      <circle cx="348" cy="280" r="5" fill="none" stroke="#94a3b8"/>
+      <text x="362" y="285" font-size="12" fill="#52647d">10.0.0.12 · USB 网卡</text>
+      <text x="568" y="214" font-size="12" font-weight="600" fill="#334155">端口</text>
+      <rect x="568" y="224" width="100" height="32" rx="8" fill="#eef3f8" stroke="#dce4ef"/>
+      <text x="580" y="245" font-size="13" fill="#0f172a">18787</text>
+
+      <text x="700" y="214" font-size="12" font-weight="600" fill="#334155">使用前请确认</text>
+      <text x="700" y="236" font-size="12" fill="#52647d">1. 手机与 Mac 连接同一 Wi-Fi</text>
+      <text x="700" y="256" font-size="12" fill="#52647d">2. 关闭路由器 AP 隔离</text>
+      <text x="700" y="276" font-size="12" fill="#52647d">3. 手机不要使用蜂窝数据</text>
+      <text x="700" y="296" font-size="12" fill="#52647d">4. 允许 Magpie 接受传入连接</text>
+      <rect x="328" y="344" width="140" height="36" rx="9" fill="#2159e5"/>
+      <text x="398" y="367" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">保存连接方式</text>
+      <text x="484" y="366" font-size="12" fill="#64748b">二维码将写入 ws://192.168.1.8:18787</text>
+    </g>
+
+    <g filter="url(#cardShadow)">
+      <rect x="308" y="416" width="380" height="196" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <rect x="423" y="436" width="150" height="118" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+      <rect x="448" y="456" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="5"/>
+      <rect x="520" y="456" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="5"/>
+      <rect x="448" y="516" width="28" height="28" fill="none" stroke="#0f172a" stroke-width="5"/>
+      <text x="498" y="572" font-size="12" fill="#64748b" text-anchor="middle">局域网配对码 · 60 秒</text>
+    </g>
+
+    <g filter="url(#cardShadow)">
+      <rect x="704" y="416" width="380" height="196" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+      <text x="724" y="448" font-size="14" font-weight="700" fill="#0f172a">已授权移动设备 (1)</text>
+      <text x="724" y="484" font-size="13" font-weight="600" fill="#0f172a">iPhone 16 Pro</text>
+      <text x="724" y="506" font-size="12" fill="#10b981">● 同一 Wi-Fi 在线</text>
+      <text x="724" y="528" font-size="12" fill="#64748b">局域网 · 192.168.1.8:18787</text>
+    </g>
+  </g>
+</svg>
