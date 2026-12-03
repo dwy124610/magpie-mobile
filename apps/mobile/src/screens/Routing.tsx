@@ -6,7 +6,8 @@ import { Button, Card, Chip, Field, Label, Section, Segmented, Sheet, usePalette
 import { RoutingGroupEditor } from './RoutingGroupEditor';
 import type { RoutingGroup } from './RoutingGroupEditor';
 import { ChoiceRow } from './ScreenModelPicker';
-import { compactCount, costLabel, dateTimeLabel, durationLabel, shortProjectPath, useScreenAction } from './screenHelpers';
+import { costLabel } from './cost';
+import { compactCount, dateTimeLabel, durationLabel, shortProjectPath, useScreenAction } from './screenHelpers';
 
 const TABS = ['实时请求', '路由状态'] as const;
 const [LIVE, STATE] = TABS;

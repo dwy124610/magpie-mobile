@@ -4,7 +4,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDim
 import type { ScreenProps } from '../screenProps';
 import { Button, Card, Chip, Label, Segmented, Sheet, usePalette } from '../ui';
 import { ChoiceRow } from './ScreenModelPicker';
-import { compactCount, costLabel, dateTimeLabel, useScreenAction } from './screenHelpers';
+import { completeCost, costLabel } from './cost';
+import { compactCount, dateTimeLabel, useScreenAction } from './screenHelpers';
 import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails } from './quotaUsage';
 import type { QuotaAccount, ResetChoice, UsagePeriod } from './quotaUsage';
 
@@ -138,7 +139,8 @@ function UsageTrend({ days, selectedDate, onSelect }: { days: UsageDay[]; select
   const { fontScale } = useWindowDimensions();
   const [showData, setShowData] = useState(false);
   const [width, setWidth] = useState(0);
-  const peak = days.reduce((max, day) => Math.max(max, day.costUsd), 0);
+  const peak = days.reduce((max, day) => Math.max(max, completeCost(day) ?? 0), 0);
+  const hasUnpriced = days.some(day => completeCost(day) === undefined);
   const selected = days.find(day => day.date === selectedDate);
   const minSlotWidth = Math.max(chartSlotWidth, 30 * fontScale);
   const slotWidth = Math.max(minSlotWidth, width / Math.max(days.length, 1));
@@ -151,38 +153,41 @@ function UsageTrend({ days, selectedDate, onSelect }: { days: UsageDay[]; select
     {!days.length ? <Label tone="muted">该周期暂无每日消耗数据。</Label> : <>
       <View accessibilityLiveRegion="polite">
         <Label size={12} tone={selected ? 'text' : 'muted'}>
-          {selected ? `已选 ${selected.date} · ${costLabel(selected.costUsd)} · 再点恢复汇总` : '每日花费（USD） · 点按日期查看当天用量'}
+          {selected ? `已选 ${selected.date} · ${costLabel(completeCost(selected))} · 再点恢复汇总` : '每日花费（USD） · 点按日期查看当天用量'}
         </Label>
       </View>
       <View onLayout={event => setWidth(event.nativeEvent.layout.width)}>
         <ScrollView horizontal showsHorizontalScrollIndicator={scrolls}>
           {days.map(day => {
             const active = day.date === selectedDate;
-            const height = peak > 0 ? day.costUsd / peak * chartHeight : 0;
+            const amount = completeCost(day);
+            const height = amount !== undefined && peak > 0 ? amount / peak * chartHeight : 0;
             return <Pressable key={day.date} testID={`usage-day-${day.date}`} accessibilityRole="button"
-              accessibilityLabel={`${day.date}，花费 ${costLabel(day.costUsd)}`}
+              accessibilityLabel={`${day.date}，${amount === undefined ? costLabel(amount) : `花费 ${costLabel(amount)}`}`}
               accessibilityHint={active ? '恢复周期汇总' : '查看当天用量'} accessibilityState={{ selected: active }}
               onPress={() => onSelect(day.date)} style={({ pressed }) => [styles.chartSlot, { width: slotWidth, opacity: pressed ? 0.75 : 1 }]}>
               <View style={[styles.chartBaseline, { borderBottomColor: p.border }]}>
-                {height > 0 ? <View style={[styles.bar, { height: Math.max(1, height), backgroundColor: active ? p.primary : p.muted, opacity: active ? 1 : 0.72 }]} />
-                  : <View style={[styles.zeroMark, { borderColor: active ? p.primary : p.muted }]} />}
+                {amount === undefined ? <Label size={12} tone={active ? 'primary' : 'muted'}>—</Label>
+                  : height > 0 ? <View style={[styles.bar, { height: Math.max(1, height), backgroundColor: active ? p.primary : p.muted, opacity: active ? 1 : 0.72 }]} />
+                    : <View style={[styles.zeroMark, { borderColor: active ? p.primary : p.muted }]} />}
               </View>
               <Label size={11} tone={active ? 'text' : 'muted'} weight={active ? 'bold' : 'normal'}>{day.date.slice(5).replace('-', '/')}</Label>
             </Pressable>;
           })}
         </ScrollView>
       </View>
+      {hasUnpriced && <Label size={12} tone="muted">— 表示该日金额未计价。</Label>}
       {scrolls && <Label size={12} tone="muted">横向滑动可查看全部日期。</Label>}
     </>}
     {showData && <Sheet title="每日消耗明细" onClose={() => setShowData(false)}>
-      {days.map(day => <ChoiceRow key={day.date} label={day.date} caption={costLabel(day.costUsd)}
+      {days.map(day => <ChoiceRow key={day.date} label={day.date} caption={costLabel(completeCost(day))}
         selected={day.date === selectedDate} testID={`usage-table-day-${day.date}`}
         onPress={() => { onSelect(day.date); setShowData(false); }} />)}
     </Sheet>}
   </Card>;
 }
 
-function Rankings({ title, rows }: { title: string; rows: Array<{ id: string; name: string; tokens: number; costUsd: number }> }) {
+function Rankings({ title, rows }: { title: string; rows: Array<{ id: string; name: string; tokens: number; costUsd: number; costComplete?: boolean }> }) {
   const p = usePalette();
   return <Card>
     <Label weight="bold" size={15}>{title}</Label>
@@ -191,7 +196,7 @@ function Rankings({ title, rows }: { title: string; rows: Array<{ id: string; na
         <Label weight="medium">{index + 1}. {row.name}</Label>
         <Label size={12} tone="muted">{compactCount(row.tokens)} Token</Label>
       </View>
-      <Label weight="medium">{costLabel(row.costUsd)}</Label>
+      <Label weight="medium" tone={row.costComplete ? 'text' : 'muted'}>{costLabel(completeCost(row))}</Label>
     </View>) : <Label tone="muted">暂无消耗记录</Label>}
   </Card>;
 }
@@ -228,11 +233,11 @@ function UsageLedger({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
       </Card>
       <Card style={styles.metric}>
         <Label size={12} tone="muted">{prefix}花费</Label>
-        <Label size={20} weight="bold">{costLabel(details.costUsd)}</Label>
+        <Label size={20} weight="bold" tone={details.costUsd === undefined ? 'muted' : 'text'}>{costLabel(details.costUsd)}</Label>
       </Card>
     </View>
-    <Rankings title="模型消耗排行" rows={details.models.map(row => ({ ...row, id: row.model, name: row.model || '未命名模型' }))} />
-    <Rankings title="Agent 消耗排行" rows={details.agents.map(row => ({ ...row, id: row.agent, name: row.name || '未命名 Agent' }))} />
+    <Rankings title={details.costUsd === undefined ? '模型 Token 排行' : '模型消耗排行'} rows={details.models.map(row => ({ ...row, id: row.model, name: row.model || '未命名模型' }))} />
+    <Rankings title={details.costUsd === undefined ? 'Agent Token 排行' : 'Agent 消耗排行'} rows={details.agents.map(row => ({ ...row, id: row.agent, name: row.name || '未命名 Agent' }))} />
   </>;
 }
 

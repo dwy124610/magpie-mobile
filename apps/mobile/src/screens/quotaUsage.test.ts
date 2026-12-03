@@ -5,22 +5,22 @@ import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsag
 import type { QuotaAccount } from './quotaUsage';
 
 const today: UsageAggregateBucket = {
-  calls: 7, errors: 1, inputTokens: 100, outputTokens: 30, cacheReadTokens: 84, costUsd: 1.85,
-  byModel: [{ model: 'day-model', calls: 7, tokens: 130, costUsd: 1.85 }],
-  byAgent: [{ agent: 'day-agent', name: 'Day Agent', calls: 7, tokens: 130, costUsd: 1.85 }],
+  calls: 7, errors: 1, inputTokens: 100, outputTokens: 30, cacheReadTokens: 84, costUsd: 1.85, costComplete: true,
+  byModel: [{ model: 'day-model', calls: 7, tokens: 130, costUsd: 1.85, costComplete: true }],
+  byAgent: [{ agent: 'day-agent', name: 'Day Agent', calls: 7, tokens: 130, costUsd: 1.85, costComplete: true }],
 };
 const date = '2026-12-01';
 const usage: MagpieStateSnapshot['usage'] = {
   today,
   '7d': {
-    calls: 42, errors: 2, inputTokens: 600, outputTokens: 200, cacheReadTokens: 300, costUsd: 8,
+    calls: 42, errors: 2, inputTokens: 600, outputTokens: 200, cacheReadTokens: 300, costUsd: 8, costComplete: true,
     byModel: [
-      { model: 'low-cost-model', calls: 24, tokens: 600, costUsd: 3 },
-      { model: 'week-model', calls: 18, tokens: 200, costUsd: 5 },
+      { model: 'low-cost-model', calls: 24, tokens: 600, costUsd: 3, costComplete: true },
+      { model: 'week-model', calls: 18, tokens: 200, costUsd: 5, costComplete: true },
     ],
     byAgent: [
-      { agent: 'low-cost-agent', name: 'Low Cost Agent', calls: 24, tokens: 600, costUsd: 3 },
-      { agent: 'week-agent', name: 'Week Agent', calls: 18, tokens: 200, costUsd: 5 },
+      { agent: 'low-cost-agent', name: 'Low Cost Agent', calls: 24, tokens: 600, costUsd: 3, costComplete: true },
+      { agent: 'week-agent', name: 'Week Agent', calls: 18, tokens: 200, costUsd: 5, costComplete: true },
     ],
     dailyBars: [{ ...today, date }],
   },
@@ -46,6 +46,21 @@ describe('usage ledger selection', () => {
     expect(daily.models.map(model => model.model)).toEqual(['day-model']);
     expect(daily.agents.map(agent => agent.name)).toEqual(['Day Agent']);
     expect(usageDetails(usage, '7d', toggleUsageDate(selection, date))).toEqual(period);
+  });
+
+  test('partial spending never appears as a total and selects a token-based ordering', () => {
+    const partial = {
+      ...usage,
+      '7d': { ...usage['7d'], costComplete: false },
+      today: { ...today, costUsd: 0, costComplete: true },
+    };
+    const period = usageDetails(partial, '7d');
+    expect(period.costUsd).toBeUndefined();
+    expect(period.models.map(model => model.model)).toEqual(['low-cost-model', 'week-model']);
+    expect(period.agents.map(agent => agent.agent)).toEqual(['low-cost-agent', 'week-agent']);
+    expect(usageDetails(partial, '7d', date).costUsd).toBe(1.85);
+    expect(usageDetails(partial, 'today').costUsd).toBe(0);
+    expect(usageDetails({ ...usage, today: { ...today, costComplete: undefined } }, 'today').costUsd).toBeUndefined();
   });
 
   test('monthly drilling uses the matching day; today and missing dates stay on their own aggregate', () => {

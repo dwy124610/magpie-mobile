@@ -20,9 +20,9 @@ const day = (offset: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const usage = (calls: number): UsageAggregateBucket => ({
-  calls, errors: 0, inputTokens: calls * 1200, cacheReadTokens: calls * 840, outputTokens: calls * 120, costUsd: calls * 0.02,
-  byModel: [{ model: models[0]!, calls, tokens: calls * 1320, costUsd: calls * 0.02 }],
-  byAgent: [{ agent: 'fixture-agent', name: '测试 Agent', calls, tokens: calls * 1320, costUsd: calls * 0.02 }],
+  calls, errors: 0, inputTokens: calls * 1200, cacheReadTokens: calls * 840, outputTokens: calls * 120, costUsd: calls * 0.02, costComplete: true,
+  byModel: [{ model: models[0]!, calls, tokens: calls * 1320, costUsd: calls * 0.02, costComplete: true }],
+  byAgent: [{ agent: 'fixture-agent', name: '测试 Agent', calls, tokens: calls * 1320, costUsd: calls * 0.02, costComplete: true }],
 });
 
 export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method: string) => {}): MagpieHost {
@@ -47,7 +47,7 @@ export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method:
   const syncProfiles = () => { state.profiles = Array.from(profiles, ([name, item]) => ({ name, active: JSON.stringify(item) === JSON.stringify(agent) })); };
   syncProfiles();
   state.recentSessions = [{ sessionId: 'fixture-recent', agentId: agent.id, agentName: agent.name, projectFolder: 'qa/companion', title: '', model: models[0]!,
-    activeState: 'running', updatedAt: createdAt, totalTokens: 4200, costUsd: 0.08 }];
+    activeState: 'running', updatedAt: createdAt, totalTokens: 4200, costUsd: 0.08, costComplete: true }];
   state.seatHealth = [{ restKey: 'fixture-rest', accountPin: account, providerId: provider, providerName, displayLabel: quota.displayLabel,
     state: 'resting', reason: '429 限流', restUntil: time(240_000), canUnrest: true }];
   state.groupTemplates = [

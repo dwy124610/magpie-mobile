@@ -4,7 +4,8 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import type { ScreenProps } from '../screenProps';
 import { Button, Card, Chip, Field, Label, Section, Segmented, Sheet, usePalette } from '../ui';
 import { ChoiceRow, ModelChoices } from './ScreenModelPicker';
-import { costLabel, dateTimeLabel, shortProjectPath, useScreenAction } from './screenHelpers';
+import { completeCost, costLabel } from './cost';
+import { dateTimeLabel, shortProjectPath, useScreenAction } from './screenHelpers';
 
 type Agent = MagpieStateSnapshot['agents'][number];
 type ModelSlot = { agentId: string; slotId?: string };
@@ -111,7 +112,7 @@ export function Overview({ snapshot, run }: ScreenProps) {
                   <View style={[styles.statusDot, { backgroundColor: running ? p.primary : p.muted }]} />
                   <View style={styles.sessionName}><Label weight="medium">{shortProjectPath(session.projectFolder) || '未命名项目'} · {session.agentName}</Label></View>
                 </View>
-                <Label size={12} weight="medium" tone={running ? 'primary' : 'muted'}>{costLabel(session.costUsd)}</Label>
+                <Label size={12} weight="medium" tone={running && session.costComplete ? 'primary' : 'muted'}>{costLabel(completeCost(session))}</Label>
               </View>
               <Label size={12} tone="muted">{session.model || '模型未知'} · {running ? '进行中' : '空闲'} · {dateTimeLabel(session.updatedAt)}</Label>
             </View>;

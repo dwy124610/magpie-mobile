@@ -49,11 +49,6 @@ export function compactCount(value: number) {
   return String(value);
 }
 
-export function costLabel(value: number) {
-  if (value > 0 && value < 0.0001) return '< $0.0001';
-  return `$${value.toFixed(value > 0 && value < 0.01 ? 4 : 2)}`;
-}
-
 export function durationLabel(ms: number) {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${Number((ms / 1000).toFixed(1))} s`;
 }

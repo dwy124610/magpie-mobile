@@ -1,4 +1,5 @@
 import type { MagpieStateSnapshot, UsageAggregateBucket } from '@magpie-mobile/protocol';
+import { completeCost } from './cost';
 
 export type UsagePeriod = keyof MagpieStateSnapshot['usage'];
 export type QuotaAccount = MagpieStateSnapshot['quotas'][number];
@@ -8,22 +9,23 @@ export function toggleUsageDate(current: string | undefined, date: string) {
   return current === date ? undefined : date;
 }
 
-function byConsumption(a: { costUsd: number; tokens: number; calls: number }, b: typeof a) {
-  return b.costUsd - a.costUsd || b.tokens - a.tokens || b.calls - a.calls;
-}
-
 export function usageDetails(usage: MagpieStateSnapshot['usage'], period: UsagePeriod, selectedDate?: string) {
   const day = period !== 'today' && selectedDate
     ? usage[period].dailyBars.find(({ date }) => date === selectedDate)
     : undefined;
   const bucket: UsageAggregateBucket = day ?? usage[period];
+  const costUsd = completeCost(bucket);
+  function byConsumption(a: UsageAggregateBucket['byModel'][number] | UsageAggregateBucket['byAgent'][number], b: typeof a) {
+    // Partial prices are not comparable across rows. Keep rankings useful by sorting by usage instead.
+    return (costUsd === undefined ? 0 : b.costUsd - a.costUsd) || b.tokens - a.tokens || b.calls - a.calls;
+  }
   return {
     date: day?.date,
     calls: bucket.calls,
     totalTokens: bucket.inputTokens + bucket.outputTokens,
     // The collector includes cached reads in inputTokens.
     cacheHitPercent: bucket.inputTokens > 0 ? 100 * bucket.cacheReadTokens / bucket.inputTokens : undefined,
-    costUsd: bucket.costUsd,
+    costUsd,
     models: [...bucket.byModel].sort(byConsumption),
     agents: [...bucket.byAgent].sort(byConsumption),
   };
