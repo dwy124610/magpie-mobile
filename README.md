@@ -11,6 +11,7 @@
 - **系统与页面详细设计（DESIGN v1.8）**：[`docs/DESIGN.md`](./docs/DESIGN.md)（四包 Monorepo 架构、`magpie.dwy520ryj.xin` 自托管加密中继、`@noble` X25519 + AES-256-GCM 协议、双向 RPC 契约、逐页布局与数据源映射表及全套 UI 示例图）
 - **验收测试与交付标准（ACCEPTANCE v1.8）**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md)（正常主流程双端模拟器验收案例、UI 核查清单、`Command Code Plan` 唯一供应商红线、`magpie.dwy520ryj.xin` 线上部署及 TestFlight / APK 发行标准）
 - **iOS 发布与 TestFlight 配置参数**：[`docs/IOS_RELEASE_CONFIG.md`](./docs/IOS_RELEASE_CONFIG.md)
+- **1.0.0 发行复核与 TestFlight 实际状态**：[`docs/RELEASE_20261203.md`](./docs/RELEASE_20261203.md)
 - **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（当前分支、安装包下载、实测进度与待办）
 - **远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（从 main 接手继续验收与发布）
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/)

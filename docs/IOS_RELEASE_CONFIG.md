@@ -206,4 +206,4 @@ eas submit --platform ios --latest \
 - Profile 已安装到本机 Xcode Provisioning Profiles 目录，含 iOS Distribution + Apple Distribution 两张证书。
 - TestFlight 内部组 `Core Testers` 已创建，账户持有人已加入，构建版本分发为「自动分发 Xcode 构建版本」。
 
-已有签名 IPA；截至 [Air 实测](QA_AIR_20261203.md) 仍未上传。签名与鉴权记录对应当时的机器，换机后如需重签，须确认同一 Distribution 私钥和 Profile 可用。
+已有签名 IPA。TestFlight 最新实际状态见 [1.0.0 发行复核](RELEASE_20261203.md)；[Air 实测](QA_AIR_20261203.md) 保存首次上传前的记录。签名与鉴权记录对应当时的机器，换机后如需重签，须确认同一 Distribution 私钥和 Profile 可用。
