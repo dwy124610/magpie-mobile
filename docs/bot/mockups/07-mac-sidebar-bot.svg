@@ -1,0 +1,108 @@
+<svg viewBox="0 0 920 550" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'SF Pro Text', sans-serif">
+  <rect x="24" y="22" width="880" height="514" rx="18" fill="#0f172a" fill-opacity="0.08"/>
+  <rect x="20" y="16" width="880" height="514" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <rect x="20" y="16" width="196" height="514" rx="16" fill="#1e293b"/>
+  <rect x="200" y="16" width="16" height="514" fill="#1e293b"/>
+
+  <circle cx="44" cy="40" r="6" fill="#ef4444"/>
+  <circle cx="64" cy="40" r="6" fill="#f59e0b"/>
+  <circle cx="84" cy="40" r="6" fill="#10b981"/>
+  <text x="44" y="88" font-size="13" fill="#cbd5e1">Agents</text>
+  <text x="44" y="120" font-size="13" fill="#cbd5e1">Providers</text>
+  <text x="44" y="152" font-size="13" fill="#cbd5e1">Routing</text>
+  <text x="44" y="184" font-size="13" fill="#cbd5e1">Usage</text>
+  <text x="44" y="228" font-size="11" font-weight="600" fill="#64748b">PLUGINS</text>
+  <rect x="32" y="242" width="172" height="36" rx="8" fill="#334155"/>
+  <text x="46" y="265" font-size="13" font-weight="600" fill="#ffffff">移动端绑定</text>
+  <circle cx="190" cy="260" r="4.5" fill="#10b981"/>
+
+  <text x="244" y="56" font-size="20" font-weight="700" fill="#0f172a">移动端绑定</text>
+  <rect x="364" y="34" width="196" height="32" rx="16" fill="#f1f5f9" stroke="#e2e8f0"/>
+  <text x="413" y="54" font-size="12" fill="#64748b" text-anchor="middle">设备绑定</text>
+  <rect x="461" y="37" width="96" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="509" y="54" font-size="12" font-weight="600" fill="#2159e5" text-anchor="middle">✓ Bot 管家</text>
+
+  <rect x="664" y="36" width="208" height="28" rx="14" fill="#dcfce7"/>
+  <circle cx="680" cy="50" r="4.5" fill="#10b981"/>
+  <text x="692" y="54" font-size="12" font-weight="600" fill="#166534">已连接中继 · MacBook-Pro</text>
+
+  <rect x="244" y="80" width="628" height="152" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="264" y="106" font-size="14" font-weight="700" fill="#0f172a">Bot 推理供应商绑定</text>
+  <text x="404" y="106" font-size="11" fill="#64748b">直连本机网关席位 · 自动绕开业务路由组防死锁</text>
+  <text x="772" y="106" font-size="12" font-weight="600" fill="#0f172a">已启用</text>
+  <rect x="816" y="92" width="38" height="20" rx="10" fill="#2159e5"/>
+  <circle cx="844" cy="102" r="8" fill="#ffffff"/>
+
+  <rect x="264" y="120" width="288" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="276" y="138" font-size="11" fill="#64748b">主推理模型（本机已接入供应商）</text>
+  <text x="276" y="160" font-size="12" font-weight="600" fill="#0f172a">commandcode-plan / claude-sonnet-4</text>
+  <text x="538" y="158" font-size="12" fill="#64748b" text-anchor="end">▾</text>
+
+  <rect x="566" y="120" width="288" height="54" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="578" y="138" font-size="11" fill="#64748b">备用兜底模型（遇 429 / 超时自动切换）</text>
+  <text x="578" y="160" font-size="12" font-weight="600" fill="#0f172a">deepseek / deepseek-v4</text>
+  <text x="840" y="158" font-size="12" fill="#64748b" text-anchor="end">▾</text>
+
+  <rect x="264" y="186" width="92" height="32" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="310" y="206" font-size="12" font-weight="600" fill="#1d4ed8" text-anchor="middle">连通自检</text>
+  <rect x="366" y="190" width="184" height="24" rx="12" fill="#d8f9eb"/>
+  <text x="458" y="206" font-size="11" font-weight="600" fill="#077b59" text-anchor="middle">✓ 主模型可用 · 延迟 182ms</text>
+  <rect x="758" y="186" width="96" height="32" rx="8" fill="#2159e5"/>
+  <text x="806" y="206" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">保存配置</text>
+
+  <rect x="244" y="246" width="388" height="264" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="264" y="272" font-size="13" font-weight="700" fill="#0f172a">五大主动巡检规则（纯本地零 Token）</text>
+  <line x1="264" y1="284" x2="614" y2="284" stroke="#f1f5f9" fill="none"/>
+
+  <text x="264" y="308" font-size="12" fill="#0f172a">1. 席位 429 限流与异常冷却提醒</text>
+  <rect x="496" y="294" width="72" height="20" rx="10" fill="#f1f5f9"/>
+  <text x="532" y="308" font-size="10" fill="#475569" text-anchor="middle">实时边沿</text>
+  <rect x="578" y="295" width="34" height="18" rx="9" fill="#2159e5"/>
+  <circle cx="603" cy="304" r="7" fill="#ffffff"/>
+
+  <text x="264" y="346" font-size="12" fill="#0f172a">2. 账号配额见底与耗尽预警</text>
+  <rect x="496" y="332" width="72" height="20" rx="10" fill="#fff3d2"/>
+  <text x="532" y="346" font-size="10" font-weight="600" fill="#925204" text-anchor="middle">90% / 100%</text>
+  <rect x="578" y="333" width="34" height="18" rx="9" fill="#2159e5"/>
+  <circle cx="603" cy="342" r="7" fill="#ffffff"/>
+
+  <text x="264" y="384" font-size="12" fill="#0f172a">3. 窗口快重置余量防浪费提醒</text>
+  <rect x="496" y="370" width="72" height="20" rx="10" fill="#dae8fe"/>
+  <text x="532" y="384" font-size="10" font-weight="600" fill="#2159e5" text-anchor="middle">30m · 70%</text>
+  <rect x="578" y="371" width="34" height="18" rx="9" fill="#2159e5"/>
+  <circle cx="603" cy="380" r="7" fill="#ffffff"/>
+
+  <text x="264" y="422" font-size="12" fill="#0f172a">4. 账号登录过期与重置卡临期</text>
+  <rect x="496" y="408" width="72" height="20" rx="10" fill="#fde8eb"/>
+  <text x="532" y="422" font-size="10" font-weight="600" fill="#c22d36" text-anchor="middle">提前 24h</text>
+  <rect x="578" y="409" width="34" height="18" rx="9" fill="#2159e5"/>
+  <circle cx="603" cy="418" r="7" fill="#ffffff"/>
+
+  <text x="264" y="460" font-size="12" fill="#0f172a">5. 订阅号池每日漏签与失败提醒</text>
+  <rect x="496" y="446" width="72" height="20" rx="10" fill="#f1f5f9"/>
+  <text x="532" y="460" font-size="10" fill="#475569" text-anchor="middle">每日 13:00</text>
+  <rect x="578" y="447" width="34" height="18" rx="9" fill="#2159e5"/>
+  <circle cx="603" cy="456" r="7" fill="#ffffff"/>
+
+  <line x1="264" y1="476" x2="614" y2="476" stroke="#f1f5f9" fill="none"/>
+  <text x="264" y="497" font-size="11" font-weight="600" fill="#077b59">● Mac 桌面系统通知已开启 · 同一窗口周期防抖不刷屏</text>
+
+  <rect x="646" y="246" width="226" height="264" rx="14" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="662" y="272" font-size="13" font-weight="700" fill="#0f172a">最近本机提醒 (3)</text>
+  <line x1="662" y1="284" x2="856" y2="284" stroke="#f1f5f9" fill="none"/>
+
+  <rect x="662" y="294" width="194" height="62" rx="9" fill="#fde8eb"/>
+  <text x="672" y="312" font-size="10" font-weight="700" fill="#c22d36">14:18 · 账号到期失效</text>
+  <text x="672" y="330" font-size="11" font-weight="600" fill="#121b2d">Claude 账号 2 登录已过期</text>
+  <text x="672" y="346" font-size="10" fill="#52647d">仍在轮询池 · 已推至手机</text>
+
+  <rect x="662" y="364" width="194" height="62" rx="9" fill="#fff3d2"/>
+  <text x="672" y="382" font-size="10" font-weight="700" fill="#925204">13:45 · 快重置余量</text>
+  <text x="672" y="400" font-size="11" font-weight="600" fill="#121b2d">CCP 备用号剩 22m 重置</text>
+  <text x="672" y="416" font-size="10" fill="#52647d">5h 窗口仅用 34% · 可排空</text>
+
+  <rect x="662" y="434" width="194" height="62" rx="9" fill="#d8f9eb"/>
+  <text x="672" y="452" font-size="10" font-weight="700" fill="#077b59">13:02 · 每日漏签已处理</text>
+  <text x="672" y="470" font-size="11" font-weight="600" fill="#121b2d">订阅号池今日待签到</text>
+  <text x="672" y="486" font-size="10" fill="#52647d">手机端已一键完成补签</text>
+</svg>
