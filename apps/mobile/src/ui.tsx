@@ -33,11 +33,11 @@ export function Label({ children, tone = 'text', size = 14, weight = 'normal', s
   return <Text numberOfLines={numberOfLines} style={[{ color: p[tone], fontSize: size, fontWeight: weight === 'bold' ? '700' : weight === 'medium' ? '600' : '400' }, style]}>{children}</Text>;
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+export function Card({ children, style, renderToHardwareTextureAndroid }: { children: ReactNode; style?: StyleProp<ViewStyle>; renderToHardwareTextureAndroid?: boolean }) {
   const p = usePalette();
   const isDark = p.bg === dark.bg;
   return (
-    <View style={[styles.card, { backgroundColor: p.surface, borderColor: p.border }, !isDark && styles.cardShadow, style]}>
+    <View renderToHardwareTextureAndroid={renderToHardwareTextureAndroid} style={[styles.card, { backgroundColor: p.surface, borderColor: p.border }, !isDark && styles.cardShadow, style]}>
       {children}
     </View>
   );

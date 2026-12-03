@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { Activity, memo, startTransition, useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { modelName } from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
@@ -70,6 +70,7 @@ function Shell() {
   })));
   const active = state.macs.find(({ macId }) => macId === state.activeMacId);
   const [tab, setTab] = useState<Tab>('控制台');
+  const [preparedTabMacId, setPreparedTabMacId] = useState<string>();
   const [visible, setVisible] = useState(AppState.currentState !== 'background');
   const [routeLive, setRouteLive] = useState(true);
   const [switching, setSwitching] = useState(false);
@@ -84,6 +85,13 @@ function Shell() {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [quotaTrip, setQuotaTrip] = useState<{ accountPin: string; previous: Tab }>();
   const closeBot = useCallback(() => setBotOpen(false), []);
+
+  useEffect(() => {
+    const macId = state.activeMacId;
+    if (Platform.OS !== 'android' || !state.hasSnapshot || !macId) return;
+    const id = requestIdleCallback(() => startTransition(() => setPreparedTabMacId(macId)));
+    return () => cancelIdleCallback(id);
+  }, [state.activeMacId, state.hasSnapshot]);
 
   useEffect(() => {
     setBotOpen(false); setBotMounted(false); setBotAnchor(undefined); setDismissed(new Set()); setQuotaTrip(undefined);
@@ -128,6 +136,8 @@ function Shell() {
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
+  const renderedTabs = Platform.OS === 'android' && active && preparedTabMacId === active.macId
+    ? tabs.filter(item => item !== '实时路由' || item === tab) : [tab];
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
   const { hasExpiredAccount, hasInFlight } = state;
   const alert = state.botSummary?.latestUnreadAlert;
@@ -177,12 +187,14 @@ function Shell() {
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
         </View> : null}
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
-        {state.hasSnapshot ? <PageTransition key={`${active.macId}:${tab}`} style={styles.content}>
-          <View style={styles.content} pointerEvents={online ? 'auto' : 'none'}
-            accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
-            <ScreenContent companion={companion} tab={tab} onLiveChange={setRouteLive} quotaFocus={quotaTrip?.accountPin} />
-          </View>
-        </PageTransition> : <View style={styles.center}>
+        {state.hasSnapshot ? <View key={active.macId} style={styles.content} pointerEvents={online ? 'auto' : 'none'}
+          accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
+          {renderedTabs.map(item => <Activity key={item} mode={tab === item ? 'visible' : 'hidden'}>
+            <PageTransition style={styles.content}>
+              <ScreenContent companion={companion} tab={item} onLiveChange={setRouteLive} quotaFocus={item === '额度用量' ? quotaTrip?.accountPin : undefined} />
+            </PageTransition>
+          </Activity>)}
+        </View> : <View style={styles.center}>
           <EmptyIllustration kind="offline" />
           <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : 'Mac 暂未连接'}</Label>
           <Label tone="muted" style={styles.centerText}>{state.error || (state.status === 'connecting' ? '正在建立端到端加密通道…' : '请确认 Mac 上的 Magpie 正在运行且联网正常。')}</Label>
@@ -198,7 +210,7 @@ function Shell() {
             const showDot = (item === '实时路由' && hasInFlight) || (item === '号池管理' && hasExpiredAccount);
             const dotColor = item === '实时路由' ? p.primary : p.warning;
             return (
-              <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
+              <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
                 testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
                 style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.72 : 1 }]}>
                 <View style={[styles.tabIconPill, activeTab && { backgroundColor: p.primarySoft }]}>

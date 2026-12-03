@@ -52,7 +52,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
   const winTone = firstWindow?.usedPercent !== undefined ? quotaTone(firstWindow.usedPercent) : undefined;
   const statusColor = !account.enabled ? p.muted : account.signInStatus === 'expired' ? p.danger : seat ? p.warning : p.success;
 
-  return <View style={[styles.account, { borderColor: p.border }]}>
+  return <View renderToHardwareTextureAndroid={!expanded} style={[styles.account, { borderColor: p.border }]}>
     <View style={styles.accountRowMain}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
         testID={`accounts-row-toggle-${testID}`} onPress={onToggleExpand}

@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'xin.dwy520ryj.magpie'
+version = '1.0.0'
+
+android {
+  namespace 'xin.dwy520ryj.magpie.qr'
+}
+
+dependencies {
+  implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+  implementation 'com.google.zxing:core:3.5.3'
+}

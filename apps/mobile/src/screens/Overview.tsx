@@ -148,7 +148,7 @@ export function Overview({ snapshot, run }: ScreenProps) {
         {pending && <ActivityIndicator accessibilityLabel="正在同步到 Mac" color={p.primary} />}
       </View>
 
-      <View style={styles.kpiRow}>
+      <View renderToHardwareTextureAndroid style={styles.kpiRow}>
         <StatTile icon="terminal" label="接管 CLI" value={`${counts.connected}/${counts.installed}`}
           sub={counts.unconnected > 0 ? `${counts.unconnected} 未接管` : '全部已接管'} tone="primary"
           right={<RingGauge percent={managedPercent} size={42} strokeWidth={4.5} color={p.primary} label={`${Math.round(managedPercent)}%`} />} />
@@ -254,7 +254,7 @@ const SessionRow = memo(function SessionRow({ session, index, last }: {
 }) {
   const p = usePalette();
   const running = session.activeState === 'running';
-  return <View testID={`overview-session-${index}`}
+  return <View renderToHardwareTextureAndroid={!running} testID={`overview-session-${index}`}
     style={[styles.sessionPanel, { backgroundColor: p.surface, borderColor: p.border },
       index === 0 && styles.sessionFirst, last && styles.sessionLast]}>
     <View style={[styles.sessionRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.border, paddingTop: 10 }]}>
@@ -344,7 +344,7 @@ function AgentCard({ agent, expanded, onToggle, pending, openModel, changeEffort
   }
 
   return <Card style={expanded ? { borderColor: p.primary } : undefined}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+    <Pressable renderToHardwareTextureAndroid={!expanded} accessibilityRole="button" accessibilityState={{ expanded }}
       accessibilityLabel={`${agent.name}，${!agent.installed ? '未安装' : agent.connected ? '网关接管中' : '未接管'}，主模型 ${mainShort}`}
       testID={`overview-agent-toggle-${agent.id}`} onPress={onToggle}
       style={({ pressed }) => [styles.agentHeader, { opacity: pressed ? 0.78 : 1 }]}>

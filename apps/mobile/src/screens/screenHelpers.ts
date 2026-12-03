@@ -10,6 +10,8 @@ export function useScreenAction(run: ScreenProps['run']) {
   const [pending, setPending] = useState(false);
   useEffect(() => {
     mounted.current = true;
+    // A retained tab can finish its write while its effects are detached.
+    setPending(locked.current);
     return () => { mounted.current = false; };
   }, []);
 

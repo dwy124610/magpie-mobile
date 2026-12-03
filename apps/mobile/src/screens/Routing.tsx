@@ -323,7 +323,7 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
 
   if (!rich) {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`${badge.label}，${title}，${servedFull || trace.requestedModel}`}
+      <Pressable renderToHardwareTextureAndroid={trace.status !== 'in_flight'} accessibilityRole="button" accessibilityLabel={`${badge.label}，${title}，${servedFull || trace.requestedModel}`}
         accessibilityHint="查看路由详情" testID={`routing-trace-${trace.routeId}`} onPress={() => onOpen(trace)}
         style={({ pressed }) => [styles.traceCard, {
           borderColor: border, backgroundColor: badge.tone === 'warning' ? p.warningSoft : p.surface, opacity: pressed ? 0.72 : 1,

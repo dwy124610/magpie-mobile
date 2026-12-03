@@ -1,0 +1,4 @@
+{
+  "platforms": ["android"],
+  "android": { "modules": ["xin.dwy520ryj.magpie.qr.MagpieQrModule"] }
+}

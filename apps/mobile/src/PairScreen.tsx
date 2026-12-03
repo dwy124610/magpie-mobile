@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { getStringAsync } from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyIllustration } from './charts';
 import { Icon } from './icons';
+import { PairCamera } from './PairCamera';
 import { BadgePill, Button, Card, Field, Label, usePalette } from './ui';
 
 export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void }) {
@@ -66,9 +67,8 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
       <Card>
         {scanning ? <>
           <View style={[styles.camera, { borderColor: p.border }]}>
-            <CameraView barcodeScannerSettings={{ barcodeTypes: ['qr'] }} facing="back" style={StyleSheet.absoluteFill}
-              onMountError={() => { setScanning(false); setError('无法打开相机，请粘贴配对链接'); }}
-              onBarcodeScanned={({ data }) => void bind(data)} />
+            <PairCamera onRead={data => void bind(data)}
+              onError={() => { setScanning(false); setError('无法打开相机，请粘贴配对链接'); }} />
             <View pointerEvents="none" style={styles.scanFrame} />
           </View>
           <Button label="关闭相机" variant="ghost" onPress={() => setScanning(false)} />

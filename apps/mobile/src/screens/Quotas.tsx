@@ -214,7 +214,7 @@ const QuotaCard = memo(function QuotaCard({ quota, index, disabled, onAutoSpend,
       const identity = formatAccountIdentity(quota);
       const peak = primaryWindowUsage(quota);
       const peakTone = peak ? quotaTone(peak.used) : undefined;
-      return <Card>
+      return <Card renderToHardwareTextureAndroid>
         <View style={styles.quotaHead}>
           <BrandBadge id={quota.providerId} label={quota.providerName} size={38} />
           <View style={styles.copy}>

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View, useAnimatedValue } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './icons';
 
@@ -55,6 +55,7 @@ export function useSlideProgress(visible: boolean) {
 
 export function PageTransition({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const progress = useSlideProgress(true);
+  useEffect(() => () => { if (!cachedReduced) progress.setValue(0); }, [progress]);
   return <Animated.View style={[style, {
     opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }),
     transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
@@ -73,15 +74,19 @@ export function animateExpand(reduced = cachedReduced) {
 
 export function AnimatedChevron({ expanded, size = 16, color }: { expanded: boolean; size?: number; color: string }) {
   const reduced = useReduceMotion();
-  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+  const progress = useAnimatedValue(expanded ? 1 : 0);
+  const previous = useRef(expanded);
   useEffect(() => {
+    const changed = previous.current !== expanded;
+    previous.current = expanded;
     if (reduced) { progress.setValue(expanded ? 1 : 0); return; }
-    Animated.timing(progress, {
-      toValue: expanded ? 1 : 0,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    if (!changed) return;
+    const animation = Animated.timing(progress, {
+      toValue: expanded ? 1 : 0, duration: 220, easing: Easing.out(Easing.cubic),
+      useNativeDriver: true, isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
   }, [expanded, progress, reduced]);
   const rotate = progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
   return (
