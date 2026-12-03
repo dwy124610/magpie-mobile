@@ -153,9 +153,9 @@ export async function executePoolAndPolicy(options: HostOptions, params: ActionP
     }
   } else {
     // General provider/save is an edit form, not a patch. It can implicitly
-    // clear unrelated fields. Persist the entire requested patch in one
-    // replacement of the existing row; native FollowEdits reloads it.
-    return executeProviderFilePolicy(options, id, { routing, weights, limitRestOff, restCapOff });
+    // clear unrelated fields. FollowEdits reloads the one atomic policy edit.
+    const nativeAccount = asObject(existing.account)?.agent === id;
+    return executeProviderFilePolicy(options, id, { nativeAccount, routing, weights, limitRestOff, restCapOff });
   }
   return {};
 }

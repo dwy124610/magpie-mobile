@@ -65,6 +65,7 @@ export function executeProfileDelete(options: HostOptions, { name }: ActionParam
 }
 
 interface ProviderPolicy {
+  nativeAccount: boolean;
   routing?: string;
   weights: { account: HostAccount; weight: number }[];
   limitRestOff?: boolean;
@@ -83,9 +84,10 @@ export function executeProviderFilePolicy(options: HostOptions, id: string, poli
       const stored = nativeField(row, 'id');
       return typeof stored === 'string' && stored.trim().toLowerCase() === id;
     });
-    if (!matches.length) throw new HostError('UNAVAILABLE', '此供应商没有独立保存的配置，无法原子更新这些设置，请在 Mac 上修改');
-    const row = matches[0]!;
-    if (matches.length !== 1 || nativeField(row, 'id') !== id) throw new HostError('CONFLICT', '无法唯一确认本机供应商配置');
+    if (!matches.length && !policy.nativeAccount) throw new HostError('UNAVAILABLE', '此供应商没有独立保存的配置，无法原子更新这些设置，请在 Mac 上修改');
+    // Discovered subscriptions read an ID-only override even before native Magpie has saved one.
+    const row: Row = matches[0] ?? { id };
+    if (matches.length > 1 || nativeField(row, 'id') !== id) throw new HostError('CONFLICT', '无法唯一确认本机供应商配置');
     let changed = false;
     const set = (target: Row, field: string, value: unknown): void => {
       if (nativeField(target, field) === value) return;
@@ -133,6 +135,7 @@ export function executeProviderFilePolicy(options: HostOptions, id: string, poli
         set(row, 'accountWeights', Object.keys(next).length ? next : undefined);
       }
     }
+    if (changed && !matches.length) config.providers = [...rows, row];
     return changed;
   });
 }

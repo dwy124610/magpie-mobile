@@ -415,6 +415,29 @@ test('pool changes use native single-field endpoints and commit valid compound p
   expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(2);
 }));
 
+test('first policy write creates only the discovered subscription override', () => fixture(async ({ options, write, read, respond }) => {
+  const id = 'commandcode-plan';
+  let account: { agent: string } | undefined;
+  respond(() => Response.json({ providers: [{ id, account }] }));
+  const { execute } = createExecutor(unrestricted(options));
+  const pool = (params: Omit<ActionParams<'provider.setPoolAndPolicy'>, 'providerId'>) => execute({ method: 'provider.setPoolAndPolicy', params: { providerId: id, ...params } });
+  const unrelated = { id: provider, sentinel: 'preserve' };
+  write('providers.json', { providers: [unrelated] });
+  await expect(pool({ limitRestOff: true })).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  account = { agent: id };
+  await pool({ limitRestOff: true });
+  expect(read('providers.json')).toEqual({ providers: [unrelated, { id, limitRestOff: true }] });
+  await pool({ restCapOff: true });
+  expect(read('providers.json')).toEqual({ providers: [unrelated, { id, limitRestOff: true, restCap: -1 }] });
+  await pool({ limitRestOff: false, restCapOff: false });
+  expect(read('providers.json')).toEqual({ providers: [unrelated, { id }] });
+  rmSync(join(options.configDir, 'providers.json'));
+  await pool({ limitRestOff: false });
+  expect(existsSync(join(options.configDir, 'providers.json'))).toBe(false);
+  await pool({ restCapOff: true });
+  expect(read('providers.json')).toEqual({ providers: [{ id, restCap: -1 }] });
+}));
+
 test('keyed preset addition sends a single native JSON key, verifies a new ID, and aliases only that key', () => fixture(async ({ options, calls, respond }) => {
   const id = 'fixture-preset';
   const apiKey = 'fake-vendor-key-not-a-real-secret';
