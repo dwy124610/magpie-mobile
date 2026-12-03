@@ -16,6 +16,35 @@ bun test
 - `apps/mobile`：Expo 原生 App。二维码默认指向生产 WSS，配对也支持输入链接。不要打印或截屏尚未使用的配对链接或二维码。
 - 只有宿主必须经代理才能连接线上中继时，才给宿主进程设置 `MAGPIE_MOBILE_RELAY_PROXY`，例如 `http://127.0.0.1:45684`。只接受无凭证的 HTTP(S) 代理地址；未设置时保持直连。此设置只用于插件的 WSS CONNECT，TLS 验证与配对链接的中继域名不变，不能影响本机页面、网关调用或回环 `ws:`。
 
+## npm 发布 Mac 插件
+
+公开包名为 `magpie-plugin-mobile`。构建脚本生成独立 npm 包，将运行依赖、绑定页、第三方许可证和[安装说明](INSTALL.md)打入同一个 tarball。版本号取自 `packages/plugin/package.json`，应用版本和 npm 插件版本可以各自发行。
+
+从要发布的代码构建并预检。下面用首次发行的 `1.0.0` 举例。
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun test
+bun run plugin:pack
+npm publish ./dist/npm/magpie-plugin-mobile-1.0.0.tgz --access public --dry-run
+```
+
+使用持有该 npm 包的账号登录，完成 npm 要求的浏览器授权或双重验证。后续发布前先提升 `packages/plugin/package.json` 的 `version`，然后把命令中的 tarball 文件名换成新版本。
+
+```sh
+npm login --registry=https://registry.npmjs.org
+npm whoami --registry=https://registry.npmjs.org
+npm publish ./dist/npm/magpie-plugin-mobile-1.0.0.tgz --access public
+npm view magpie-plugin-mobile version --registry=https://registry.npmjs.org
+```
+
+发行后用 `magpie plugin add npm:magpie-plugin-mobile` 验证公开安装入口，打开「移动端绑定」并检查能否生成二维码。给用户转发[安装说明](INSTALL.md)，手机端邀请或安装包由发布者另行提供。
+
+维护者可以在 App Store Connect 的 TestFlight 页面核对构建、测试组和外部审核状态。当前构建 `1.0.0 (2)` 只在 `Core Testers` 内部组开放，外部用户需等外部测试审核及邀请。 [TestFlight 管理页](https://appstoreconnect.apple.com/teams/bf1db16a-5532-469a-b1d8-d67973b82f05/apps/6842041094/testflight)
+
+维护者可以从私有交接 Release 下载 `magpie-mobile-release.apk`，核对 SHA-256 为 `a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`，再将 APK 或可访问的链接发给 Android 用户。 [Android 签名包](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)
+
 ## 线上中继
 
 从经过本地协议测试的工作区构建服务器架构的单文件 Bun 可执行程序：
@@ -44,7 +73,8 @@ bun scripts/relay-probe.ts
 
 - 用 `allowedProvider: "commandcode-plan"`（或进程环境变量 `MAGPIE_MOBILE_ONLY_PROVIDER`）限制测试宿主。受限模式只能做能证明无跨供应商副作用的操作。普通 `GET /accounts`、网关配额聚合以及一些 CLI/管理写入看似可过滤，却可能先发现其他登录、更新状态或重算 Agent 目录。受限模式不能用它们补齐缺失功能。
 - 部分原生操作需要宿主明确配置的管理能力。如使用网关 Admin key，只由本地进程通过 `MAGPIE_MOBILE_ADMIN_KEY` 提供，不把凭证放进插件选项、客户端、仓库或终端日志；该 key 不会把仅存在于原生 GUI 的接口变成网关接口。
-- Fast 和解除冷却使用本机原生 Web 桥：默认只读 `web-page.json`，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`；Web trace 没有顶层 PID，且 `trace.mine` 可能包含代理结果，不能用它单独证明当前 Web 进程拥有网关。白名单模式不读取该凭证，也不执行这些接口。
+- 账号启停和改名优先使用显式配置的 Admin key。未配置时，插件使用 Magpie「设置 → 网络与共享 → 浏览器访问」中已开启的本机 Web 接口，通过桌面端的单账号操作修改并核对状态。
+- Fast 和解除冷却也使用本机原生 Web 桥。插件默认从 `web-page.json` 读取配置，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`；Web trace 没有顶层 PID，且 `trace.mine` 可能包含代理结果，不能用它单独证明当前 Web 进程拥有网关。白名单模式不读取该凭证，也不执行这些接口。
 - 没有可安全验收的 `Command Code Plan` 数据形态时，使用全新临时 HOME。模拟器的沙盒结果不替代 `docs/ACCEPTANCE.md` 的真实宿主验收。不要为测试开关账号发现或改动真实 Magpie/Agent 配置，也不要运行无供应商范围的配额刷新。
 
 ```sh

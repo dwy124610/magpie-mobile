@@ -5,6 +5,10 @@
 - **线上专属中继域名**：`magpie.dwy520ryj.xin`（HTTPS + WSS）
 - **iOS Bundle ID / ASC ID**：`xin.dwy520ryj.magpiemobile`（App ID：`6842041094`）
 
+## 安装与配对
+
+[安装 Magpie Mobile](./docs/INSTALL.md)有 Mac 插件的一条命令安装方式，以及 iPhone、Android 手机端的领取和配对步骤。
+
 ## 核心文档索引
 
 - **产品需求文档（PRD v1.5）**：[`docs/PRD.md`](./docs/PRD.md)（5 大 Epic、15 条正常业务主流程用户故事）

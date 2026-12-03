@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "plugin:pack": "bun scripts/package-plugin.ts",
     "relay": "bun run --cwd packages/relay start",
     "mobile": "bun run --cwd apps/mobile start"
   },

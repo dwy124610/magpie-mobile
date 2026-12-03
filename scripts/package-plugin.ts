@@ -1,0 +1,86 @@
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve, sep } from 'node:path';
+import plugin from '../packages/plugin/package.json';
+
+const repo = resolve(import.meta.dir, '..');
+const pluginRoot = join(repo, 'packages', 'plugin');
+const output = join(repo, 'dist', 'npm');
+
+async function copyNotices(packageRoot: string, inputPaths: string[]) {
+  const roots = new Set<string>();
+  for (const path of inputPaths) {
+    const segments = resolve(repo, path).split(sep);
+    const modulesIndex = segments.lastIndexOf('node_modules');
+    const name = segments[modulesIndex + 1];
+    if (modulesIndex < 0 || !name) continue;
+    const end = modulesIndex + (name.startsWith('@') ? 3 : 2);
+    roots.add(segments.slice(0, end).join(sep));
+  }
+
+  const notices = ['# Bundled third-party dependencies', ''];
+  for (const root of [...roots].sort()) {
+    const { name, version } = await Bun.file(join(root, 'package.json')).json() as { name: string; version: string };
+    const files = (await readdir(root)).filter(file => /^(license|notice|copying)/i.test(file)).sort();
+    if (!files.length) throw new Error(`Missing redistribution notices for ${name}@${version}`);
+    const links: string[] = [];
+    for (const file of files) {
+      const filename = `${name.replace(/^@/, '').replace('/', '-')}-${version}-${file}.txt`;
+      await Bun.write(join(packageRoot, 'licenses', filename), Bun.file(join(root, file)));
+      links.push(`[${file}](${filename})`);
+    }
+    notices.push(`- ${name} ${version} (${links.join(', ')})`);
+  }
+  await Bun.write(join(packageRoot, 'licenses', 'README.md'), notices.join('\n') + '\n');
+}
+
+process.chdir(repo);
+const staging = await mkdtemp(join(tmpdir(), 'magpie-mobile-npm-'));
+const packageRoot = join(staging, plugin.name);
+try {
+  const result = await Bun.build({
+    entrypoints: [join(pluginRoot, 'src', 'index.ts')],
+    target: 'bun',
+    format: 'esm',
+    env: 'disable',
+    allowUnresolved: [],
+    metafile: true,
+  });
+  const [entry] = result.outputs;
+  if (!result.success || result.outputs.length !== 1 || !entry || !result.metafile) {
+    throw new Error('Expected one bundled plugin entry point and its build metadata');
+  }
+
+  // Preserve both import.meta.url paths in the bundle. The packaged entry is
+  // two levels below package.json, with the service assets one level above it.
+  await Bun.write(join(packageRoot, 'src', 'host', 'index.js'), entry);
+  await Bun.write(join(packageRoot, 'src', 'index.js'), "export { default } from './host/index.js';\n");
+  await Bun.write(join(packageRoot, 'src', 'hooks.ts'), Bun.file(join(pluginRoot, 'src', 'hooks.ts')));
+  for (const extension of ['html', 'css', 'js']) {
+    const boot = `boot.${extension}`;
+    const page = `page.${extension}`;
+    await Bun.write(join(packageRoot, 'page', boot), Bun.file(join(pluginRoot, 'page', boot)));
+    await Bun.write(join(packageRoot, 'src', 'page', page), Bun.file(join(pluginRoot, 'page', page)));
+  }
+
+  const manifest = {
+    name: plugin.name,
+    version: plugin.version,
+    description: 'Pair the Magpie Mobile companion with Magpie on macOS.',
+    type: plugin.type,
+    main: './src/index.js',
+    magpie: plugin.magpie,
+    publishConfig: { registry: 'https://registry.npmjs.org/', access: 'public' },
+  };
+  await Bun.write(join(packageRoot, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await Bun.write(join(packageRoot, 'README.md'), Bun.file(join(repo, 'docs', 'INSTALL.md')));
+  await copyNotices(packageRoot, Object.keys(result.metafile.inputs));
+
+  await mkdir(output, { recursive: true });
+  const resultPack = Bun.spawnSync(['npm', 'pack', packageRoot, '--pack-destination', output, '--ignore-scripts'], {
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  if (resultPack.exitCode !== 0) throw new Error('npm pack failed');
+} finally {
+  await rm(staging, { recursive: true, force: true });
+}
