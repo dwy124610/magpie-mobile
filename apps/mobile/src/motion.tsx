@@ -101,16 +101,21 @@ export function CollapsibleSection({ expanded, children, style }: {
 }) {
   const reduced = useReduceMotion();
   const anim = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+  const previous = useRef(expanded);
   useEffect(() => {
-    if (!expanded) { anim.setValue(0); return; }
-    if (reduced) { anim.setValue(1); return; }
+    const opening = expanded && !previous.current;
+    previous.current = expanded;
+    if (!opening || reduced) { anim.setValue(expanded ? 1 : 0); return; }
     anim.setValue(0);
-    Animated.timing(anim, {
+    const animation = Animated.timing(anim, {
       toValue: 1,
       duration: 240,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
-    }).start();
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
   }, [expanded, anim, reduced]);
 
   if (!expanded) return null;
@@ -127,8 +132,12 @@ export function StaggeredItem({ index, children, style }: {
 }) {
   const reduced = useReduceMotion();
   const anim = useRef(new Animated.Value(reduced ? 1 : 0)).current;
+  const entered = useRef(false);
   useEffect(() => {
-    if (reduced) { anim.setValue(1); return; }
+    // Returning to a prepared tab reconnects its effects with the rows already expanded.
+    const firstEntry = !entered.current;
+    entered.current = true;
+    if (!firstEntry || reduced) { anim.setValue(1); return; }
     const delay = Math.min(index * 5, 30);
     const timer = Animated.timing(anim, {
       toValue: 1,
