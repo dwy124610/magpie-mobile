@@ -1,12 +1,22 @@
 const { execFileSync } = require('node:child_process');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { AndroidConfig, IOSConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
+const { AndroidConfig, IOSConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod, withInfoPlist, withMainApplication, withXcodeProject } = require('expo/config-plugins');
 
 const fallbackSigning = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]+signingConfigs\.debug\b/m;
 const unsignedRelease = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]*=[ \t]*null\b/m;
 
 module.exports = function withNativeBuild(config) {
+  config = withMainApplication(config, mod => {
+    const { contents } = mod.modResults;
+    const initialized = 'ApplicationLifecycleDispatcher.onApplicationCreate(this)';
+    // Prepare React on its background executor while Android creates the first activity.
+    if (!contents.includes('reactHost.start()')) {
+      if (!contents.includes(initialized)) throw new Error('Expo Android application startup changed; verify React host initialization.');
+      mod.modResults.contents = contents.replace(initialized, `${initialized}\n    reactHost.start()`);
+    }
+    return mod;
+  });
   config = withAndroidManifest(config, mod => {
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     application.$['android:networkSecurityConfig'] = '@xml/magpie_network_security';
