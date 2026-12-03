@@ -79,13 +79,13 @@ function traceItem(options: HostOptions, r: Row, accounts: Accounts, pid: number
     routeId: opaquePin(options, `route\0${pid}\0${id}\0${startedAt}`), startedAt, status, httpStatus,
     agentId, agentName: agentName(agentId), folder: shortFolder(r.folder), requestedModel: ref(r.model) ?? '未知模型',
     servedProvider: chosen?.provider, servedModel: ref(r.served) ?? ref(last?.served) ?? chosen?.model,
-    servedAccountLabel: chosen?.account && accounts.label(chosen.account),
+    servedAccountLabel: chosen?.account && accounts.traceLabel(chosen.account),
     serviceTier: serviceTier(last?.tierServed) ?? serviceTier(last?.tier) ?? serviceTier(r.tier), intentMatched: intent,
     attempts: tries.flatMap((attempt, i) => {
       const info = matched[i]!;
       const status = attempt.done === false ? 'in_flight' : statusCode(attempt.status);
       return status === undefined ? [] : [{ provider: info.provider ?? '未知供应商', model: info.model ?? '未知模型', status,
-        accountLabel: info.account && accounts.label(info.account), reason: reasons.get(str(attempt.fail)) ?? reasons.get(str(row(attempt.rest).why)), ms: number(attempt.ms) }];
+        accountLabel: info.account && accounts.traceLabel(info.account), reason: reasons.get(str(attempt.fail)) ?? reasons.get(str(row(attempt.rest).why)), ms: number(attempt.ms) }];
     }),
     contextWindow: contextWindow(r, cacheReadTokens), ttftMs: number(r.ttft), durationMs: number(r.ms),
     inputTokens: total === undefined ? undefined : Math.max(0, total - (outputTokens ?? 0)),
@@ -119,7 +119,7 @@ export function collectRestingSeats(options: HostOptions, trace: unknown, accoun
     if (!account) return;
     rests.set(key, { at, seat: { restKey: opaquePin(options, `rest\0${key}`), providerId: account.provider,
       accountPin: account.opaquePin, providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account),
-      modelId: ref(rest.model), state: 'resting', reason: reasons.get(str(rest.why)), restUntil,
+      accountHint: accounts.hint(account), modelId: ref(rest.model), state: 'resting', reason: reasons.get(str(rest.why)), restUntil,
       canUnrest: canUnrest && options.allowedProvider === undefined } });
   };
   for (const r of traceRoutes(trace)) {
@@ -147,7 +147,7 @@ export function collectSeatHealth(options: HostOptions, trace: unknown, concurre
     if (!account || resting.has(account.opaquePin)) continue;
     const limit = count(lane.limit);
     seats.push({ restKey: opaquePin(options, `busy\0${account.pin}`), providerId: account.provider, accountPin: account.opaquePin,
-      providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account), state: 'busy', canUnrest: false,
+      providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account), accountHint: accounts.hint(account), state: 'busy', canUnrest: false,
       loadPercent: limit ? Math.min(100, 100 * busy / limit) : undefined });
     resting.add(account.opaquePin);
   }

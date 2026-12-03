@@ -1,10 +1,12 @@
 const $ = (id) => document.getElementById(id);
 const token = document.querySelector('meta[name=bridge-session]').content;
 let pair;
+let pairDurationSec = 60;
 let count;
 let removeId;
 let creating = false;
 let online = false;
+
 async function api(path, method = 'GET', data) {
   const response = await fetch(path, { method, cache: 'no-store', headers: { 'X-Magpie-Bridge': token,
     ...(data ? { 'Content-Type': 'application/json' } : {}) }, ...(data ? { body: JSON.stringify(data) } : {}) });
@@ -12,29 +14,46 @@ async function api(path, method = 'GET', data) {
   if (!response.ok) throw new Error(body.error || '操作未完成');
   return body;
 }
+
+function setPlaceholderText(label) {
+  const textNode = $('qr-placeholder-text');
+  if (textNode) textNode.textContent = label;
+  else $('qr-placeholder').textContent = label;
+}
+
 function clearPair(label = '用手机绑定这台 Mac') {
   pair = undefined;
   $('qr').removeAttribute('src');
   $('qr').hidden = true;
   $('qr-placeholder').hidden = false;
-  $('qr-placeholder').textContent = label;
+  setPlaceholderText(label);
+  $('qr-progress').hidden = true;
+  $('qr-progress').value = 0;
   $('copy').hidden = true;
   $('pair-link').hidden = true;
   $('pair-link').value = '';
   $('expires').textContent = '一次性配对，链接 60 秒内有效';
 }
+
 function updateCountdown() {
   if (!pair) return;
-  const seconds = Math.ceil((Date.parse(pair.expiresAt) - Date.now()) / 1000);
+  const remainingMs = Date.parse(pair.expiresAt) - Date.now();
+  const seconds = Math.ceil(remainingMs / 1000);
   if (seconds <= 0) return clearPair('二维码已过期');
   $('expires').textContent = `${seconds} 秒后失效 · 仅可绑定一次`;
+  const progress = $('qr-progress');
+  progress.hidden = false;
+  progress.max = pairDurationSec;
+  progress.value = Math.max(0, Math.min(pairDurationSec, remainingMs / 1000));
 }
+
 async function create() {
   if (creating || !online) return;
   creating = true;
   $('refresh').disabled = true;
   try {
     pair = await api('api/pair/create', 'POST');
+    pairDurationSec = Math.max(10, Math.ceil((Date.parse(pair.expiresAt) - Date.now()) / 1000));
     $('message').textContent = '';
     $('qr').src = pair.qr;
     $('qr').hidden = false;
@@ -45,27 +64,62 @@ async function create() {
   } catch (error) { $('message').textContent = error.message; }
   finally { creating = false; $('refresh').disabled = !online; }
 }
+
 function dateTime(value) {
   const d = new Date(value);
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
+
+function createPhoneSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '17');
+  svg.setAttribute('height', '17');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.9');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const rect = document.createElementNS(ns, 'rect');
+  rect.setAttribute('x', '6'); rect.setAttribute('y', '2'); rect.setAttribute('width', '12'); rect.setAttribute('height', '20'); rect.setAttribute('rx', '2.4');
+  const dot = document.createElementNS(ns, 'path');
+  dot.setAttribute('d', 'M12 18h.01');
+  svg.append(rect, dot);
+  return svg;
+}
+
 function updateDevices(devices) {
   $('device-title').textContent = `已授权移动设备 (${devices.length})`;
   const root = $('devices');
   root.replaceChildren();
-  if (!devices.length) { root.textContent = '还没有已绑定的设备'; return; }
+  if (!devices.length) {
+    const empty = document.createElement('div');
+    empty.className = 'device-empty';
+    empty.append(createPhoneSvg());
+    const text = document.createElement('span');
+    text.textContent = '还没有已绑定的设备，扫描上方二维码即可添加';
+    empty.append(text);
+    root.append(empty);
+    return;
+  }
   for (const device of devices) {
     const row = document.createElement('div'); row.className = 'device';
+    const left = document.createElement('div'); left.className = 'device-left';
+    const badge = document.createElement('span'); badge.className = device.online ? 'device-badge online' : 'device-badge';
+    badge.append(createPhoneSvg());
     const meta = document.createElement('div'); meta.className = 'device-meta';
     const name = document.createElement('strong'); name.textContent = device.deviceName;
     const time = document.createElement('small'); time.className = device.online ? 'online' : 'muted';
-    time.textContent = device.online ? '● 实时在线' : `上次活跃 ${dateTime(device.lastSeenAt)}`;
+    time.textContent = device.online ? '● 实时在线 · E2EE' : `上次活跃 ${dateTime(device.lastSeenAt)}`;
     const button = document.createElement('button'); button.type = 'button'; button.className = 'danger'; button.textContent = '解绑';
     button.addEventListener('click', () => { removeId = device.mobileId; $('confirm-name').textContent = device.deviceName; $('confirm').returnValue = 'cancel'; $('confirm').showModal(); });
-    meta.append(name, time); row.append(meta, button); root.append(row);
+    meta.append(name, time); left.append(badge, meta); row.append(left, button); root.append(row);
   }
 }
+
 async function status() {
   try {
     const data = await api('api/status');
@@ -82,6 +136,7 @@ async function status() {
     if (firstOnline) void create();
   } catch { $('message').textContent = '绑定服务暂时没有响应'; }
 }
+
 $('refresh').addEventListener('click', create);
 $('copy').addEventListener('click', async () => {
   if (!pair) return;

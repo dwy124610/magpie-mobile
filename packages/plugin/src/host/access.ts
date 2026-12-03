@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HostError } from '../hostContract';
+import { accountIdentity, isMaskedKey } from './collectSafe';
 
 export interface HostOptions {
   configDir: string;
@@ -22,6 +23,7 @@ export interface HostAccount {
   kind: 'account' | 'key';
   label: string;
   user?: string;
+  maskedKey?: string;
   plan?: string;
   on: boolean;
   models: string[];
@@ -78,14 +80,14 @@ export async function readAccounts(options: HostOptions, providerId?: string): P
     if (!provider || !id || pin !== `${provider}/${id}` || (x.kind !== 'account' && x.kind !== 'key') || (providerId && provider !== providerId)) return [];
     const index = (counts.get(provider) ?? 0) + 1;
     counts.set(provider, index);
-    const user = str(x.user);
+    const user = str(x.user).trim();
     const hostLabel = str(x.label).trim();
+    const maskedKey = x.kind === 'key' && isMaskedKey(hostLabel) ? hostLabel : undefined;
     // Magpie documents label as an alias or masked key, but a default account label can be a login.
-    const showLabel = hostLabel !== user && hostLabel !== id && hostLabel.length <= 80 &&
-      !/[@\r\n]|^(?:sk[-_]|eyJ|gh[pousr]_|Bearer\s)|[A-Za-z0-9_\-]{24,}/i.test(hostLabel);
-    const label = (showLabel && hostLabel) || `${x.kind === 'key' ? 'API Key' : '账号'} ${index}`;
+    const alias = hostLabel !== user && hostLabel !== id && !maskedKey ? accountIdentity(hostLabel, 80) : undefined;
+    const label = alias ?? '';
     return [{ provider, id, pin, opaquePin: opaquePin(options, pin), providerName: str(x.providerName) || provider, kind: x.kind,
-      label, user: user || undefined, plan: str(x.plan) || undefined, on: x.on === true,
+      label, user: user || undefined, maskedKey, plan: str(x.plan) || undefined, on: x.on === true,
       models: Array.isArray(x.models) ? x.models.filter((value): value is string => typeof value === 'string' && value.length > 0)
         .map((value) => value.startsWith(`${provider}/`) ? value : `${provider}/${value}`) : [] }];
   });

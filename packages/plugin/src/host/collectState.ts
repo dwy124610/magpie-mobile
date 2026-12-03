@@ -141,7 +141,7 @@ export function collectGroups(file: Row, desktop: Row, accounts: Accounts): Magp
       const target = ref(i < 0 ? raw : raw.slice(0, i));
       if (!target) return;
       const account = i < 0 ? undefined : accounts.identify(target.split('/', 1)[0] ?? '', raw.slice(i + 1));
-      return { target, pinnedAccountPin: account?.opaquePin, pinnedAccountLabel: account && accounts.label(account),
+      return { target, pinnedAccountPin: account?.opaquePin, pinnedAccountLabel: account && accounts.traceLabel(account),
         enabled: !off.has(raw) && (i < 0 || !!account), weight: number(weights[raw]) };
     }
     const strategy = ref(g.routing) ?? 'smart';

@@ -6,18 +6,28 @@ import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
+import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
+import { Icon } from './src/icons';
+import type { IconName } from './src/icons';
+import { PulseDot } from './src/motion';
 import { PairScreen } from './src/PairScreen';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
 import { Quotas } from './src/screens/Quotas';
 import { Routing } from './src/screens/Routing';
 import type { ScreenProps } from './src/screenProps';
-import { Button, Card, Chip, Field, Label, Sheet, usePalette } from './src/ui';
+import { BadgePill, Button, Card, Chip, Field, Label, Sheet, usePalette } from './src/ui';
 
 const options: SecureStore.SecureStoreOptions = { keychainService: 'magpie-mobile', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const tabs = ['控制台', '实时路由', '额度用量', '号池管理'] as const;
 type Tab = typeof tabs[number];
+const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
+  控制台: { icon: 'dashboard', testID: 'tab-overview' },
+  实时路由: { icon: 'activity', testID: 'tab-routing' },
+  额度用量: { icon: 'gauge', testID: 'tab-quotas' },
+  号池管理: { icon: 'layers', testID: 'tab-accounts' },
+};
 
 function Shell() {
   const p = usePalette();
@@ -80,12 +90,15 @@ function Shell() {
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
   const routes = { 控制台: Overview, 实时路由: Routing, 额度用量: Quotas, 号池管理: Accounts };
   const Screen = routes[tab];
+  const hasExpiredAccount = Boolean(state.snapshot?.quotas.some(q => q.signInStatus === 'expired'));
+  const hasInFlight = state.traces.inFlightCount > 0;
 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: p.bg }]}>
     <StatusBar style={p.bg === '#0D1523' ? 'light' : 'dark'} />
     {!state.loaded ? <View style={styles.center}>
+      <EmptyIllustration kind="pair" />
       <Label tone={problem ? 'danger' : 'muted'}>{problem || '正在打开 Magpie…'}</Label>
-      {problem ? <Button label="重试" onPress={() => { setProblem(''); void companion.load().catch(() => setProblem('无法打开本机绑定记录，请重试')); }} /> : null}
+      {problem ? <Button icon="refresh" label="重试" onPress={() => { setProblem(''); void companion.load().catch(() => setProblem('无法打开本机绑定记录，请重试')); }} /> : null}
     </View> : pairing || !active ? <PairScreen key={pairing ? `pair:${initialLink.length}` : 'first-pair'} initialLink={initialLink}
       onCancel={active ? () => { setPairing(false); setInitialLink(''); } : undefined}
       onBind={async (uri) => {
@@ -97,28 +110,46 @@ function Shell() {
           <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
             style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
             <View style={[styles.macPill, { backgroundColor: p.surface, borderColor: p.border }]}>
-              <View style={[styles.dot, { backgroundColor: state.status === 'online' ? p.success : p.muted }]} />
-              <Label size={13} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{active.alias || active.hostname}  ▾</Label>
+              <View style={[styles.macIconWrap, { backgroundColor: state.status === 'online' ? p.successSoft : p.soft }]}>
+                <Icon name="laptop" size={14} color={state.status === 'online' ? p.success : p.muted} />
+              </View>
+              <PulseDot color={state.status === 'online' ? p.success : state.status === 'connecting' ? p.warning : p.muted} active={state.status === 'online'} size={7} />
+              <Label size={13} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{active.alias || active.hostname}</Label>
+              <Icon name="chevron-down" size={14} color={p.muted} />
             </View>
           </Pressable>
+          <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status}
+            tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
         </View>
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
         {screenProps ? <View key={active.macId} style={styles.content}>
           {tab === '实时路由' ? <Routing {...screenProps} onLiveChange={setRouteLive} /> : <Screen {...screenProps} />}
         </View> : <View style={styles.center}>
+          <EmptyIllustration kind="offline" />
           <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : 'Mac 暂未连接'}</Label>
-          <Label tone="muted" style={styles.centerText}>{state.error || (state.status === 'connecting' ? '正在建立加密连接…' : '请确认 Mac 上的 Magpie 正在运行。')}</Label>
-          {state.status !== 'connecting' ? <Button label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" /> : null}
+          <Label tone="muted" style={styles.centerText}>{state.error || (state.status === 'connecting' ? '正在建立端到端加密通道…' : '请确认 Mac 上的 Magpie 正在运行且联网正常。')}</Label>
+          {state.status !== 'connecting' ? <Button icon="refresh" label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" /> : null}
         </View>}
       </View>
-      <View style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 4) }]}>
-        <View accessibilityRole="tablist" style={[styles.tabs, { borderColor: p.border }]}>
-          {tabs.map((item, index) => <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: tab === item }}
-            testID={['tab-overview', 'tab-routing', 'tab-quotas', 'tab-accounts'][index]} onPress={() => { setProblem(''); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
-            style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.7 : 1 }]}>
-            <View style={[styles.dot, { backgroundColor: tab === item ? p.primary : p.muted }]} />
-            <Label size={12} weight={tab === item ? 'bold' : 'normal'} tone={tab === item ? 'primary' : 'muted'}>{item}</Label>
-          </Pressable>)}
+      <View style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {tabs.map((item) => {
+            const activeTab = tab === item;
+            const meta = TAB_META[item];
+            const showDot = (item === '实时路由' && hasInFlight) || (item === '号池管理' && hasExpiredAccount);
+            const dotColor = item === '实时路由' ? p.primary : p.warning;
+            return (
+              <Pressable key={item} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
+                testID={meta.testID} onPress={() => { setProblem(''); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
+                style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.72 : 1 }]}>
+                <View style={[styles.tabIconPill, activeTab && { backgroundColor: p.primarySoft }]}>
+                  <Icon name={meta.icon} size={20} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.15 : 1.75} />
+                  {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: p.surface }]} />}
+                </View>
+                <Label size={11} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
     </>}
@@ -126,22 +157,25 @@ function Shell() {
       {problem ? <Label tone="danger">{problem}</Label> : null}
       {renaming ? <>
         <Field label="备注名" value={alias} onChangeText={setAlias} placeholder="留空使用电脑名称" testID="mac-alias" />
-        <Button label="保存备注" onPress={() => void saveAlias()} testID="mac-alias-save" />
+        <Button icon="check" label="保存备注" onPress={() => void saveAlias()} testID="mac-alias-save" />
         <Button label="返回电脑列表" variant="ghost" onPress={() => { setRenaming(undefined); setProblem(''); }} />
       </> : <>
         {state.macs.map((item, index) => {
           const selected = active.macId === item.macId;
           return <Card key={item.macId} style={selected ? { borderColor: p.primary, backgroundColor: p.primarySoft } : undefined}>
             <View style={styles.machine}>
+              <View style={[styles.machineAvatar, { backgroundColor: selected ? p.primary : p.soft }]}>
+                <Icon name="laptop" size={18} color={selected ? p.onPrimary : p.muted} />
+              </View>
               <Pressable testID={`mac-choice-${index}`} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => void select(item.macId)} style={styles.machineChoice}>
                 <Label weight="bold">{selected ? '✓ ' : ''}{item.alias || item.hostname}</Label>
                 <Label size={12} tone="muted">{selected ? status : '已绑定 · 点击切换'}{item.magpieVersion ? ` · Magpie ${item.magpieVersion}` : ''}</Label>
               </Pressable>
-              <Chip label="改备注" testID={`mac-edit-${index}`} onPress={() => { setRenaming(item.macId); setAlias(item.alias || ''); setProblem(''); }} />
+              <Chip icon="pen" label="改备注" testID={`mac-edit-${index}`} onPress={() => { setRenaming(item.macId); setAlias(item.alias || ''); setProblem(''); }} />
             </View>
           </Card>;
         })}
-        <Button label="＋ 扫码绑定新 Mac" onPress={startPair} testID="mac-pair-another" />
+        <Button icon="qr" label="扫码绑定新 Mac" onPress={startPair} testID="mac-pair-another" />
       </>}
     </Sheet> : null}
   </SafeAreaView>;
@@ -150,13 +184,21 @@ function Shell() {
 export default function App() {
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}><Shell /></SafeAreaProvider>;
 }
+
 const styles = StyleSheet.create({
   root: { flex: 1 }, panel: { flex: 1, width: '100%', maxWidth: 650, alignSelf: 'center' }, content: { flex: 1 },
-  top: { paddingHorizontal: 16, alignItems: 'flex-start', paddingTop: 2 }, macTarget: { minHeight: 44, maxWidth: '100%', justifyContent: 'center' },
-  macPill: { flexDirection: 'row', gap: 7, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
-  dot: { width: 8, height: 8, borderRadius: 5 }, problem: { paddingHorizontal: 16, paddingVertical: 4 },
-  tabWrapper: { borderTopWidth: 1 }, tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row' },
-  tab: { flex: 1, minHeight: 48, justifyContent: 'center', gap: 4, alignItems: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center' },
-  machine: { flexDirection: 'row', alignItems: 'center', gap: 8 }, machineChoice: { flex: 1, gap: 4, justifyContent: 'center', minHeight: 44 },
+  top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  macTarget: { minHeight: 44, flexShrink: 1, justifyContent: 'center' },
+  macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
+  macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  problem: { paddingHorizontal: 16, paddingVertical: 4 },
+  tabWrapper: { borderTopWidth: 1, paddingTop: 6 },
+  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row' },
+  tab: { flex: 1, minHeight: 50, justifyContent: 'center', gap: 3, alignItems: 'center' },
+  tabIconPill: { width: 46, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  tabBadgeDot: { position: 'absolute', top: 3, right: 9, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center', maxWidth: 300 },
+  machine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  machineAvatar: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  machineChoice: { flex: 1, gap: 3, justifyContent: 'center', minHeight: 44 },
 });

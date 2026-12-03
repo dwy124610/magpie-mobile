@@ -3,7 +3,9 @@ import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, View }
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { getStringAsync } from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Card, Field, Label, usePalette } from './ui';
+import { EmptyIllustration } from './charts';
+import { Icon } from './icons';
+import { BadgePill, Button, Card, Field, Label, usePalette } from './ui';
 
 export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void }) {
   const p = usePalette();
@@ -40,10 +42,26 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   }
   return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.root}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.container, { paddingBottom: insets.bottom + 24 }]}>
-      <View style={styles.intro}>
-        <Label tone="primary" size={14} weight="bold">MAGPIE</Label>
-        <Label size={28} weight="bold">连接你的 Mac</Label>
-        <Label tone="muted" size={15}>在电脑的 Magpie 侧边栏打开「移动端绑定」，扫描配对二维码。</Label>
+      <View style={styles.hero}>
+        <EmptyIllustration kind="pair" />
+        <BadgePill icon="shield" label="AES-256-GCM 端到端加密" tone="success" style={{ alignSelf: 'center' }} />
+        <Label size={26} weight="bold" style={styles.center}>连接你的 Mac</Label>
+        <Label tone="muted" size={14} style={styles.center}>在电脑的 Magpie 侧边栏打开「移动端绑定」，扫描配对二维码即可实时掌控。</Label>
+      </View>
+      <View style={styles.stepsRow}>
+        {[
+          { icon: 'laptop' as const, title: '打开侧边栏', desc: '移动端绑定' },
+          { icon: 'qr' as const, title: '扫一次性码', desc: '60 秒安全有效' },
+          { icon: 'shield' as const, title: '加密同步', desc: '仅本人可见' },
+        ].map(step => (
+          <View key={step.title} style={[styles.stepItem, { backgroundColor: p.surface, borderColor: p.border }]}>
+            <View style={[styles.stepIcon, { backgroundColor: p.primarySoft }]}>
+              <Icon name={step.icon} size={15} color={p.primary} />
+            </View>
+            <Label size={12} weight="bold">{step.title}</Label>
+            <Label size={11} tone="muted">{step.desc}</Label>
+          </View>
+        ))}
       </View>
       <Card>
         {scanning ? <>
@@ -54,25 +72,39 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
             <View pointerEvents="none" style={styles.scanFrame} />
           </View>
           <Button label="关闭相机" variant="ghost" onPress={() => setScanning(false)} />
-        </> : <Button label="扫描配对二维码" disabled={working} onPress={() => void scan().catch(() => setError('无法打开相机，请粘贴配对链接'))} testID="pair-camera" />}
+        </> : <Button icon="qr" label="扫描配对二维码" disabled={working} onPress={() => void scan().catch(() => setError('无法打开相机，请粘贴配对链接'))} testID="pair-camera" />}
         {permission?.canAskAgain === false && !permission.granted ? <Button label="打开相机权限设置" variant="ghost" onPress={() => void Linking.openSettings()} /> : null}
       </Card>
       <Card>
-        <Label size={16} weight="bold">粘贴配对链接</Label>
+        <View style={styles.cardHeader}>
+          <View style={[styles.stepIcon, { backgroundColor: p.soft }]}>
+            <Icon name="key" size={15} color={p.primary} />
+          </View>
+          <Label size={15} weight="bold">粘贴配对链接</Label>
+        </View>
         <Field label="配对链接" value={link} onChangeText={setLink} placeholder="magpie-mobile://pair?…" secureTextEntry testID="pair-link" />
         {error ? <Label tone="danger" style={styles.message}>{error}</Label> : null}
         <View style={styles.actions}>
           <View style={{ flex: 1 }}><Button label="从剪贴板粘贴" variant="secondary" onPress={() => void paste()} disabled={working} testID="pair-paste" /></View>
-          <View style={{ flex: 1 }}><Button label={working ? '正在绑定…' : '绑定 Mac'} onPress={() => void bind(link)} disabled={!link.trim() || working} testID="pair-submit" /></View>
+          <View style={{ flex: 1 }}><Button icon="check" label={working ? '正在绑定…' : '绑定 Mac'} onPress={() => void bind(link)} disabled={!link.trim() || working} testID="pair-submit" /></View>
         </View>
       </Card>
       {onCancel ? <Button label="返回" variant="ghost" onPress={onCancel} disabled={working} /> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
 }
+
 const styles = StyleSheet.create({
-  root: { flex: 1 }, container: { paddingHorizontal: 16, paddingTop: 34, alignSelf: 'center', width: '100%', maxWidth: 530, gap: 14 },
-  intro: { gap: 8, marginBottom: 10 }, camera: { height: 234, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
-  scanFrame: { width: 156, height: 156, borderWidth: 2, borderColor: '#FFFFFF', borderRadius: 14 },
-  actions: { flexDirection: 'row', gap: 8 }, message: { paddingVertical: 3 },
+  root: { flex: 1 },
+  container: { paddingHorizontal: 16, paddingTop: 22, alignSelf: 'center', width: '100%', maxWidth: 530, gap: 14 },
+  hero: { alignItems: 'center', gap: 8, marginBottom: 4 },
+  center: { textAlign: 'center' },
+  stepsRow: { flexDirection: 'row', gap: 8 },
+  stepItem: { flex: 1, borderWidth: 1, borderRadius: 12, padding: 10, alignItems: 'center', gap: 4 },
+  stepIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  camera: { height: 234, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 12 },
+  scanFrame: { width: 156, height: 156, borderWidth: 2, borderColor: '#FFFFFF', borderRadius: 16 },
+  actions: { flexDirection: 'row', gap: 8 },
+  message: { paddingVertical: 3 },
 });

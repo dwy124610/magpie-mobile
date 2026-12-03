@@ -1,8 +1,10 @@
 import type { ActionParams, MagpieStateSnapshot, RoutingRuleItem } from '@magpie-mobile/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, BackHandler, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { BrandBadge } from '../icons';
 import type { ScreenProps } from '../screenProps';
 import { Button, Card, Chip, Field, Label, Section, Segmented, Sheet, usePalette } from '../ui';
+import { formatAccountIdentity, strategyMeta } from './accountDisplay';
 import { ChoiceRow, knownModelProvider, ModelChoices } from './ScreenModelPicker';
 import { useScreenAction } from './screenHelpers';
 
@@ -199,8 +201,11 @@ export function RoutingGroupEditor({ group, snapshot, run, onClose }: {
       </Sheet>;
     }
     if (panel?.kind === 'strategy') return <Sheet title="选择兜底策略" onClose={closePanel}>
-      {strategies.map((strategy, index) => <ChoiceRow key={strategy} label={strategy} selected={draft.strategy === strategy}
-        testID={`routing-strategy-${index}`} onPress={() => { update({ strategy }); setPanel(undefined); }} />)}
+      {strategies.map((strategy, index) => {
+        const meta = strategyMeta(strategy);
+        return <ChoiceRow key={strategy} icon="sliders" label={meta.title} caption={meta.description} selected={draft.strategy === strategy}
+          testID={`routing-strategy-${index}`} onPress={() => { update({ strategy }); setPanel(undefined); }} />;
+      })}
     </Sheet>;
     if (panel?.kind === 'intent') {
       if (panel.choosingModel) return <Sheet title="选择意图分类器" onClose={closePanel}>
@@ -246,11 +251,15 @@ export function RoutingGroupEditor({ group, snapshot, run, onClose }: {
         <ChoiceRow label="任意可用账号" selected={!member.pinnedAccountPin} onPress={() => selectPin()} testID="routing-account-any" />
         {quotas.length === 0 && <Label size={13} tone="muted">此模型没有可绑定的同供应商账号。</Label>}
         {quotas.map((quota, i) => {
-          const label = quota.displayLabel || (quota.kind === 'key' ? `密钥 ${i + 1}` : `账号 ${i + 1}`);
-          return <ChoiceRow key={quota.accountPin} label={label} selected={quota.accountPin === member.pinnedAccountPin}
+          const idInfo = formatAccountIdentity(quota);
+          const statusCaption = !quota.enabled ? '已停用' : quota.signInStatus === 'expired' ? '登录已过期' : idInfo.planBadge;
+          const caption = [idInfo.secondary, statusCaption].filter(Boolean).join(' · ') || idInfo.kindLabel;
+          return <ChoiceRow key={quota.accountPin}
+            leading={<BrandBadge id={quota.accountPin} kind={quota.kind === 'key' ? 'key' : 'account'} size={28} />}
+            label={idInfo.primary} selected={quota.accountPin === member.pinnedAccountPin}
             disabled={!quota.enabled || quota.signInStatus === 'expired'}
-            caption={!quota.enabled ? '已停用' : quota.signInStatus === 'expired' ? '登录已过期' : quota.planName}
-            testID={`routing-account-${i}`} onPress={() => selectPin(quota.accountPin, label)} />;
+            caption={caption}
+            testID={`routing-account-${i}`} onPress={() => selectPin(quota.accountPin, idInfo.secondary ? `${idInfo.primary} (${idInfo.secondary})` : idInfo.primary)} />;
         })}
       </Sheet>;
     }
@@ -274,19 +283,21 @@ export function RoutingGroupEditor({ group, snapshot, run, onClose }: {
           onMove={offset => update({ rules: move(draft.rules, index, offset) })} />}
       </Card>)}
       <Button label="+ 添加条件分流规则" variant="secondary" disabled={pending || draft.rules.length >= LIMIT} testID="routing-add-rule" onPress={() => openRule()} />
-      <Section title="兜底轮询池" />
-      <ChoiceRow label={`策略：${draft.strategy}`} disclosure disabled={pending} testID="routing-group-strategy" onPress={() => setPanel({ kind: 'strategy' })} />
-      <ChoiceRow label="意图分流设置" caption={`分类器：${draft.classifierModel || '默认'} · 把握度阈值：${draft.intentSureThreshold === undefined ? '默认' : `${thresholdText(draft.intentSureThreshold)}%`}`}
+      <Section title="兜底轮询池" icon="layers" />
+      <ChoiceRow icon="sliders" label={`策略：${strategyMeta(draft.strategy).title}`} caption={strategyMeta(draft.strategy).description} disclosure disabled={pending} testID="routing-group-strategy" onPress={() => setPanel({ kind: 'strategy' })} />
+      <ChoiceRow icon="sparkles" label="意图分流设置" caption={`分类器：${draft.classifierModel || '默认'} · 把握度阈值：${draft.intentSureThreshold === undefined ? '默认' : `${thresholdText(draft.intentSureThreshold)}%`}`}
         disclosure disabled={pending} testID="routing-group-intent" onPress={() => setPanel({
           kind: 'intent', classifierModel: draft.classifierModel, threshold: thresholdText(draft.intentSureThreshold),
         })} />
       {draft.members.map((member, index) => {
-        const pinLabel = member.pinnedAccountPin && (snapshot.quotas.find(quota => quota.accountPin === member.pinnedAccountPin)?.displayLabel
-          || member.pinnedAccountLabel || '不可用账号');
+        const matchedQuota = member.pinnedAccountPin ? snapshot.quotas.find(quota => quota.accountPin === member.pinnedAccountPin) : undefined;
+        const pinLabel = member.pinnedAccountPin && (matchedQuota
+          ? (() => { const info = formatAccountIdentity(matchedQuota); return info.secondary ? `${info.primary} (${info.secondary})` : info.primary; })()
+          : member.pinnedAccountLabel || '不可用账号');
         return <Card key={member.localKey}>
-          <ChoiceRow label={`${index + 1}. ${member.target}`} caption={member.enabled ? undefined : '已停用'} disclosure disabled={pending}
+          <ChoiceRow icon="cpu" label={`${index + 1}. ${member.target}`} caption={member.enabled ? undefined : '已停用'} disclosure disabled={pending}
             testID={`routing-member-edit-${index}`} onPress={() => setPanel({ kind: 'member', index })} />
-          <ChoiceRow label={pinLabel ? `固定账号：${pinLabel}` : '任意可用账号'} selected={!!pinLabel} disclosure disabled={pending}
+          <ChoiceRow icon="user" label={pinLabel ? `固定账号：${pinLabel}` : '任意可用账号'} selected={!!pinLabel} disclosure disabled={pending}
             testID={`routing-member-account-${index}`} onPress={() => setPanel({ kind: 'account', index })} />
           <OrderButtons index={index} count={draft.members.length} disabled={pending} testID={`routing-member-${index}`}
             onMove={offset => update({ members: move(draft.members, index, offset) })}

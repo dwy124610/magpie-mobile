@@ -35,12 +35,7 @@ export function useScreenAction(run: ScreenProps['run']) {
   return { pending, execute };
 }
 
-export function shortProjectPath(value?: string) {
-  if (!value || value.includes('://') || /[\r\n\t]/.test(value)) return '';
-  return value.split(/[\\/]+/)
-    .filter(part => part && part !== '.' && part !== '..' && part !== '~' && !/^[a-z]:$/i.test(part))
-    .slice(-2).join('/');
-}
+export { shortProjectPath } from './accountDisplay';
 
 export function compactCount(value: number) {
   for (const [scale, suffix] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']] as const) {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
 import type { HostAccount, HostOptions } from './access';
 import { opaquePin } from './access';
-import { array, count, iso, number, percent, ref, refs, row, str, text, unique } from './collectSafe';
+import { accountIdentity, array, count, isMaskedKey, iso, number, percent, ref, refs, row, str, text, unique } from './collectSafe';
 import type { Row } from './collectSafe';
 
 const poolStrategies = ['smart', 'order', 'rotate', 'usage', 'pace', 'weight', 'fast', 'drain', 'pace-drain'];
@@ -55,11 +55,34 @@ export class Accounts {
     }
   }
 
-  label(account: HostAccount): string {
+  customAlias(account: HostAccount): string | undefined {
     const key = this.#keys.get(account.pin);
-    const alias = keyOf(account.label);
-    const label = ![account.user, account.id, account.pin, key?.masked].some((val) => keyOf(val) === alias) && text(account.label, 80);
-    return label || `${account.kind === 'key' ? 'API Key' : '账号'} ${(this.byProvider.get(account.provider)?.indexOf(account) ?? 0) + 1}`;
+    const raw = str(account.label).trim();
+    const alias = keyOf(raw);
+    if (!alias || isMaskedKey(raw) || [account.user, account.id, account.pin, key?.masked, account.maskedKey].some((val) => keyOf(val) === alias)) return;
+    return accountIdentity(raw, 80);
+  }
+
+  hint(account: HostAccount): string | undefined {
+    if (account.kind === 'key') {
+      return accountIdentity(this.#keys.get(account.pin)?.masked ?? account.maskedKey, 80);
+    }
+    return accountIdentity(account.user, 80);
+  }
+
+  label(account: HostAccount): string {
+    return this.customAlias(account) ?? this.hint(account) ??
+      `${account.kind === 'key' ? 'API Key' : '账号'} ${(this.byProvider.get(account.provider)?.indexOf(account) ?? 0) + 1}`;
+  }
+
+  traceLabel(account: HostAccount): string {
+    const alias = this.customAlias(account);
+    const hint = this.hint(account);
+    if (alias && hint && keyOf(alias) !== keyOf(hint)) {
+      const compactHint = hint.length > 36 ? `${hint.slice(0, 16)}…${hint.slice(-14)}` : hint;
+      return `${alias} (${compactHint})`;
+    }
+    return alias ?? hint ?? this.label(account);
   }
 
   providerName(id: string): string {
@@ -149,10 +172,10 @@ export function cachedAccounts(options: HostOptions, config: Row, cache: Row, lo
     const providerName = text(c?.name) ?? text(p.name) ?? provider;
     const models = (c?.off === true || (c?.off === undefined && p.off === true) || c?.noModels === true) ? [] :
       (Array.isArray(c?.models) && c.models.length ? refs(c.models) : array(p.models).map(row).flatMap((m) => m.on === true ? ref(m.id) ?? [] : [])).map((model) => `${provider}/${model}`);
-    const add = (id: string, kind: HostAccount['kind'], on: boolean, label: string, user?: string, plan?: string) => {
+    const add = (id: string, kind: HostAccount['kind'], on: boolean, label: string, user?: string, plan?: string, maskedKey?: string) => {
       if (!id) return;
       const pin = `${provider}/${id}`;
-      result.push({ provider, providerName, id, pin, opaquePin: opaquePin(options, pin), kind, on, label, user, plan, models });
+      result.push({ provider, providerName, id, pin, opaquePin: opaquePin(options, pin), kind, on, label, user, maskedKey, plan, models });
     };
     const account = row(p.account);
     const plugin = plugins.get(provider);
@@ -166,18 +189,18 @@ export function cachedAccounts(options: HostOptions, config: Row, cache: Row, lo
         if (!user) continue;
         // For plugin IDs, AccountIDs uses the provider id (not the label "plugin").
         const id = str(savedLogin(saved, agent, user)?.id) || hash(`magpie login\n${agent}\n${keyOf(user)}`).slice(0, 16);
-        const label = str(row(c?.accountNames ?? p.accountNames)[keyOf(user)]) || user;
+        const label = str(row(c?.accountNames ?? p.accountNames)[keyOf(user)]);
         add(id, 'account', !off && a.on === true && a.paused !== true, label, user, str(a.plan) || undefined);
       }
     } else if (c) {
       for (const k of configuredKeys(c)) {
         const key = str(k.key);
-        if (key) add(hash(key).slice(0, 10), 'key', !off && k.off !== true, str(k.name));
+        if (key) add(hash(key).slice(0, 10), 'key', !off && k.off !== true, str(k.name), undefined, undefined, mask(key));
       }
     } else {
       for (const k of array(p.keyList).map(row)) {
         const id = str(k.id);
-        if (/^[a-f0-9]{10}$/.test(id)) add(id, 'key', !off && k.on === true, str(k.name));
+        if (/^[a-f0-9]{10}$/.test(id)) add(id, 'key', !off && k.on === true, str(k.name), undefined, undefined, str(k.masked) || undefined);
       }
     }
   }
@@ -248,7 +271,7 @@ export function collectQuotas(options: HostOptions, accounts: Accounts, cards: u
       window: ref(card.window), expiresAt: iso(card.until),
     }));
     return { providerId: account.provider, providerName: accounts.providerName(account.provider), accountPin: account.opaquePin,
-      kind: account.kind, displayLabel: accounts.label(account), enabled: account.on, weight: accounts.weight(account),
+      kind: account.kind, displayLabel: accounts.label(account), accountHint: accounts.hint(account), enabled: account.on, weight: accounts.weight(account),
       signInStatus: isExpired ? 'expired' : 'ok', planName: text(source.find((card) => text(card.plan))?.plan) ?? text(account.plan),
       checkin: readCheckin(account, checkins, settings, pluginId, login, now),
       resets: resetsCount === undefined ? undefined : {

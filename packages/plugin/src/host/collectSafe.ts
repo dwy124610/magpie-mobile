@@ -20,9 +20,22 @@ export const iso = (value: unknown): string | undefined => {
 // Only call these on fields that upstream defines as display metadata. They are
 // not (and must not become) a redactor for arbitrary prompts or error bodies.
 const secret = /(?:\bbearer\s|\b(?:sk[-_]|gh[pousr]_|xox[baprs]-|AIza|eyJ|AKIA)[\p{L}\d_.-]+|\b[a-f0-9]{32,}\b|(?:access.?token|api.?key|password|secret)\s*[:=])/iu;
+const maskedKeyPattern = /^(?:[•*]{3,12}|[\p{L}\d_-]{2,6}(?:…|\.{3}|\*{3,})[\p{L}\d_-]{2,6})$/u;
+export function isMaskedKey(value: unknown): boolean {
+  return maskedKeyPattern.test(str(value).trim());
+}
 export function text(value: unknown, limit = 160): string | undefined {
   const s = str(value).trim();
   if (!s || s.length > limit || /[\p{Cc}\p{Cf}@\\]|:\/\/|(?:^|[\s(:])(?:~|\.\.?|[A-Za-z]:)?\/\S/u.test(s) || secret.test(s)) return;
+  return s;
+}
+// Safe account display identifier: allows login emails/usernames and masked API keys
+// (e.g. sk-ab…9f2c), while still rejecting raw keys, OAuth tokens, paths, and control chars.
+export function accountIdentity(value: unknown, limit = 80): string | undefined {
+  const s = str(value).trim();
+  if (!s || s.length > limit || /[\p{Cc}\p{Cf}\\]|:\/\/|(?:^|[\s(:])(?:~|\.\.?|[A-Za-z]:)?\/\S/u.test(s)) return;
+  if (isMaskedKey(s)) return s;
+  if (secret.test(s) || /^[A-Za-z0-9_-]{28,}$/.test(s)) return;
   return s;
 }
 export function ref(value: unknown): string | undefined {

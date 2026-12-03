@@ -43,6 +43,17 @@ describe('cross-platform protocol', () => {
     }
   });
 
+  test('keeps v1 accountHint optional for forward and backward compatibility', () => {
+    const quota = {
+      providerId: 'openai', providerName: 'OpenAI', accountPin: 'pin-1', kind: 'account' as const,
+      displayLabel: '主力号', enabled: true, signInStatus: 'ok' as const, windows: [],
+    };
+    const oldQuota = snapshotPatchSchema.shape.quotas.unwrap().element.omit({ accountHint: true });
+    expect(oldQuota.parse({ ...quota, accountHint: 'alice@example.com' })).toEqual(quota);
+    expect(snapshotPatchSchema.parse({ quotas: [{ ...quota, accountHint: 'alice@example.com' }] }).quotas?.[0]?.accountHint).toBe('alice@example.com');
+    expect(snapshotPatchSchema.parse({ quotas: [quota] }).quotas?.[0]?.accountHint).toBeUndefined();
+  });
+
   test('validates allowed phone-to-Mac actions by method', () => {
     const changes = { providerId: 'example', accountWeights: { seat: 2 }, limitRestOff: false };
     expect(parseAction('provider.setPoolAndPolicy', changes)).toEqual({ method: 'provider.setPoolAndPolicy', params: changes });

@@ -47,7 +47,7 @@ export const usageDaySchema = usageBucketSchema.extend({ date: z.iso.date() });
 const usagePeriodSchema = usageBucketSchema.extend({ dailyBars: z.array(usageDaySchema) });
 export const quotaSchema = z.object({
   providerId: id, providerName: label, accountPin: id, kind: z.enum(['account', 'key']),
-  displayLabel: label, enabled: z.boolean(), weight: value.optional(), signInStatus: z.enum(['ok', 'expired']),
+  displayLabel: label, accountHint: label.optional(), enabled: z.boolean(), weight: value.optional(), signInStatus: z.enum(['ok', 'expired']),
   planName: label.optional(),
   checkin: z.object({ enabled: z.boolean(), checkedInToday: z.boolean(), streakDays: count.optional(), lastMessage: label.optional() }).optional(),
   resets: z.object({
@@ -68,7 +68,7 @@ export const snapshotSchema = z.object({
     activeState: z.enum(['running', 'idle']), updatedAt: timestamp, totalTokens: count, ...costFields,
   })).max(20),
   seatHealth: z.array(z.object({
-    restKey: id, accountPin: id, providerId: id, providerName: label, displayLabel: label, modelId: id.optional(),
+    restKey: id, accountPin: id, providerId: id, providerName: label, displayLabel: label, accountHint: label.optional(), modelId: id.optional(),
     state: z.enum(['resting', 'busy']), reason: label.optional(), restUntil: timestamp.optional(),
     loadPercent: pct.optional(), canUnrest: z.boolean(),
   })),

@@ -15,11 +15,17 @@ export EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 COCOAPODS_DISABLE_STATS=true
 command -v xcodebuild >/dev/null || fail 'Install Xcode and select its developer directory.'
 command -v pod >/dev/null || fail 'Install CocoaPods and make pod available on PATH.'
 
+signing_identity=""
 if [[ "$mode" == release ]]; then
   profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision"
   [[ -r "$profile" ]] || fail 'The documented App Store provisioning profile is not installed.'
-  security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null \
-    || fail 'The existing iOS Distribution signing identity is not available.'
+  if security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then
+    signing_identity='iPhone Distribution'
+  elif security find-identity -v -p codesigning 2>/dev/null | grep -E 'Apple Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then
+    signing_identity='Apple Distribution'
+  else
+    fail 'The existing iOS Distribution signing identity is not available.'
+  fi
 fi
 
 if [[ ! -e ios ]]; then
@@ -45,11 +51,14 @@ else
   out="$(mktemp -d "$out_dir/build-$2.XXXXXX")"
   archive="$out/$scheme.xcarchive"
   xcodebuild "${common[@]}" -destination 'generic/platform=iOS' -derivedDataPath "$app_dir/build/ios/device" \
-    -archivePath "$archive" "CURRENT_PROJECT_VERSION=$2" archive
+    -archivePath "$archive" "CURRENT_PROJECT_VERSION=$2" "CODE_SIGN_IDENTITY=$signing_identity" archive
   actual_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$archive/Products/Applications/$scheme.app/Info.plist")"
   [[ "$actual_build" == "$2" ]] || fail 'Archive build number mismatch; the archive was not exported.'
+  export_plist="$out/export-options.plist"
+  cp "$app_dir/scripts/ios-export-options.plist" "$export_plist"
+  /usr/libexec/PlistBuddy -c "Set :signingCertificate $signing_identity" "$export_plist"
   xcodebuild -quiet -exportArchive -archivePath "$archive" -exportPath "$out/export" \
-    -exportOptionsPlist "$app_dir/scripts/ios-export-options.plist"
+    -exportOptionsPlist "$export_plist"
   shopt -s nullglob
   ipas=("$out/export/"*.ipa)
   (( ${#ipas[@]} == 1 )) || fail 'Xcode did not export exactly one IPA.'

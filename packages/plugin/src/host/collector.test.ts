@@ -95,13 +95,14 @@ async function isolated(run: (ctx: { options: HostOptions; calls: string[]; put:
 
 function noPrivateValues(value: unknown) {
   const wire = JSON.stringify(value);
-  for (const sensitive of [...privateValues, commandUser, codexUser, commandPin, codexPin, 'seat1']) expect(wire).not.toContain(sensitive);
+  for (const sensitive of [...privateValues, commandPin, codexPin, 'seat1']) expect(wire).not.toContain(sensitive);
 }
 
 test('collector emits only sanitized, protocol-valid live and cached projections', () => isolated(async ({ options, respond, put, calls }) => {
   respond('/v1/magpie/accounts?models=1', { object: 'list', data: [
     { provider: command, id: commandPin.split('/')[1], pin: commandPin, user: commandUser, label: 'Work seat', kind: 'account', on: true, models: ['small'] },
     { provider: 'codex', id: codexPin.split('/')[1], pin: codexPin, user: codexUser, label: codexUser, kind: 'account', on: true, models: ['large'] },
+    { provider: 'openai', id: '0123456789', pin: 'openai/0123456789', label: 'sk-f…port', kind: 'key', on: true, models: ['gpt-5'] },
   ] });
   respond('/v1/magpie/agent-models', { agents: { codex: { model: commandModel } } });
   respond('/v1/magpie/quotas?kept=1', { object: 'list', data: [
@@ -129,24 +130,25 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect(state.recentSessions[0]).toMatchObject({ title: '', projectFolder: 'work/demo', activeState: 'running', totalTokens: 170,
     costUsd: 0, costComplete: false });
   expect(state.providers[0]).toMatchObject({ providerId: command, poolStrategy: 'weight', limitRestOff: true, restCapOff: true, accountCount: 1 });
-  expect(state.routingGroups[0]).toMatchObject({ id: 'work', intentSureThreshold: 0.6, members: [expect.objectContaining({ target: commandModel, pinnedAccountLabel: 'Work seat', pinnedAccountPin: opaquePin(options, commandPin) })],
+  expect(state.routingGroups[0]).toMatchObject({ id: 'work', intentSureThreshold: 0.6, members: [expect.objectContaining({ target: commandModel, pinnedAccountLabel: `Work seat (${commandUser})`, pinnedAccountPin: opaquePin(options, commandPin) })],
     rules: [expect.objectContaining({ id: '1', targetModel: commandModel, intent: 'quick fix', hasImage: true, minContextTokens: 100 })] });
   expect(state.providerPresets.map((p) => [p.id, p.authKind])).toEqual([['openai', 'api_key'], [command, 'browser_oauth_mac_only']]);
-  expect(state.quotas[0]).toMatchObject({ accountPin: opaquePin(options, commandPin), displayLabel: 'Work seat', weight: 2,
+  expect(state.quotas[0]).toMatchObject({ accountPin: opaquePin(options, commandPin), displayLabel: 'Work seat', accountHint: commandUser, weight: 2,
     checkin: { enabled: true, checkedInToday: true, streakDays: 2, lastMessage: '已签到' } });
   expect(state.quotas[0]?.windows.map((w) => w.usedPercent)).toEqual([24.5, undefined, undefined, undefined]);
   expect(state.quotas[0]?.windows[0]?.displayText).toBe('25 / 100');
   expect(state.quotas[0]?.windows[1]?.aside).toBe(true);
-  expect(state.quotas[1]).toMatchObject({ signInStatus: 'expired', windows: [], resets: { count: 2, byWindow: true, team: 2, weekly: 2, autoSpendExpiring: true } });
-  expect(state.seatHealth.find((s) => s.state === 'resting')).toMatchObject({ accountPin: opaquePin(options, commandPin), modelId: 'small', restUntil: until, canUnrest: false });
-  expect(state.seatHealth.find((s) => s.state === 'busy')).toMatchObject({ accountPin: opaquePin(options, codexPin), loadPercent: 50 });
+  expect(state.quotas[1]).toMatchObject({ displayLabel: codexUser, accountHint: codexUser, signInStatus: 'expired', windows: [], resets: { count: 2, byWindow: true, team: 2, weekly: 2, autoSpendExpiring: true } });
+  expect(state.quotas[2]).toMatchObject({ providerId: 'openai', kind: 'key', displayLabel: 'sk-f…port', accountHint: 'sk-f…port' });
+  expect(state.seatHealth.find((s) => s.state === 'resting')).toMatchObject({ accountPin: opaquePin(options, commandPin), displayLabel: 'Work seat', accountHint: commandUser, modelId: 'small', restUntil: until, canUnrest: false });
+  expect(state.seatHealth.find((s) => s.state === 'busy')).toMatchObject({ accountPin: opaquePin(options, codexPin), displayLabel: codexUser, accountHint: codexUser, loadPercent: 50 });
   expect(state.seatHealth).toHaveLength(2);
   const batch = traceBatchSchema.parse(await host.traces());
   expect(batch.items[0]).toMatchObject({ status: 'ok', agentId: 'codex', folder: 'work/demo', requestedModel: commandModel, servedProvider: 'codex',
-    servedModel: 'large-1', servedAccountLabel: '账号 1', serviceTier: 'ultrafast', intentMatched: 'quick fix', durationMs: 201, ttftMs: 80,
+    servedModel: 'large-1', servedAccountLabel: codexUser, serviceTier: 'ultrafast', intentMatched: 'quick fix', durationMs: 201, ttftMs: 80,
     inputTokens: 150, outputTokens: 20, cacheReadTokens: 40, maskedCount: 3,
     contextWindow: { usedTokens: 150, limitTokens: 9000, systemTokens: 15, toolsTokens: 15, historyTokens: 120, cachedTokens: 40 },
-    attempts: [expect.objectContaining({ provider: command, accountLabel: 'Work seat', status: 429, reason: '额度用尽' }), expect.objectContaining({ provider: 'codex', status: 200 })] });
+    attempts: [expect.objectContaining({ provider: command, accountLabel: `Work seat (${commandUser})`, status: 429, reason: '额度用尽' }), expect.objectContaining({ provider: 'codex', accountLabel: codexUser, status: 200 })] });
   noPrivateValues(state);
   noPrivateValues(batch);
   expect(calls.filter((c) => c === 'GET /v1/magpie/accounts?models=1')).toHaveLength(1);
