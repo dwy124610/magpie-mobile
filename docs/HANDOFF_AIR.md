@@ -5,14 +5,15 @@
 ## 1. 代码与附件
 
 - 私有仓库：`dwy124610/magpie-mobile`。
-- 接手分支：`implement/mobile-companion`。`main` 未合并本分支，Air 必须检出该分支。
+- 接手分支：`main`。按用户后续要求，开发分支的全部成果已合入主分支；原 `implement/mobile-companion` 保留。合入主分支不代表正式验收或发布通过。
+- 远端 Agent 启动提示词：[REMOTE_AGENT_PROMPT.md](REMOTE_AGENT_PROMPT.md)。
 - 本轮插件实现提交：`4ae9ab1`（原生有效费用、累计会话、本机 Web 动作与审查修正）。协议、移动端、生产中继和此前验收记录的模块提交均在此分支历史中。
-- 交接附件：[私有 Release / handoff-air-20261203](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)。标为预发布交接快照，不代表 App Store 或 TestFlight 发布。
+- 交接附件：[私有 Release / handoff-air-20261203](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)。该 tag 固定于交接快照 `aae5e24`，不移动；最新接手说明与代码以 `main` 为准。标为预发布交接快照，不代表 App Store 或 TestFlight 发布。
 
 在 Air 登录有该私有仓库权限的 GitHub 账号后：
 
 ```sh
-gh repo clone dwy124610/magpie-mobile -- --branch implement/mobile-companion
+gh repo clone dwy124610/magpie-mobile -- --branch main
 cd magpie-mobile
 bun install --frozen-lockfile
 bun run typecheck
@@ -22,7 +23,7 @@ gh release download handoff-air-20261203 \
 (cd dist/handoff && shasum -a 256 -c SHA256SUMS)
 ```
 
-已有仓库时，先保护 Air 的本地修改，再 fetch 并切到 `origin/implement/mobile-companion`；不要将旧 `main` 当作本次成果。
+已有仓库时，先保护 Air 的本地修改，再 fetch 并同步 `origin/main`；不要停留在旧机合并前的本地 `main`。
 
 | 附件 | 用途与限制 |
 | --- | --- |
@@ -63,7 +64,7 @@ IPA SHA-256：`1754605f5b49c379c160e94605a7fa49bae3efe8b9b2457bbc9631b378305b0c`
 2. **TC-05 / TC-09**：补 iOS 实际费用的会话 → 三周期账单 → 单日下钻/恢复 → 重启在线读回；必要时只对同一 Command Code Plan 测试会话发第二笔短请求，证明累计费用区别于最后一次 trace。
 3. **TC-03**：补双向同步不超过 1 秒的真实测量。之前含自动化开销的观测没有证明该门槛。当前真实 CCP 模型未声明 Fast；新增本机 Web 桥目前只有源码与本地 HTTP 契约证据，尚无真实原生 Fast 写入或解除冷却成功证据。缺少的数据形态必须在另一个独立 HOME 构造，不得伪造订阅能力。
 4. **TC-08 / TC-10**：保留真实配额刷新证据；签到、重置卡、粘贴新 Key 使用独立沙盒，补 iOS 备注/双开关完整往返和策略数据形态验证。不能改动任何其他真实供应商。
-5. 对照 `docs/ACCEPTANCE.md` 逐项核对剩余 TC、UI、安全与发布门禁，补证据。通过全部正式门禁后，再按 `docs/IOS_RELEASE_CONFIG.md` 上传 TestFlight，并完成最终 `origin/main` 交付。
+5. 对照 `docs/ACCEPTANCE.md` 逐项核对剩余 TC、UI、安全与发布门禁，补证据。通过全部正式门禁后，再按 `docs/IOS_RELEASE_CONFIG.md` 上传 TestFlight，将后续修正与实测记录按模块提交并交付至 `origin/main`。
 
 当前用量缓存为 10 秒；活跃日按 `YYYY-MM-DD..YYYY-MM-DD` 查询并校验 period 回显，裸日期会在原生静默退到 30 天。费用排行缓存还跟踪 `usageAliases`。这些宿主契约已通过针对性回归，不要退回从 JSONL/trace 猜测原生计算金额。
 

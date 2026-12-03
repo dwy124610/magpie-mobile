@@ -12,6 +12,7 @@
 - **验收测试与交付标准（ACCEPTANCE v1.8）**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md)（正常主流程双端模拟器验收案例、UI 核查清单、`Command Code Plan` 唯一供应商红线、`magpie.dwy520ryj.xin` 线上部署及 TestFlight / APK 发行标准）
 - **iOS 发布与 TestFlight 配置参数**：[`docs/IOS_RELEASE_CONFIG.md`](./docs/IOS_RELEASE_CONFIG.md)
 - **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（当前分支、安装包下载、实测进度与待办）
+- **远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（从 main 接手继续验收与发布）
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/)
 - **iOS / App Store 应用图标**：[`docs/assets/app-icon-1024.png`](./docs/assets/app-icon-1024.png)（1024×1024，无透明通道）
 
