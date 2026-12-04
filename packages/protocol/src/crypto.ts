@@ -23,6 +23,10 @@ export const macIdForKey = (publicKey: string): string => encode(sha256(tagged('
 
 export function deriveSessionKey(privateKey: string, peerKey: string, macId: string, mobileId: string): Uint8Array {
   const shared = x25519.getSharedSecret(decode(privateKey), decode(peerKey));
+  return sessionKeyFromShared(shared, macId, mobileId);
+}
+
+export function sessionKeyFromShared(shared: Uint8Array, macId: string, mobileId: string): Uint8Array {
   return hkdf(sha256, shared, undefined, tagged('session', macId, mobileId), 32);
 }
 

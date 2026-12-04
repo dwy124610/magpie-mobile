@@ -1,13 +1,14 @@
 import {
-  MAX_ENVELOPE_BYTES, botResultMatches, channelReadySchema, decrypt, deriveSessionKey, encrypt, envelopeSchema, isBotMethod, pairAcceptedSchema,
+  MAX_ENVELOPE_BYTES, botResultMatches, channelReadySchema, decrypt, encrypt, envelopeSchema, isBotMethod, pairAcceptedSchema,
   pairClaimSchema, pairProof, pairWelcomeSchema, parseAction, parsePairUri, randomId, randomSecret, relayClaimToken,
-  relayControlSchema, relayHttp, rpcEventSchema, rpcReplySchema, webRandom, xPublicKey,
+  relayControlSchema, relayHttp, rpcEventSchema, rpcReplySchema, webRandom,
 } from '@magpie-mobile/protocol';
 import type {
   ActionMethod, ActionParams, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcEvent, RpcReply, RpcResult, TraceBatch,
 } from '@magpie-mobile/protocol';
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
+import { deriveSessionKey, xPublicKey } from './keyAgreement';
 import { mergeTraces, shareUnchanged } from './reconcile';
 import { mergeBotCursor, mergeBotState, reduceBotEvent } from './bot/session';
 import { CompanionVault, VAULT_ERROR, metadata } from './companionVault';
@@ -43,6 +44,8 @@ type Session = {
 };
 
 const emptyTraces = (): TraceBatch => ({ inFlightCount: 0, items: [] });
+// Generating a validator on first use stalls Hermes on full snapshots.
+const snapshotParse = { jitless: true };
 const connectTimeout = 12_000;
 // Allow the host deadline plus one snapshot read. Keep short connection
 // operations bounded separately by connectTimeout.
@@ -218,10 +221,10 @@ export class Companion {
       const { macId, relay, otp, pub } = link;
       const privateKey = randomSecret(this.random);
       const device = {
-        mobileId: randomId(this.random), mobilePubKey: xPublicKey(privateKey),
+        mobileId: randomId(this.random), mobilePubKey: await xPublicKey(privateKey),
         deviceName: deviceName.trim().slice(0, 80).trim() || '手机',
       };
-      key = deriveSessionKey(privateKey, pub, macId, device.mobileId);
+      key = await deriveSessionKey(privateKey, pub, macId, device.mobileId);
       // Only the derived claim token and device-bound proof go over HTTP, never the QR secret.
       const claim = pairClaimSchema.parse({ macId, otp: relayClaimToken(otp), ...device, proof: pairProof(otp, macId, device) });
       const response = await fetch(`${relayHttp(relay)}/pair/claim`, {
@@ -230,7 +233,7 @@ export class Companion {
       });
       if (!response.ok) throw new Error();
       const { encryptedWelcome } = pairAcceptedSchema.parse(await response.json());
-      const { accessToken, snapshot } = pairWelcomeSchema.parse(await this.openFrame(key, encryptedWelcome, macId, device.mobileId));
+      const { accessToken, snapshot } = pairWelcomeSchema.parse(await this.openFrame(key, encryptedWelcome, macId, device.mobileId), snapshotParse);
       if (snapshot.macInfo.macId !== macId) throw new Error();
       return {
         macId, relay, mobileId: device.mobileId, privateKey, macPublicKey: pub, accessToken,
@@ -274,7 +277,9 @@ export class Companion {
       if (this.session !== session) return;
       if (!record) throw new Error(VAULT_ERROR);
       const { macId, mobileId, relay, privateKey, macPublicKey, accessToken } = record;
-      session.peer = { mobileId, key: deriveSessionKey(privateKey, macPublicKey, macId, mobileId) };
+      const key = await deriveSessionKey(privateKey, macPublicKey, macId, mobileId);
+      if (this.session !== session) { key.fill(0); return; }
+      session.peer = { mobileId, key };
       this.attachSocket(session, `${relay}/ws/mobile/${macId}`, accessToken, mobileId);
     } catch {
       this.disconnect(session, offline);
@@ -333,7 +338,7 @@ export class Companion {
       return;
     }
     if (!data || typeof data !== 'object' || !('kind' in data)) return;
-    const parsed = data.kind === 'event' ? rpcEventSchema.safeParse(data) : rpcReplySchema.safeParse(data);
+    const parsed = data.kind === 'event' ? rpcEventSchema.safeParse(data, snapshotParse) : rpcReplySchema.safeParse(data, snapshotParse);
     if (!parsed.success) return;
     const frame = parsed.data;
     if (frame.channel !== channel.id || frame.seq !== channel.inbound + 1) return;

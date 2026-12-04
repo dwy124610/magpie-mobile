@@ -48,6 +48,7 @@ function fixture() {
   const a = makeMac('工作台');
   const b = makeMac('便携 Mac');
   const macs = [a, b];
+  let upgrades = 0;
   const server = Bun.serve<Mac>({
     hostname: '127.0.0.1', port: 0,
     async fetch(request, service) {
@@ -67,7 +68,7 @@ function fixture() {
         }) });
       }
       const mac = macs.find(({ macId }) => path === `/ws/mobile/${macId}`);
-      if (mac && service.upgrade(request, { data: mac })) return;
+      if (mac && service.upgrade(request, { data: mac })) { upgrades++; return; }
       return new Response(null, { status: 404 });
     },
     websocket: {
@@ -112,7 +113,7 @@ function fixture() {
   });
   const uri = (mac: Mac) => createPairUri({ v: 1, macId: mac.macId, name: 'QR 名称', relay: `ws://127.0.0.1:${server.port}`,
     otp: mac.otp, pub: xPublicKey(mac.key) });
-  return { a, b, uri, stop: () => server.stop(true) };
+  return { a, b, uri, upgrades: () => upgrades, stop: () => server.stop(true) };
 }
 
 async function waitFor(condition: () => boolean) {
@@ -126,6 +127,28 @@ async function waitFor(condition: () => boolean) {
 const connected = (phone: Companion, mac: Mac) => waitFor(() => {
   const state = phone.store.getState();
   return state.status === 'online' && state.snapshot?.macInfo.macId === mac.macId;
+});
+
+test('backgrounding during key agreement prevents opening a stale socket', async () => {
+  const { a, uri, upgrades, stop } = fixture();
+  const phone = new Companion(new MemoryVault());
+  const unsubscribe = phone.store.subscribe(({ status }) => {
+    if (status === 'connecting') {
+      unsubscribe();
+      queueMicrotask(() => phone.setForeground(false));
+    }
+  });
+  try {
+    await phone.bind(uri(a), '手机');
+    await waitFor(() => phone.store.getState().status === 'offline');
+    phone.setForeground(true);
+    await connected(phone, a);
+    expect(upgrades()).toBe(1);
+  } finally {
+    unsubscribe();
+    phone.dispose();
+    await stop();
+  }
 });
 
 test('persists two bindings and selected Mac, exposing only metadata in Zustand', async () => {
@@ -266,6 +289,7 @@ test('authenticates channel order, applies newer snapshots and merges live trace
     push(a, invalid, { seq: peer.sent });
     push(a, invalid, { seq: peer.sent + 1, channel: randomId() });
     push(a, invalid, { seq: peer.sent + 1, key: new Uint8Array(32) });
+    push(a, sync({ full: { ...snapshot(a, 99), agents: 'invalid' }, revision: 99 }), { seq: peer.sent + 1 });
     push(a, sync({ full: snapshot(b, 99), revision: 99 }), { seq: peer.sent + 1 });
     push(a, sync({ patch: { profiles: [{ name: '新配置', active: true }] }, revision: 2 }));
     push(a, sync({ full: snapshot(a), revision: 1 }));
