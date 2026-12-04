@@ -309,3 +309,35 @@ test('authenticates channel order, applies newer snapshots and merges live trace
     await stop();
   }
 });
+
+test('dispatches rapid bot.chat.event thinking, text and changed frames in order without drops', async () => {
+  const { a, uri, stop } = fixture();
+  const phone = new Companion(new MemoryVault());
+  const received: Array<{ kind: string; chatId: string }> = [];
+  const off = phone.onBotChatEvent(event => received.push({ kind: event.kind, chatId: event.chatId }));
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    const chatA = randomId();
+    const chatB = randomId();
+    const msgA = randomId();
+    const msgB = randomId();
+    push(a, { kind: 'event', method: 'bot.chat.event', params: { kind: 'thinking', chatId: chatA, messageId: msgA, thinking: '先核对额度', thinkingMs: 800 } });
+    push(a, { kind: 'event', method: 'bot.chat.event', params: { kind: 'text', chatId: chatB, messageId: msgB, text: '会话 B 流式片段' } });
+    push(a, { kind: 'event', method: 'bot.chat.event', params: { kind: 'text', chatId: chatA, messageId: msgA, text: '### 结论\n额度充足', thinkingMs: 1200 } });
+    push(a, { kind: 'event', method: 'bot.chat.event', params: { kind: 'changed', chatId: chatA, revision: 5 } });
+    push(a, { kind: 'event', method: 'bot.chat.event', params: { kind: 'changed', chatId: chatB, revision: 6 } });
+    await waitFor(() => received.length === 5);
+    expect(received).toEqual([
+      { kind: 'thinking', chatId: chatA },
+      { kind: 'text', chatId: chatB },
+      { kind: 'text', chatId: chatA },
+      { kind: 'changed', chatId: chatA },
+      { kind: 'changed', chatId: chatB },
+    ]);
+  } finally {
+    off();
+    phone.dispose();
+    await stop();
+  }
+});

@@ -4,7 +4,7 @@ import { HostError } from '../hostContract';
 import { alternatives, speedCard, traceCard } from './advisor';
 import type { BotTrace } from './advisor';
 import type { BotData } from './store';
-import { changeSchema, modelSafeText, References } from './tools';
+import { changeSchema, modelSafeText, References, replySafeText } from './tools';
 import type { SpeedScope } from './types';
 
 const ref = z.string().regex(/^[apgfrm][1-9][0-9]{0,5}$/);
@@ -118,9 +118,9 @@ export async function readChatTool(name: string, input: unknown, refs: Reference
   return modelFacts({ capturedAt: snapshot.capturedAt, result }, refs);
 }
 
-export function visibleReply(text: string, refs: References): string {
-  return modelSafeText(text, 1600).replace(/\b[apgfrm][1-9][0-9]{0,5}\b/gi, value => {
+export function visibleReply(text: string, refs: References, limit = 4000): string {
+  return replySafeText(text, limit).replace(/\b[apgfrm][1-9][0-9]{0,5}\b/gi, value => {
     const entry = Object.values(refs.entries).flat().find(item => item.ref === value.toLowerCase());
     return entry ? modelSafeText(entry.label, 80) : value;
-  }).slice(0, 1600);
+  }).slice(0, limit);
 }

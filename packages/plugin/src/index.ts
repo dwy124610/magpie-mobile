@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -47,7 +48,9 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
       }, disk, host, relayProxy?.origin);
-      const page = serveBindingPage(port, bridge);
+      const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
+        .update('magpie-mobile-bridge-page-session-v1').digest('base64url');
+      const page = serveBindingPage(port, bridge, sessionSecret);
       process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
       bridge.start();
     } catch (error) { release(); throw error; }

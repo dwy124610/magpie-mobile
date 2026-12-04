@@ -41,8 +41,12 @@ export class MobileBridge {
   private readonly serial = new Serial();
   private readonly samples = new Serial();
   private readonly bot?: BotService;
+  private readonly desktopChatEpoch = randomId();
+  private desktopChatHead = 0;
+  private desktopAlertRevision = 0;
+  private readonly desktopChatEvents: Array<{ seq: number; event: BotChatEvent }> = [];
   private state?: MagpieStateSnapshot;
-  private invitation?: { requestId: string; secret: string; hash: string; expires: number };
+  private invitation?: { secret: string; hash: string; expires: number };
   private waitingOtp?: { requestId: string; finish: (expiresAt?: string) => void };
   private sampling = false;
   private issue = '';
@@ -155,19 +159,28 @@ export class MobileBridge {
       if (!this.connected) throw stopped;
       const route = this.settings.resolve();
       if (route.embeddedPort && !lanHosts().includes(route.host)) throw new HostError('UNAVAILABLE', lanUnavailable);
+      const socket = this.socket;
       const secret = randomSecret();
-      const registration = { requestId: randomId(), secret, hash: otpHash(relayClaimToken(secret)), expires: Date.now() + OTP_TTL * 1_000 };
-      this.invitation = registration;
-      const expiresAt = await new Promise<string>((resolve, reject) => {
+      const hash = otpHash(relayClaimToken(secret));
+      this.invitation = undefined;
+      const register = (ttlSec: number, timeout: number) => new Promise<string | undefined>(resolve => {
+        const requestId = randomId();
         const finish = (value?: string) => {
           clearTimeout(timer);
           this.waitingOtp = undefined;
-          if (value) resolve(value); else reject(stopped);
+          resolve(value);
         };
-        const timer = setTimeout(finish, 4_000);
-        this.waitingOtp = { requestId: registration.requestId, finish };
-        this.send({ type: 'pair.registerOtp', ttlSec: OTP_TTL, requestId: registration.requestId, otpHash: registration.hash });
+        const timer = setTimeout(finish, timeout);
+        this.waitingOtp = { requestId, finish };
+        this.send({ type: 'pair.registerOtp', ttlSec, requestId, otpHash: hash });
       });
+      let expiresAt = await register(OTP_TTL, route.embeddedPort ? 4_000 : 2_000);
+      // Older external relays silently ignore registrations with a TTL other than 60 seconds.
+      if (!expiresAt && !route.embeddedPort && this.connected && this.socket === socket) {
+        expiresAt = await register(60, 4_000);
+      }
+      if (!expiresAt || !this.connected || this.socket !== socket) throw stopped;
+      this.invitation = { secret, hash, expires: Date.parse(expiresAt) };
       return { uri: createPairUri({ v: 1, relay: route.pairRelay, macId: this.mac.macId, otp: secret,
         pub: xPublicKey(this.disk.current.exchangeKey), name: this.mac.hostname }), expiresAt };
     });
@@ -185,11 +198,27 @@ export class MobileBridge {
     return this.bot.request(action, requestId, owner);
   }
 
+  desktopChatUpdates(epoch: string | null, after: number) {
+    if (!this.bot) throw new HostError('UNAVAILABLE', '本机管家不可用，请检查插件。');
+    const first = this.desktopChatEvents[0]?.seq ?? this.desktopChatHead + 1;
+    const reset = epoch !== this.desktopChatEpoch || after < first - 1 || after > this.desktopChatHead;
+    return { epoch: this.desktopChatEpoch, head: this.desktopChatHead, reset, alertRevision: this.desktopAlertRevision,
+      events: reset ? [] : this.desktopChatEvents.filter(item => item.seq > after).map(item => item.event) };
+  }
+
+  botQuotaDetail(accountPin: string) {
+    if (!this.bot) throw new HostError('UNAVAILABLE', '本机管家不可用，请检查插件。');
+    return this.bot.quotaDetail(accountPin);
+  }
+
   private chatEvent(event: BotChatEvent) {
+    this.desktopChatEvents.push({ seq: ++this.desktopChatHead, event });
+    if (this.desktopChatEvents.length > 128) this.desktopChatEvents.shift();
     for (const [mobileId, peer] of this.peers) if (peer.chat) this.event(mobileId, { method: 'bot.chat.event', params: event });
   }
 
   private botEvent(event: BotEvent) {
+    this.desktopAlertRevision = event.revision;
     for (const [mobileId, peer] of this.peers) if (peer.bot) this.event(mobileId, { method: 'bot.event', params: event });
     if (!this.state || JSON.stringify(this.state.botSummary) === JSON.stringify(event.summary)) return;
     const revision = this.state.revision + 1;

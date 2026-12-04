@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { botConfigPatchSchema, botCursorSchema, botEventSchema, botOutcomeSchema, botPresetSchema, botReceiptSchema, botSelfTestResultSchema, botSlotSchema, botStateSchema, botTargetSchema } from './bot';
+import { botAttachmentRequestSchema, botAttachmentResultSchema } from './botAttachment';
 import { botChatEventSchema, botChatRequestSchema, botChatResultSchema } from './botChat';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
 
@@ -18,6 +19,7 @@ const botActionSchemas = {
   'bot.markRead': z.strictObject({ upToMessageId: transportId }),
   'bot.clear': none,
   'bot.chat': botChatRequestSchema,
+  'bot.attachment': botAttachmentRequestSchema,
 };
 
 export const actionSchemas = {
@@ -77,12 +79,14 @@ const botResultFields = {
   botState: botStateSchema, botReceipt: botReceiptSchema, botSelfTest: botSelfTestResultSchema,
   botOutcome: botOutcomeSchema, botCursor: botCursorSchema,
   botChat: botChatResultSchema,
+  botAttachment: botAttachmentResultSchema,
 };
 const botResultKey = {
   'bot.getState': 'botState', 'bot.configure': 'botState', 'bot.selfTest': 'botSelfTest',
   'bot.ask': 'botReceipt', 'bot.runQuickAction': 'botReceipt', 'bot.confirmAction': 'botOutcome',
   'bot.markRead': 'botCursor', 'bot.clear': 'botCursor',
   'bot.chat': 'botChat',
+  'bot.attachment': 'botAttachment',
 } as const satisfies Record<BotMethod, keyof typeof botResultFields>;
 export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),

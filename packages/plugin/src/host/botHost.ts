@@ -85,6 +85,11 @@ export function completion(options: HostOptions, observe?: (reply: unknown) => v
       });
       if (!response.ok) {
         void response.body?.cancel();
+        const messages = (payload as { messages?: Array<{ content?: unknown }> }).messages;
+        if ([400, 415, 422].includes(response.status) &&
+            messages?.some(message => Array.isArray(message.content) && message.content.some(part => part?.type === 'image_url'))) {
+          throw new BotUpstreamError('所选模型未接受图片，请检查主模型是否支持图片输入。', false);
+        }
         throw new BotUpstreamError(`本机网关返回 HTTP ${response.status}，请检查所选模型`, response.status === 429 || response.status >= 500);
       }
       if (stream && response.headers.get('content-type')?.includes('text/event-stream') && response.body) {

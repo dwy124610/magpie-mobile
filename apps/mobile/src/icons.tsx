@@ -47,7 +47,8 @@ export type IconName =
   | 'terminal'
   | 'user'
   | 'scale'
-  | 'bar-chart';
+  | 'bar-chart'
+  | 'copy';
 
 export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', strokeWidth = 1.85 }: {
   name: IconName; size?: number; color?: string; strokeWidth?: number;
@@ -255,6 +256,10 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
         <Rect x="5.5" y="12" width="3" height="8" rx="1" {...props} />
         <Rect x="10.5" y="6" width="3" height="14" rx="1" {...props} />
         <Rect x="15.5" y="9.5" width="3" height="10.5" rx="1" {...props} />
+      </>}
+      {name === 'copy' && <>
+        <Rect x="9" y="9" width="11" height="11" rx="2" {...props} />
+        <Path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" {...props} />
       </>}
     </Svg>
   );

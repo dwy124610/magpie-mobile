@@ -9,7 +9,6 @@ import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
-import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -45,6 +44,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -70,10 +70,15 @@ public final class HarnessWorker {
     private final AtomicBoolean emitted = new AtomicBoolean();
     private final ClasspathSkillRepository skills;
     private volatile boolean reasoningExhausted;
+    private String attachmentMessageId;
 
     private HarnessWorker() throws IOException { skills = new ClasspathSkillRepository("skills"); }
 
     public static void main(String[] args) throws IOException {
+        if (args.length > 0 && args[0].equals("prepare-attachment")) {
+            AttachmentInput.run(args);
+            return;
+        }
         new HarnessWorker().listen();
     }
 
@@ -89,7 +94,12 @@ public final class HarnessWorker {
                     MsgRole role = turn.path("role").asText().equals("user") ? MsgRole.USER : MsgRole.ASSISTANT;
                     messages.add(Msg.builder().role(role).textContent(turn.path("text").asText()).build());
                 }
-                messages.add(Msg.builder().role(MsgRole.USER).textContent(request.path("text").asText()).build());
+                var user = Msg.builder().role(MsgRole.USER).textContent(request.path("text").asText());
+                if (request.path("hasAttachments").asBoolean()) {
+                    attachmentMessageId = UUID.randomUUID().toString();
+                    user.id(attachmentMessageId);
+                }
+                messages.add(user.build());
                 RuntimeContext context = RuntimeContext.builder().userId("magpie").sessionId(request.path("id").asText())
                         .put(AgentSpawnTool.CTX_FORCE_SYNC, true).put(AgentSpawnTool.CTX_FORCE_SYNC_TIMEOUT_SECONDS, 95)
                         .put(AgentSpawnTool.CTX_EXPOSE_TO_USER, false).build();
@@ -177,6 +187,87 @@ public final class HarnessWorker {
         CallParts() { this(new StringBuilder(), new StringBuilder(), new StringBuilder()); }
     }
 
+    private static final class ThinkSplitter {
+        private static final String OPEN = "<think>";
+        private static final String CLOSE = "</think>";
+        private boolean inThink;
+        private boolean trimAfterThink;
+        private final StringBuilder pending = new StringBuilder();
+
+        void push(String chunk, Consumer<String> onThink, Consumer<String> onText) {
+            if (chunk == null || chunk.isEmpty()) return;
+            pending.append(chunk);
+            while (pending.length() > 0) {
+                if (!inThink) {
+                    int idx = pending.indexOf(OPEN);
+                    if (idx >= 0) {
+                        emitText(pending.substring(0, idx), onText);
+                        pending.delete(0, idx + OPEN.length());
+                        inThink = true;
+                        continue;
+                    }
+                    int keep = trailingPrefix(pending, OPEN);
+                    int emitLen = pending.length() - keep;
+                    if (emitLen > 0) {
+                        emitText(pending.substring(0, emitLen), onText);
+                        pending.delete(0, emitLen);
+                    }
+                    break;
+                } else {
+                    int idx = pending.indexOf(CLOSE);
+                    if (idx >= 0) {
+                        String thought = pending.substring(0, idx);
+                        if (!thought.isEmpty()) onThink.accept(thought);
+                        pending.delete(0, idx + CLOSE.length());
+                        inThink = false;
+                        trimAfterThink = true;
+                        continue;
+                    }
+                    int keep = trailingPrefix(pending, CLOSE);
+                    int emitLen = pending.length() - keep;
+                    if (emitLen > 0) {
+                        onThink.accept(pending.substring(0, emitLen));
+                        pending.delete(0, emitLen);
+                    }
+                    break;
+                }
+            }
+        }
+
+        void flush(Consumer<String> onThink, Consumer<String> onText) {
+            if (pending.length() == 0) return;
+            String rest = pending.toString();
+            pending.setLength(0);
+            if (inThink) onThink.accept(rest);
+            else emitText(rest, onText);
+        }
+
+        private void emitText(String value, Consumer<String> onText) {
+            if (value.isEmpty()) return;
+            if (trimAfterThink) {
+                int start = 0;
+                while (start < value.length() && Character.isWhitespace(value.charAt(start))) start++;
+                if (start == value.length()) return;
+                value = value.substring(start);
+                trimAfterThink = false;
+            }
+            onText.accept(value);
+        }
+
+        private static int trailingPrefix(StringBuilder sb, String tag) {
+            int max = Math.min(sb.length(), tag.length() - 1);
+            for (int len = max; len > 0; len--) {
+                boolean match = true;
+                int offset = sb.length() - len;
+                for (int i = 0; i < len; i++) {
+                    if (sb.charAt(offset + i) != tag.charAt(i)) { match = false; break; }
+                }
+                if (match) return len;
+            }
+            return 0;
+        }
+    }
+
     private final class GatewayModel implements Model {
         private final boolean child;
 
@@ -189,9 +280,16 @@ public final class HarnessWorker {
                 boolean finalAnswer = !child && finalRound.get();
                 ObjectNode body = JSON.createObjectNode();
                 body.put("stream", true);
-                body.put("max_tokens", 1200);
+                body.put("max_tokens", 2400);
                 ArrayNode formatted = body.putArray("messages");
-                for (Msg message : messages) format(message, formatted);
+                int attachmentIndex = -1;
+                for (Msg message : messages) {
+                    if (!child && attachmentMessageId != null && attachmentMessageId.equals(message.getId())) {
+                        attachmentIndex = formatted.size();
+                    }
+                    format(message, formatted);
+                }
+                int mediaIndex = attachmentIndex;
                 if (finalAnswer) {
                     formatted.addObject().put("role", "user").put("content", "现在根据已核对的工具结果直接给出最终答复。");
                 } else if (schemas != null && !schemas.isEmpty()) {
@@ -205,25 +303,66 @@ public final class HarnessWorker {
                 }
                 String requestId = UUID.randomUUID().toString();
                 Map<Integer, CallParts> calls = new LinkedHashMap<>();
+                ThinkSplitter splitter = new ThinkSplitter();
+                AtomicBoolean roundToolCalls = new AtomicBoolean();
+                AtomicBoolean roundEmittedText = new AtomicBoolean();
+                Consumer<String> onThink = thought -> {
+                    if (!child && !thought.isEmpty()) emit(Map.of("kind", "thinking", "text", thought));
+                };
+                Consumer<String> onAnswer = value -> {
+                    if (value.isEmpty() || child) return;
+                    if (roundToolCalls.get()) {
+                        emit(Map.of("kind", "thinking", "text", value));
+                    } else {
+                        roundEmittedText.set(true);
+                        emitted.set(true);
+                        emit(Map.of("kind", "text", "text", value));
+                    }
+                };
                 Flux<JsonNode> frames = Flux.create(sink -> {
                     models.put(requestId, sink);
                     sink.onDispose(() -> models.remove(requestId, sink));
-                    emit(Map.of("kind", "model", "id", requestId, "body", body));
+                    emit(mediaIndex < 0 ? Map.of("kind", "model", "id", requestId, "body", body)
+                            : Map.of("kind", "model", "id", requestId, "body", body, "attachmentIndex", mediaIndex));
                 });
                 return frames.<ChatResponse>handle((frame, sink) -> {
                     JsonNode choice = frame.path("choices").path(0);
                     JsonNode delta = choice.has("delta") ? choice.path("delta") : choice.path("message");
                     if (!finalAnswer) for (JsonNode call : delta.path("tool_calls")) {
+                        if (roundToolCalls.compareAndSet(false, true) && !child && roundEmittedText.compareAndSet(true, false)) {
+                            emitted.set(false);
+                            emit(Map.of("kind", "preamble"));
+                        }
                         CallParts parts = calls.computeIfAbsent(call.path("index").asInt(calls.size()), ignored -> new CallParts());
                         parts.id().append(call.path("id").asText(""));
                         parts.name().append(call.path("function").path("name").asText(""));
                         parts.input().append(call.path("function").path("arguments").asText(""));
                     }
+                    String reasoning = delta.path("reasoning_content").asText("");
+                    if (reasoning.isEmpty()) reasoning = delta.path("reasoning").asText("");
+                    if (!reasoning.isEmpty()) onThink.accept(reasoning);
                     String text = delta.path("content").asText("");
-                    if (!text.isEmpty()) sink.next(ChatResponse.builder().content(List.of(text(text))).build());
-                }).concatWith(Flux.defer(() -> calls.isEmpty() ? Flux.empty() : Flux.just(ChatResponse.builder()
-                        .content(calls.values().stream().map(HarnessWorker::toolCall).map(ContentBlock.class::cast).toList())
-                        .finishReason("tool_calls").build())));
+                    if (!text.isEmpty()) {
+                        StringBuilder clean = new StringBuilder();
+                        splitter.push(text, onThink, part -> {
+                            clean.append(part);
+                            onAnswer.accept(part);
+                        });
+                        if (clean.length() > 0) sink.next(ChatResponse.builder().content(List.of(text(clean.toString()))).build());
+                    }
+                }).concatWith(Flux.defer(() -> {
+                    StringBuilder tail = new StringBuilder();
+                    splitter.flush(onThink, part -> {
+                        tail.append(part);
+                        onAnswer.accept(part);
+                    });
+                    List<ChatResponse> ending = new ArrayList<>();
+                    if (tail.length() > 0) ending.add(ChatResponse.builder().content(List.of(text(tail.toString()))).build());
+                    if (!calls.isEmpty()) ending.add(ChatResponse.builder()
+                            .content(calls.values().stream().map(HarnessWorker::toolCall).map(ContentBlock.class::cast).toList())
+                            .finishReason("tool_calls").build());
+                    return ending.isEmpty() ? Flux.empty() : Flux.fromIterable(ending);
+                }));
             });
         }
     }
@@ -300,10 +439,7 @@ public final class HarnessWorker {
 
     private void event(AgentEvent event) {
         if (event.getSource() != null) return;
-        if (event instanceof TextBlockDeltaEvent delta && finalRound.get()) {
-            emitted.set(true);
-            emit(Map.of("kind", "text", "text", delta.getDelta()));
-        } else if (event instanceof AgentResultEvent result && !emitted.get()) {
+        if (event instanceof AgentResultEvent result && !emitted.get()) {
             String answer = result.getResult().getTextContent();
             if (answer != null && !answer.isBlank()) {
                 emitted.set(true);

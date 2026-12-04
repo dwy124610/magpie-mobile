@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { z } from 'zod';
 import {
-  BOT_HISTORY_LIMIT, BOT_MESSAGE_BYTES, MAX_ENVELOPE_BYTES, botCardSchema, botMessageSchema, botModelIdSchema,
+  BOT_HISTORY_LIMIT, BOT_MESSAGE_BYTES, BOT_TEXT_LIMIT, MAX_ENVELOPE_BYTES, botCardSchema, botChatEventSchema, botChatRunSchema, botMessageSchema, botModelIdSchema,
   botResultMatches, botStateSchema, boundBotMessage, decrypt, encrypt, parseAction, randomId, rpcEventSchema, rpcReplySchema, snapshotPatchSchema, webRandom,
 } from './index';
 import type { BotCard, BotConfig, BotMessage, BotMethod } from './index';
@@ -49,6 +49,7 @@ test('bot methods have strict requests and method-specific replies', () => {
     'bot.markRead': [{ upToMessageId: id }, { botCursor: cursor }],
     'bot.clear': [{}, { botCursor: cursor }],
     'bot.chat': [{ kind: 'list' }, { botChat: { kind: 'list', chats: [] } }],
+    'bot.attachment': [{ kind: 'abort', id }, { botAttachment: { kind: 'ok', id } }],
   } satisfies Record<BotMethod, [object, object]>;
   for (const method of Object.keys(cases) as BotMethod[]) {
     const [params, result] = cases[method];
@@ -122,4 +123,19 @@ test('legacy state patches strip the summary and existing event frame sequences 
   const event = { ...base, seq: 2, method: 'bot.event', params: { ...cursor, kind: 'read.updated' } } as const;
   expect(v1.safeParse(event).success).toBe(false);
   expect(rpcEventSchema.parse(event)).toEqual(event);
+});
+
+test('supports streaming thinking events, persisted reasoning runs and bounded markdown text up to 4000 chars', () => {
+  const longMarkdown = `${'### 汇总\n- **账号 A**：剩余 `75%`\n'.repeat(120)}`;
+  expect(longMarkdown.length).toBeLessThanOrEqual(BOT_TEXT_LIMIT);
+  const message = boundBotMessage({ id, order: 1, createdAt: time, role: 'assistant', status: 'done', text: longMarkdown });
+  expect(message.text).toBe(longMarkdown);
+  expect(new TextEncoder().encode(JSON.stringify(message)).byteLength).toBeLessThanOrEqual(BOT_MESSAGE_BYTES);
+
+  const thinkingEvent = botChatEventSchema.parse({ kind: 'thinking', chatId: id, messageId: id, thinking: '正在比对额度窗口…', thinkingMs: 1450 });
+  expect(thinkingEvent.kind).toBe('thinking');
+  const textEvent = botChatEventSchema.parse({ kind: 'text', chatId: id, messageId: id, text: longMarkdown, thinkingMs: 1800 });
+  expect(textEvent.kind).toBe('text');
+  const run = botChatRunSchema.parse({ state: 'done', steps: [], canRegenerate: true, thinking: '推理依据', thinkingMs: 1800 });
+  expect(run.thinkingMs).toBe(1800);
 });
