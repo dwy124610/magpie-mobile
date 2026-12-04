@@ -20,7 +20,7 @@ function recoverSession() {
   try { window.name = `magpie-mobile-reload:${Date.now()}`; } catch { /* ignore */ }
   try {
     const next = new URL(location.href);
-    if (typeof view === 'string' && view !== 'chooser' && Object.hasOwn(views, view)) next.searchParams.set('view', view);
+    if (typeof view === 'string' && Object.hasOwn(views, view)) next.searchParams.set('view', view);
     else next.searchParams.delete('view');
     location.replace(next.href);
   } catch {
@@ -64,14 +64,14 @@ async function api(path, data, { recover = true } = {}) {
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text) node.textContent = text;
+  if (text !== undefined && text !== '') node.textContent = text;
   return node;
 }
 
-function icon(name) {
+function icon(name, className = 'icon') {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('class', 'icon');
+  svg.setAttribute('class', className);
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(ns, 'use');
   use.setAttribute('href', `#icon-${name}`);
@@ -80,6 +80,7 @@ function icon(name) {
 }
 
 function feedback(node, tone, title = '', detail = '') {
+  if (!node) return;
   if (node.dataset.tone === tone && node.textContent === title + detail) return;
   node.dataset.tone = tone;
   node.replaceChildren();
@@ -93,7 +94,54 @@ function dateTime(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-// Device authorization and relay reachability have separate lifetimes.
+function formatCountdown(seconds) {
+  const total = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  if (!minutes) return `${secs} 秒`;
+  return secs ? `${minutes} 分 ${secs} 秒` : `${minutes} 分钟`;
+}
+
+// ============================================================================
+// Dual-Theme Switcher (Light / Dark / Host Auto)
+// ============================================================================
+const hostTheme = document.documentElement.dataset.theme || 'auto';
+const themeMedia = window.matchMedia?.('(prefers-color-scheme: dark)');
+
+function effectiveTheme() {
+  const current = document.documentElement.dataset.theme || 'auto';
+  if (current === 'dark' || current === 'light') return current;
+  return themeMedia?.matches ? 'dark' : 'light';
+}
+
+function syncThemeToggle() {
+  const dark = effectiveTheme() === 'dark';
+  const btn = $('theme-toggle');
+  const label = dark ? '切换到浅色模式' : '切换到深色模式';
+  $('theme-toggle-icon').setAttribute('href', dark ? '#icon-sun' : '#icon-moon');
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem('magpie-page-theme') || 'null');
+  if (saved && saved.host === hostTheme && (saved.theme === 'dark' || saved.theme === 'light')) {
+    document.documentElement.dataset.theme = saved.theme;
+  }
+} catch { /* ignore */ }
+syncThemeToggle();
+
+themeMedia?.addEventListener?.('change', syncThemeToggle);
+$('theme-toggle').addEventListener('click', () => {
+  const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { sessionStorage.setItem('magpie-page-theme', JSON.stringify({ host: hostTheme, theme: next })); } catch { /* ignore */ }
+  syncThemeToggle();
+});
+
+// ============================================================================
+// P-M1: Binding, Transport, Pairing QR, Mobile App Download & Devices
+// ============================================================================
 let bindingState;
 let bindingRequest;
 let bindingReachable = false;
@@ -115,13 +163,13 @@ const transportInputs = ['official-key', 'vps-url', 'lan-host', 'lan-port'].map(
 const gib = bytes => (bytes / 1024 ** 3).toFixed(1);
 
 function relayLabel(data) {
-  const { mode, host, quota } = data.transport;
-  const label = mode === 'official' ? '官方' : mode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
+  const { mode: transportMode, host, quota } = data.transport;
+  const label = transportMode === 'official' ? '官方中继' : transportMode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
   return data.connected && quota ? `${label} · 余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB` : label;
 }
 
-function routeKey({ mode, host, vpsUrl, lanPort }) {
-  return mode === 'vps' ? vpsUrl : mode === 'lan' ? `lan:${host}:${lanPort}` : 'official';
+function routeKey({ mode: transportMode, host, vpsUrl, lanPort }) {
+  return transportMode === 'vps' ? vpsUrl : transportMode === 'lan' ? `lan:${host}:${lanPort}` : 'official';
 }
 
 function renderTransport() {
@@ -201,6 +249,8 @@ for (const button of modeButtons) button.addEventListener('click', () => { mode 
 for (const input of transportInputs) input.addEventListener('input', editTransport);
 $('transport-save').addEventListener('click', () => void saveTransport(transportDraft()));
 $('transport-cancel').addEventListener('click', () => $('transport-confirm').close());
+$('transport-confirm-close').addEventListener('click', () => $('transport-confirm').close());
+$('transport-confirm').addEventListener('click', event => { if (event.target === $('transport-confirm')) $('transport-confirm').close(); });
 $('transport-confirm').addEventListener('close', () => { confirmDraft = undefined; $('transport-save').focus(); });
 $('transport-disconnect').addEventListener('click', () => {
   const draft = confirmDraft;
@@ -224,6 +274,7 @@ $('vps-probe').addEventListener('click', async () => {
   }
 });
 
+// Pairing QR
 function syncPairActions() {
   const canCreate = !creating && bindingReachable && Boolean(bindingState?.connected);
   $('pair-controls').hidden = !pair;
@@ -251,20 +302,12 @@ function clearPair(title, detail, { action = '', tone = 'neutral', symbol = 'qr'
   $('qr-progress').hidden = true;
   const restoreFocus = [$('refresh'), $('copy'), $('pair-link')].includes(document.activeElement);
   $('copy').hidden = true;
-  $('copy').textContent = '复制配对链接';
+  $('copy').querySelector('span').textContent = '复制配对链接';
   $('pair-link-field').hidden = true;
   $('pair-link').value = '';
   feedback($('pair-feedback'), 'neutral');
   syncPairActions();
   if (restoreFocus) (!$('qr-action').hidden ? $('qr-action') : $('view-title')).focus();
-}
-
-function formatCountdown(seconds) {
-  const total = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(total / 60);
-  const secs = total % 60;
-  if (!minutes) return `${secs} 秒`;
-  return secs ? `${minutes} 分 ${secs} 秒` : `${minutes} 分钟`;
 }
 
 function updateCountdown() {
@@ -274,7 +317,7 @@ function updateCountdown() {
     clearPair('二维码已过期', '刷新后可用手机扫码或复制链接', { action: '重新生成二维码', tone: 'warning', symbol: 'clock' });
     return;
   }
-  $('expires').textContent = `剩余 ${formatCountdown(remaining)}，二维码仅可使用一次。`;
+  $('expires').textContent = `剩余 ${formatCountdown(remaining)} · 一次性有效`;
   $('qr-progress').value = remaining;
 }
 
@@ -304,6 +347,183 @@ async function createPair() {
   }
 }
 
+$('refresh').addEventListener('click', createPair);
+$('qr-action').addEventListener('click', createPair);
+$('copy').addEventListener('click', async () => {
+  const invitation = pair;
+  if (!invitation) return;
+  const link = $('pair-link');
+  const selectLink = () => { link.focus(); link.select(); };
+  if (!$('pair-link-field').hidden) return selectLink();
+  try {
+    await navigator.clipboard.writeText(invitation.uri);
+    if (invitation === pair) feedback($('pair-feedback'), 'success', '已复制配对链接', '请在有效期内粘贴到手机 App。');
+  } catch {
+    if (invitation !== pair) return;
+    link.value = invitation.uri;
+    $('pair-link-field').hidden = false;
+    $('copy').querySelector('span').textContent = '选中配对链接';
+    selectLink();
+    feedback($('pair-feedback'), 'warning', '无法直接写入剪贴板', '配对链接已选中，按 ⌘C 手动复制。');
+  }
+});
+
+// ============================================================================
+// Mobile App Download Card (GET /api/app-download, fetched once)
+// ============================================================================
+let appDownloadData = null;
+let downloadPlatform = 'android';
+const dlTabs = [$('dl-tab-android'), $('dl-tab-ios')];
+
+function selectDownloadPlatform(platform, focusTab = false) {
+  downloadPlatform = platform;
+  for (const tab of dlTabs) {
+    const active = tab.dataset.platform === platform;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    if (active && focusTab) tab.focus();
+  }
+  if (!appDownloadData) return;
+  $('dl-panel-android').hidden = platform !== 'android';
+  $('dl-panel-ios').hidden = platform !== 'ios';
+}
+
+for (const tab of dlTabs) {
+  tab.addEventListener('click', () => selectDownloadPlatform(tab.dataset.platform));
+  tab.addEventListener('keydown', event => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const next = tab.dataset.platform === 'android' ? 'ios' : 'android';
+      selectDownloadPlatform(next, true);
+    }
+  });
+}
+
+function renderAppDownload(data) {
+  appDownloadData = data;
+  $('dl-loading').hidden = true;
+  $('dl-error').hidden = true;
+
+  // Android view
+  if (data.android.available && data.android.qr && data.android.url) {
+    $('dl-android-ready').hidden = false;
+    $('dl-android-empty').hidden = true;
+    $('dl-android-qr').src = data.android.qr;
+    $('dl-android-caption').textContent = `Android 签名 APK · v${data.version}`;
+    $('dl-android-version').textContent = `v${data.version}`;
+    try {
+      $('dl-android-host').textContent = new URL(data.android.url).host;
+    } catch {
+      $('dl-android-host').textContent = '';
+    }
+    const filename = data.android.filename || 'magpie-mobile-release.apk';
+    $('dl-android-file').textContent = filename;
+    $('dl-android-file').hidden = !filename;
+  } else {
+    $('dl-android-ready').hidden = true;
+    $('dl-android-empty').hidden = false;
+    $('dl-android-qr').removeAttribute('src');
+  }
+
+  // iOS view
+  $('dl-ios-qr').src = data.ios.qr;
+  const isPublic = data.ios.mode === 'public_link' && Boolean(data.ios.publicUrl);
+  const banner = $('dl-ios-banner');
+  const pill = $('dl-ios-mode-pill');
+  if (isPublic) {
+    banner.dataset.tone = 'success';
+    pill.dataset.tone = 'success';
+    pill.textContent = '扫码直接安装';
+    $('dl-ios-notice-text').textContent = `Magpie Mobile v${data.version} · 使用 iPhone 扫码直接安装`;
+    $('dl-ios-caption').textContent = '扫码直接安装 Magpie Mobile';
+    $('dl-ios-invite-steps').hidden = true;
+    $('dl-ios-public-steps').hidden = false;
+    $('dl-ios-copy-template').hidden = true;
+    $('dl-ios-copy-public').hidden = false;
+  } else {
+    banner.dataset.tone = 'warning';
+    pill.dataset.tone = 'warning';
+    pill.textContent = 'TestFlight 邀请安装';
+    $('dl-ios-notice-text').textContent = '当前仅通过 TestFlight 邀请安装（暂未上架 App Store）— 需由发布者将你的 Apple ID 加入测试组';
+    $('dl-ios-caption').textContent = '扫码安装苹果官方 TestFlight';
+    $('dl-ios-contact').textContent = data.ios.contactHint;
+    $('dl-ios-invite-steps').hidden = false;
+    $('dl-ios-public-steps').hidden = true;
+    $('dl-ios-copy-template').hidden = false;
+    $('dl-ios-copy-public').hidden = true;
+  }
+
+  selectDownloadPlatform(downloadPlatform);
+}
+
+async function loadAppDownload() {
+  try {
+    const data = await api('app-download');
+    renderAppDownload(data);
+  } catch (error) {
+    if (error?.recovering) return;
+    $('dl-loading').hidden = true;
+    $('dl-error').hidden = false;
+    feedback($('dl-error'), 'warning', '暂时无法加载移动端下载信息', error.message);
+  }
+}
+
+async function copyWithFallback(text, { field, input, button, feedbackNode, successTitle, successDetail, buttonFallbackLabel }) {
+  const selectInput = () => { input.focus(); input.select(); };
+  if (!field.hidden && input.value === text) return selectInput();
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(text);
+    feedback(feedbackNode, 'success', successTitle, successDetail);
+  } catch {
+    input.value = text;
+    field.hidden = false;
+    if (buttonFallbackLabel) button.querySelector('span').textContent = buttonFallbackLabel;
+    selectInput();
+    feedback(feedbackNode, 'warning', '无法直接写入剪贴板', '内容已选中，按 ⌘C 手动复制。');
+  }
+}
+
+$('dl-android-copy').addEventListener('click', () => {
+  if (!appDownloadData?.android?.url) return;
+  void copyWithFallback(appDownloadData.android.url, {
+    field: $('dl-android-link-field'),
+    input: $('dl-android-link'),
+    button: $('dl-android-copy'),
+    feedbackNode: $('dl-android-feedback'),
+    successTitle: '已复制 APK 下载链接',
+    successDetail: '在 Android 手机浏览器打开即可下载安装包。',
+    buttonFallbackLabel: '选中下载链接',
+  });
+});
+
+$('dl-ios-copy-template').addEventListener('click', () => {
+  if (!appDownloadData?.ios?.requestTemplate) return;
+  void copyWithFallback(appDownloadData.ios.requestTemplate, {
+    field: $('dl-ios-template-field'),
+    input: $('dl-ios-template-input'),
+    button: $('dl-ios-copy-template'),
+    feedbackNode: $('dl-ios-feedback'),
+    successTitle: '已复制 TestFlight 邀请申请文案',
+    successDetail: '粘贴发送给发布者并补充你的 Apple ID 邮箱即可。',
+    buttonFallbackLabel: '选中申请文案',
+  });
+});
+
+$('dl-ios-copy-public').addEventListener('click', () => {
+  if (!appDownloadData?.ios?.publicUrl) return;
+  void copyWithFallback(appDownloadData.ios.publicUrl, {
+    field: $('dl-ios-template-field'),
+    input: $('dl-ios-template-input'),
+    button: $('dl-ios-copy-public'),
+    feedbackNode: $('dl-ios-feedback'),
+    successTitle: '已复制 iOS 安装链接',
+    successDetail: '在 iPhone Safari 打开即可安装。',
+    buttonFallbackLabel: '选中安装链接',
+  });
+});
+
+// Devices List & Unbind Dialog
 function renderDevices() {
   const devices = bindingState?.devices;
   const key = JSON.stringify([devices, bindingReachable]);
@@ -315,21 +535,23 @@ function renderDevices() {
   const prefix = bindingReachable || !devices ? '已授权移动设备' : '上次同步的设备';
   title.textContent = devices ? `${prefix}（${devices.length}）` : prefix;
   if (!devices?.length) {
-    root.replaceChildren(element('p', 'empty', devices && bindingReachable ? '还没有已绑定的设备。使用手机扫码即可添加。'
-      : '等待绑定服务返回授权设备。'));
+    root.replaceChildren(element('p', 'empty', devices && bindingReachable
+      ? '还没有已绑定的设备，使用手机扫描上方配对码即可添加。'
+      : '等待绑定服务返回授权设备…'));
     if (previous) title.focus();
     return;
   }
   const rows = devices.map(device => {
     const row = element('div', 'device');
-    const mark = element('span', 'icon-box');
+    const mark = element('span', 'device-icon');
     mark.append(icon('phone'));
-    const meta = element('div', 'device-meta');
-    const state = element('small', 'badge', !bindingReachable ? '待同步' : device.online ? '在线' : '离线');
+    const main = element('div', 'device-main');
+    const state = element('span', 'pill');
     state.dataset.tone = bindingReachable && device.online ? 'success' : 'neutral';
-    meta.append(element('strong', '', device.deviceName), state);
-    if (!device.online || !bindingReachable) meta.append(element('small', '', `上次活跃 ${dateTime(device.lastSeenAt)}`));
-    const button = element('button', 'link', '解绑');
+    state.append(element('span', 'dot'), element('span', '', !bindingReachable ? '待同步' : device.online ? '在线' : '离线'));
+    main.append(element('strong', '', device.deviceName), state);
+    const seen = element('span', 'device-time tabular', `上次活跃 ${dateTime(device.lastSeenAt)}`);
+    const button = element('button', 'btn-danger-ghost', '解绑');
     button.type = 'button';
     button.dataset.device = device.mobileId;
     button.setAttribute('aria-label', `解绑 ${device.deviceName}`);
@@ -343,7 +565,7 @@ function renderDevices() {
       feedback($('confirm-feedback'), 'neutral');
       $('confirm').showModal();
     });
-    row.append(mark, meta, button);
+    row.append(mark, main, seen, button);
     return row;
   });
   root.replaceChildren(...rows);
@@ -361,12 +583,14 @@ async function loadBinding() {
     const hasNewDevice = bindingState && data.devices.some(device => !bindingState.devices.some(prior => prior.mobileId === device.mobileId));
     bindingReachable = true;
     bindingState = data;
-    $('hostname').hidden = false;
     $('hostname').textContent = data.hostname;
-    $('relay-label').textContent = data.connected ? `已连接 · ${relayLabel(data)}` : `等待连接 · ${relayLabel(data)}`;
+    $('hostname').title = data.hostname;
+    const detail = relayLabel(data);
+    $('relay-label').textContent = data.connected ? '中继已连接' : '等待中继';
     $('relay').dataset.tone = data.connected ? 'success' : 'warning';
+    $('relay').title = `${data.connected ? '已连接' : '等待连接'} · ${detail}${data.transport?.host ? ` (${data.transport.host})` : ''}`;
     feedback($('binding-status'), data.connected && !data.issue ? 'success' : 'warning',
-      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || relayLabel(data));
+      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || detail);
     if (routeChanged) {
       pairGeneration++;
       clearPair('连接方式已更新', '请使用当前中继的二维码。');
@@ -384,12 +608,14 @@ async function loadBinding() {
     if (error?.code === 'SESSION_EXPIRED') {
       $('relay-label').textContent = '会话已更新';
       $('relay').dataset.tone = 'warning';
+      $('relay').title = '绑定页会话已失效';
       feedback($('binding-status'), 'warning', '绑定页会话已失效', '请重新打开 Magpie 的「移动端操控」页以刷新会话。');
       clearPair('暂时无法生成二维码', '刷新绑定页后即可重新生成。', { tone: 'warning', symbol: 'alert' });
     } else {
-      $('relay-label').textContent = '本机服务未响应';
+      $('relay-label').textContent = '服务未响应';
       $('relay').dataset.tone = 'warning';
-      feedback($('binding-status'), 'warning', '绑定服务暂时没有响应', '请确认 Magpie 网关正在运行。页面会自动重试。');
+      $('relay').title = '本机服务未响应';
+      feedback($('binding-status'), 'warning', '绑定服务暂时没有响应', '请确认 Magpie 网关正在运行，页面会自动重试。');
       clearPair('暂时无法生成二维码', '等待绑定服务恢复。', { tone: 'warning', symbol: 'alert' });
     }
   }
@@ -404,26 +630,6 @@ function refreshBinding() {
   return bindingRequest;
 }
 
-$('refresh').addEventListener('click', createPair);
-$('qr-action').addEventListener('click', createPair);
-$('copy').addEventListener('click', async () => {
-  const invitation = pair;
-  if (!invitation) return;
-  const link = $('pair-link');
-  const selectLink = () => { link.focus(); link.select(); };
-  if (!$('pair-link-field').hidden) return selectLink();
-  try {
-    await navigator.clipboard.writeText(invitation.uri);
-    if (invitation === pair) feedback($('pair-feedback'), 'success', '已复制配对链接', '请在有效期内粘贴到手机 App。');
-  } catch {
-    if (invitation !== pair) return;
-    link.value = invitation.uri;
-    $('pair-link-field').hidden = false;
-    $('copy').textContent = '选中配对链接';
-    selectLink();
-    feedback($('pair-feedback'), 'warning', '无法直接写入剪贴板', '配对链接已选中，按 ⌘C 手动复制。');
-  }
-});
 const closeConfirm = () => { if (!unbinding) $('confirm').close(); };
 $('confirm-cancel').addEventListener('click', closeConfirm);
 $('confirm-close').addEventListener('click', closeConfirm);
@@ -466,51 +672,86 @@ $('confirm-remove').addEventListener('click', async () => {
   }
 });
 
+// ============================================================================
+// Navigation & Deep-Link Compatibility (4 Primary Sidebar Views + Chat)
+// ============================================================================
 const views = {
-  binding: ['设备绑定', '使用手机 App 扫码，授权后通过加密连接管理这台 Mac。'],
-  bot: ['Bot 管家', '配置回答使用的模型和账号，管理这台 Mac 的巡检提醒。'],
+  binding: ['设备绑定', '扫码绑定这台 Mac，或获取 iOS / Android 手机端。'],
+  bot: ['模型与号池', '原地搜索配置主模型、备用模型与固定账号，测连无误后统一保存。'],
+  rules: ['巡检与提醒', '管理巡检开关、提醒规则与对应数值阈值。'],
+  records: ['巡检记录', '按处理状态筛选检测到的告警事件与恢复记录。'],
   chat: ['与管家聊', ''],
-  fallback: ['备用模型配置', '为主模型不可用时准备独立的模型和账号。'],
-  rules: ['提醒设置', '选择要跟踪的巡检事件，以及是否通过 Mac 系统通知。'],
-  thresholds: ['自定义提醒阈值', '调整提醒条件后，统一保存本次更改。'],
-  records: ['巡检记录', '按记录时间查看检测到的问题和处理状态。'],
 };
 const panels = [...document.querySelectorAll('[data-panel]')];
 let view = 'binding';
-let returnView = 'bot';
-let chooser;
+let previousView = 'binding';
+let fallbackExpanded = false;
+let fallbackToggledByUser = false;
+let pendingThresholdFocus = false;
 
-function showView(next, focus) {
-  if (next === 'chooser') {
-    $('view-title').textContent = chooser.kind === 'model' ? `选择${slotLabel[chooser.slot]}` : '选择固定账号';
-    $('view-description').textContent = chooser.kind === 'model' ? '按名称或供应商查找，选择后返回配置。' : '使用供应商号池，或为当前模型指定账号。';
-  } else {
-    if (next === 'thresholds' && view !== next) returnView = view === 'rules' ? 'rules' : 'bot';
-    [$('view-title').textContent, $('view-description').textContent] = views[next];
+function setFallbackExpanded(expanded, byUser = false) {
+  fallbackExpanded = expanded;
+  if (byUser) fallbackToggledByUser = true;
+  $('fallback-toggle').setAttribute('aria-expanded', String(expanded));
+  $('fallback-body').hidden = !expanded;
+}
+
+$('fallback-toggle').addEventListener('click', () => {
+  closeAllComboboxes();
+  setFallbackExpanded(!fallbackExpanded, true);
+});
+
+function showView(next, { focus, hashTarget } = {}) {
+  let targetView = next;
+  let scrollEl = null;
+  if (next === 'fallback') {
+    targetView = 'bot';
+    setFallbackExpanded(true, true);
+    scrollEl = $('bot-fallback-card');
+  } else if (next === 'thresholds') {
+    targetView = 'rules';
+    pendingThresholdFocus = true;
+    scrollEl = $('bot-rule-quotaLowThreshold');
   }
-  view = next;
+  if (!Object.hasOwn(views, targetView)) targetView = 'binding';
+  closeAllComboboxes();
+  if (targetView === 'chat' && view !== 'chat') previousView = view;
+  [$('view-title').textContent, $('view-description').textContent] = views[targetView];
+  view = targetView;
   document.body.dataset.view = view;
   $('view-description').hidden = view === 'chat';
+  $('view-back').hidden = view !== 'chat';
+
   try {
     const url = new URL(location.href);
     if (view === 'chat') url.searchParams.set('view', 'chat');
-    else if (url.searchParams.get('view') === 'chat') {
+    else if (url.searchParams.get('view') === 'chat' || url.searchParams.get('view') === 'fallback' || url.searchParams.get('view') === 'thresholds') {
       url.searchParams.delete('view');
       url.searchParams.delete('chat');
     }
     if (url.href !== location.href) history.replaceState(null, '', url);
   } catch { /* Embedded pages may restrict history. */ }
+
   for (const panel of panels) panel.hidden = panel.dataset.panel !== view;
   $('bot-service-status').hidden = view === 'binding' || view === 'chat';
-  $('view-back').hidden = view === 'binding' || view === 'bot';
-  $('view-back').querySelector('span').textContent = view === 'chooser' ? '返回模型配置' : view === 'thresholds' && returnView === 'rules' ? '返回提醒设置' : '返回管家';
-  for (const button of document.querySelectorAll('.nav [data-view]')) {
+
+  for (const button of document.querySelectorAll('[data-view]')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
-    else if (button.dataset.view === 'bot' && view !== 'binding') button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
+
+  updateStickyBar();
   window.scrollTo(0, 0);
-  (focus ?? $('view-title')).focus({ preventScroll: true });
+  if (scrollEl) {
+    requestAnimationFrame(() => {
+      scrollEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (scrollEl.tagName === 'INPUT' && !scrollEl.disabled) scrollEl.focus({ preventScroll: true });
+    });
+  } else if (hashTarget) {
+    requestAnimationFrame(() => hashTarget.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  } else {
+    (focus ?? $('view-title')).focus({ preventScroll: true });
+  }
   document.dispatchEvent(new CustomEvent('magpie-view-changed', { detail: view }));
   if (view !== 'binding' && view !== 'chat') void refreshBot();
 }
@@ -518,25 +759,304 @@ function showView(next, focus) {
 for (const button of document.querySelectorAll('button[data-view]')) {
   button.addEventListener('click', () => showView(button.dataset.view));
 }
-$('view-back').addEventListener('click', () => {
-  if (view === 'chooser') closeChooser();
-  else showView(view === 'thresholds' ? returnView : 'bot');
-});
+$('view-back').addEventListener('click', () => showView(previousView || 'binding'));
 
+// ============================================================================
+// Reusable Searchable Combobox Component (DESIGN §3.3 & §5.1)
+// ============================================================================
+const allComboboxes = [];
+let openCombobox = null;
+
+function closeAllComboboxes(restoreFocus = false) {
+  if (openCombobox) openCombobox.close(restoreFocus);
+}
+
+function createCombobox({ mount, id, kind, labelId, placeholder, searchPlaceholder, clearable = false, getDisplay, getItems, onSelect }) {
+  const root = element('div', 'combo');
+  const listId = `${id}-listbox`;
+
+  const trigger = element('button', 'combo-trigger');
+  trigger.type = 'button';
+  trigger.id = id;
+  trigger.setAttribute('role', 'combobox');
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.setAttribute('aria-controls', listId);
+  if (labelId) trigger.setAttribute('aria-labelledby', `${labelId} ${id}`);
+
+  const textWrap = element('span', 'combo-trigger-text');
+  const valueSpan = element('span', 'combo-value is-placeholder', placeholder);
+  const tagSpan = element('span', 'combo-tag');
+  tagSpan.hidden = true;
+  textWrap.append(valueSpan, tagSpan);
+
+  const chevron = icon('chevron', 'icon combo-chevron');
+  trigger.append(textWrap, chevron);
+
+  const clearBtn = element('button', 'combo-clear');
+  clearBtn.type = 'button';
+  clearBtn.setAttribute('aria-label', '清除选择');
+  clearBtn.title = '清除选择';
+  clearBtn.hidden = true;
+  clearBtn.append(icon('close'));
+
+  const popover = element('div', 'combo-popover');
+  popover.dataset.kind = kind;
+  popover.hidden = true;
+
+  const searchWrap = element('div', 'combo-search-wrap');
+  searchWrap.append(icon('search', 'icon combo-search-icon'));
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.className = 'combo-search';
+  searchInput.placeholder = searchPlaceholder;
+  searchInput.autocomplete = 'off';
+  searchInput.spellcheck = false;
+  searchInput.setAttribute('aria-label', searchPlaceholder);
+  searchInput.setAttribute('aria-controls', listId);
+  searchWrap.append(searchInput);
+
+  const listbox = element('div', 'combo-list');
+  listbox.id = listId;
+  listbox.setAttribute('role', 'listbox');
+  popover.append(searchWrap, listbox);
+
+  root.append(trigger, clearBtn, popover);
+  mount.replaceChildren(root);
+
+  let isOpen = false;
+  let renderedOptions = [];
+  let activeIndex = -1;
+
+  function positionPopover() {
+    if (!isOpen) return;
+    const rect = trigger.getBoundingClientRect();
+    const maxH = kind === 'model' ? 316 : 276;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < Math.min(220, maxH) && spaceAbove > spaceBelow;
+    popover.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
+    popover.style.width = `${rect.width}px`;
+    if (openUp) {
+      popover.style.top = 'auto';
+      popover.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 4)}px`;
+    } else {
+      popover.style.bottom = 'auto';
+      popover.style.top = `${Math.min(window.innerHeight - 60, rect.bottom + 4)}px`;
+    }
+  }
+
+  function setActive(index, scrollIntoView = true) {
+    if (!renderedOptions.length) {
+      activeIndex = -1;
+      searchInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    const clamped = ((index % renderedOptions.length) + renderedOptions.length) % renderedOptions.length;
+    if (activeIndex >= 0 && renderedOptions[activeIndex]) {
+      renderedOptions[activeIndex].node.removeAttribute('data-active');
+    }
+    activeIndex = clamped;
+    const current = renderedOptions[activeIndex];
+    current.node.dataset.active = 'true';
+    searchInput.setAttribute('aria-activedescendant', current.node.id);
+    if (scrollIntoView) current.node.scrollIntoView({ block: 'nearest' });
+  }
+
+  function renderList(preserveScroll = false) {
+    const prevScroll = preserveScroll ? listbox.scrollTop : 0;
+    const query = searchInput.value.trim().toLowerCase();
+    const terms = query ? query.split(/\s+/).filter(Boolean) : [];
+    const { items, selectedValue, emptyText } = getItems();
+
+    const matched = terms.length
+      ? items.filter(item => terms.every(term => item.searchText.includes(term)))
+      : items;
+
+    const fragment = document.createDocumentFragment();
+    renderedOptions = [];
+    let currentGroup = null;
+    let selectedIdx = -1;
+
+    for (const item of matched) {
+      if (item.group && item.group !== currentGroup) {
+        currentGroup = item.group;
+        fragment.append(element('div', 'combo-group-label', currentGroup));
+      }
+      const idx = renderedOptions.length;
+      const opt = element('div', 'combo-option');
+      opt.id = `${id}-opt-${idx}`;
+      opt.setAttribute('role', 'option');
+      const isSelected = item.value === selectedValue;
+      opt.setAttribute('aria-selected', String(isSelected));
+      if (isSelected) selectedIdx = idx;
+
+      const main = element('span', 'combo-option-main');
+      main.append(element('span', 'combo-option-label', item.label));
+      if (item.badge) main.append(element('span', 'combo-option-badge', item.badge));
+      opt.append(main);
+      if (item.sub) opt.append(element('span', 'combo-option-sub tabular', item.sub));
+      opt.append(icon('check', 'icon combo-option-check'));
+
+      opt.addEventListener('mouseenter', () => setActive(idx, false));
+      opt.addEventListener('mousedown', event => {
+        event.preventDefault();
+        selectOption(item.value);
+      });
+
+      fragment.append(opt);
+      renderedOptions.push({ node: opt, value: item.value });
+    }
+
+    if (!renderedOptions.length) {
+      fragment.append(element('div', 'combo-empty', terms.length ? '没有匹配项，请尝试其他关键词。' : emptyText));
+    }
+
+    listbox.replaceChildren(fragment);
+    if (preserveScroll) listbox.scrollTop = prevScroll;
+    if (renderedOptions.length) {
+      const targetIdx = !terms.length && selectedIdx >= 0 ? selectedIdx : 0;
+      setActive(targetIdx, !preserveScroll);
+    } else {
+      activeIndex = -1;
+      searchInput.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function selectOption(value) {
+    close(true);
+    onSelect(value);
+  }
+
+  function open() {
+    if (trigger.disabled || isOpen) return;
+    if (openCombobox && openCombobox !== instance) openCombobox.close(false);
+    isOpen = true;
+    openCombobox = instance;
+    trigger.setAttribute('aria-expanded', 'true');
+    popover.hidden = false;
+    searchInput.value = '';
+    renderList(false);
+    positionPopover();
+    searchInput.focus({ preventScroll: true });
+  }
+
+  function close(restoreFocus = false) {
+    if (!isOpen) return;
+    isOpen = false;
+    if (openCombobox === instance) openCombobox = null;
+    trigger.setAttribute('aria-expanded', 'false');
+    popover.hidden = true;
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  function sync() {
+    const state = getDisplay();
+    valueSpan.textContent = state.text || placeholder;
+    valueSpan.classList.toggle('is-placeholder', !state.hasValue);
+    if (state.tag) {
+      tagSpan.textContent = state.tag;
+      tagSpan.hidden = false;
+      tagSpan.dataset.tone = state.tagTone || 'neutral';
+    } else {
+      tagSpan.hidden = true;
+    }
+    trigger.disabled = Boolean(state.disabled);
+    trigger.toggleAttribute('data-changed', Boolean(state.changed));
+    const showClear = Boolean(clearable && state.hasValue && !state.disabled);
+    clearBtn.hidden = !showClear;
+    trigger.classList.toggle('has-clear', showClear);
+    if (state.disabled && isOpen) close(false);
+  }
+
+  function refreshOptions() {
+    sync();
+    // Preserve open state, search input, focus, and scroll position during polling
+    if (isOpen) {
+      renderList(true);
+      positionPopover();
+    }
+  }
+
+  trigger.addEventListener('click', () => {
+    if (isOpen) close(true);
+    else open();
+  });
+
+  clearBtn.addEventListener('click', event => {
+    event.stopPropagation();
+    if (trigger.disabled) return;
+    close(false);
+    onSelect('');
+    trigger.focus({ preventScroll: true });
+  });
+
+  trigger.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      open();
+    }
+  });
+
+  searchInput.addEventListener('input', () => renderList(false));
+  searchInput.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive(activeIndex + 1, true);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive(activeIndex - 1, true);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (activeIndex >= 0 && renderedOptions[activeIndex]) {
+        selectOption(renderedOptions[activeIndex].value);
+      }
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      close(true);
+    } else if (event.key === 'Tab') {
+      close(false);
+    }
+  });
+
+  const instance = { open, close, sync, refreshOptions, positionPopover, contains: target => root.contains(target) || popover.contains(target), isOpen: () => isOpen };
+  allComboboxes.push(instance);
+  return instance;
+}
+
+document.addEventListener('pointerdown', event => {
+  if (openCombobox && !openCombobox.contains(event.target)) {
+    openCombobox.close(false);
+  }
+});
+window.addEventListener('resize', () => openCombobox?.positionPopover());
+window.addEventListener('scroll', event => {
+  if (openCombobox && !openCombobox.contains(event.target)) openCombobox.positionPopover();
+}, true);
+
+// ============================================================================
+// P-M2: Model & Pool Configuration, Self-Test, Dirty Tracking & Sticky Bar
+// ============================================================================
 const slotLabel = { primary: '主模型', fallback: '备用模型' };
 const slots = Object.keys(slotLabel);
-const slotControls = new Map();
+const poolLabel = '由供应商号池自动分配';
 const drafts = new Map();
-const busySlots = new Map();
-const poolLabel = '由供应商号池选择';
-
+const testingSlots = new Set();
+let savingModels = false;
 let botState;
 let botPolling = false;
 let modelsById = new Map();
 let modelCatalogKey;
 
 function savedTarget(slot) {
-  return { model: botState?.config[`${slot}Model`] || '', accountPin: botState?.config[`${slot}AccountPin`] || '' };
+  return {
+    model: botState?.config[`${slot}Model`] || '',
+    accountPin: botState?.config[`${slot}AccountPin`] || '',
+  };
+}
+
+function currentTarget(slot) {
+  return drafts.get(slot) ?? savedTarget(slot);
 }
 
 function describeTarget({ model, accountPin }) {
@@ -544,7 +1064,7 @@ function describeTarget({ model, accountPin }) {
   const account = entry?.accounts.find(item => item.accountPin === accountPin);
   return {
     name: model ? model.slice(model.indexOf('/') + 1) : '未选择',
-    provider: entry?.providerName ?? (model ? model.split('/')[0] : '未选择'),
+    provider: entry?.providerName ?? (model ? model.split('/')[0] : ''),
     account: account?.displayLabel ?? (accountPin ? '原账号暂不可用' : poolLabel),
     modelMissing: Boolean(model && !entry),
     accountMissing: Boolean(accountPin && !account),
@@ -552,200 +1072,254 @@ function describeTarget({ model, accountPin }) {
   };
 }
 
-function renderSlot(slot) {
-  const controls = slotControls.get(slot);
+function setSlotDraft(slot, nextTarget) {
+  const saved = savedTarget(slot);
+  if (nextTarget.model === saved.model && nextTarget.accountPin === saved.accountPin) {
+    drafts.delete(slot);
+  } else {
+    drafts.set(slot, nextTarget);
+  }
+  feedback($('bot-save-feedback'), 'neutral');
+  renderSlot(slot);
+  updateStickyBar();
+}
+
+const modelCombos = new Map();
+const accountCombos = new Map();
+
+for (const slot of slots) {
+  const modelCombo = createCombobox({
+    mount: $(`combo-${slot}-model`),
+    id: `bot-${slot}-model`,
+    kind: 'model',
+    labelId: `${slot}-model-label`,
+    placeholder: `选择${slotLabel[slot]}…`,
+    searchPlaceholder: '输入模型名称或供应商搜索…',
+    clearable: true,
+    getDisplay() {
+      const target = currentTarget(slot);
+      const saved = savedTarget(slot);
+      const info = describeTarget(target);
+      return {
+        hasValue: Boolean(target.model),
+        text: target.model ? (info.modelMissing ? `${info.name}（暂不可用）` : info.name) : '',
+        tag: target.model ? (info.modelMissing ? '暂不可用' : info.provider) : '',
+        tagTone: info.modelMissing ? 'warning' : 'neutral',
+        changed: Boolean(drafts.has(slot) && target.model !== saved.model),
+        disabled: !botState || savingModels || testingSlots.has(slot),
+      };
+    },
+    getItems() {
+      const target = currentTarget(slot);
+      const models = botState?.models ?? [];
+      const items = models.map(item => {
+        const short = item.id.slice(item.id.indexOf('/') + 1);
+        return {
+          value: item.id,
+          label: short,
+          sub: item.id,
+          group: item.providerName,
+          searchText: `${item.id} ${short} ${item.providerName}`.toLowerCase(),
+        };
+      });
+      return { items, selectedValue: target.model, emptyText: 'Mac 暂无可用模型，请检查已接入的供应商。' };
+    },
+    onSelect(modelId) {
+      const cur = currentTarget(slot);
+      if (!modelId) {
+        setSlotDraft(slot, { model: '', accountPin: '' });
+      } else if (modelId !== cur.model) {
+        // AC M04.2: Changing model resets fixed account to automatic pool allocation
+        setSlotDraft(slot, { model: modelId, accountPin: '' });
+      }
+    },
+  });
+
+  const accountCombo = createCombobox({
+    mount: $(`combo-${slot}-account`),
+    id: `bot-${slot}-account`,
+    kind: 'account',
+    labelId: `${slot}-account-label`,
+    placeholder: '请先选择模型',
+    searchPlaceholder: '搜索账号名称或号池…',
+    clearable: false,
+    getDisplay() {
+      const target = currentTarget(slot);
+      const saved = savedTarget(slot);
+      const info = describeTarget(target);
+      return {
+        hasValue: Boolean(target.model),
+        text: target.model ? info.account : '',
+        tag: target.model ? (info.accountMissing ? '暂不可用' : target.accountPin ? '固定账号' : '推荐') : '',
+        tagTone: info.accountMissing ? 'warning' : 'neutral',
+        changed: Boolean(drafts.has(slot) && target.accountPin !== saved.accountPin),
+        disabled: !botState || savingModels || testingSlots.has(slot) || !target.model || info.modelMissing,
+      };
+    },
+    getItems() {
+      const target = currentTarget(slot);
+      const info = describeTarget(target);
+      const items = [
+        {
+          value: '',
+          label: poolLabel,
+          badge: '推荐',
+          sub: '自动分配',
+          searchText: `${poolLabel} 推荐 自动 号池 auto pool`.toLowerCase(),
+        },
+      ];
+      if (info.entry) {
+        for (const acc of info.entry.accounts) {
+          items.push({
+            value: acc.accountPin,
+            label: acc.displayLabel,
+            sub: '固定账号',
+            searchText: `${acc.displayLabel} ${acc.accountPin} 固定账号`.toLowerCase(),
+          });
+        }
+      }
+      return { items, selectedValue: target.accountPin, emptyText: '该模型下暂无可选账号。' };
+    },
+    onSelect(accountPin) {
+      const cur = currentTarget(slot);
+      setSlotDraft(slot, { model: cur.model, accountPin });
+    },
+  });
+
+  modelCombos.set(slot, modelCombo);
+  accountCombos.set(slot, accountCombo);
+
+  $(`${slot}-test`).addEventListener('click', () => void testSlot(slot));
+}
+
+function renderSlot(slot, catalogChanged = false) {
   const saved = savedTarget(slot);
   const draft = drafts.get(slot);
   const target = draft ?? saved;
-  const { name, provider, account, modelMissing, accountMissing } = describeTarget(target);
-  const activity = busySlots.get(slot);
-  const busy = Boolean(activity);
-  const label = slotLabel[slot];
-  controls['model-name'].textContent = target.model ? `${name}${modelMissing ? '（暂不可用）' : ''}` : `选择${label}`;
-  controls['model-detail'].textContent = target.model ? (modelMissing ? target.model : provider) : '从 Mac 已接入的供应商中选择';
-  controls['account-name'].textContent = target.model ? account : '固定账号';
-  controls['account-detail'].textContent = !target.model ? '先选择模型' : target.accountPin ? '固定账号' : '按供应商现有策略分配';
-  controls.model.toggleAttribute('data-changed', Boolean(draft && target.model !== saved.model));
-  controls.account.toggleAttribute('data-changed', Boolean(draft && target.accountPin !== saved.accountPin));
-  controls.model.setAttribute('aria-label', target.model ? `选择${label}，${controls['model-name'].textContent}` : `选择${label}`);
-  controls.account.setAttribute('aria-label', target.model ? `${label}固定账号，${account}` : `${label}固定账号`);
-  controls.model.disabled = !botState || busy;
-  controls.account.disabled = busy || !target.model || modelMissing;
-  controls.test.disabled = busy || !target.model;
-  controls.save.disabled = busy || !draft || modelMissing || accountMissing;
-  controls.test.querySelector('span').textContent = activity === 'test' ? '正在测试…' : '测试连接';
-  controls.save.textContent = activity === 'save' ? '正在保存…' : draft && !draft.model ? '保存清除' : `保存${label}`;
-  controls.discard.hidden = !draft;
-  controls.discard.disabled = busy;
-  controls.hint.hidden = slot !== 'primary' || !botState || Boolean(target.model || draft);
+  const info = describeTarget(target);
   const savedInfo = describeTarget(saved);
-  feedback(controls.draft, 'warning', draft ? (!target.model ? `正在清除${label}` : '有未保存的更改') : '',
-    draft ? (!target.model
-      ? `保存后会清除模型和固定账号。当前生效：${savedInfo.name}。`
-      : `当前生效：${savedInfo.name}${saved.model ? ` · ${savedInfo.account}` : ''}。保存后应用本次选择。`) : '');
-  feedback(controls.unavailable, 'warning', modelMissing || accountMissing ? (draft ? '候选配置暂不可用' : '已保存的配置暂不可用') : '',
-    modelMissing ? '原模型仍保留。请检查 Mac 的供应商状态，或重新选择模型。'
-      : accountMissing ? '原账号仍保留。请检查账号状态，或重新选择账号。' : '');
+  const testing = testingSlots.has(slot);
+
+  if (catalogChanged) {
+    modelCombos.get(slot).refreshOptions();
+    accountCombos.get(slot).refreshOptions();
+  } else {
+    modelCombos.get(slot).sync();
+    accountCombos.get(slot).sync();
+  }
+
+  const savedPill = $(`saved-${slot}`);
+  if (!botState) {
+    savedPill.textContent = '等待读取';
+    savedPill.dataset.tone = 'neutral';
+  } else if (saved.model) {
+    savedPill.textContent = savedInfo.modelMissing ? `${savedInfo.name}（暂不可用）` : `${savedInfo.name} · ${saved.accountPin ? savedInfo.account : '自动号池'}`;
+    savedPill.dataset.tone = savedInfo.modelMissing ? 'warning' : 'success';
+  } else {
+    savedPill.textContent = '未配置';
+    savedPill.dataset.tone = 'neutral';
+  }
+
+  const testBtn = $(`${slot}-test`);
+  testBtn.disabled = savingModels || testing || !target.model || info.modelMissing;
+  testBtn.querySelector('span').textContent = testing ? '正在测试…' : '测试连接';
+
+  if (slot === 'primary') {
+    $('primary-hint').hidden = !botState || Boolean(target.model);
+  }
+
+  feedback($(`${slot}-unavailable`), 'warning',
+    info.modelMissing || info.accountMissing ? (draft ? '候选配置暂不可用' : '已保存的配置暂不可用') : '',
+    info.modelMissing ? '原模型仍保留，请检查 Mac 供应商状态或重新选择模型。'
+      : info.accountMissing ? '原账号仍保留，请检查账号状态或重新选择账号。' : '');
 }
 
-async function runSlot(slot, action) {
-  const controls = slotControls.get(slot);
-  if (controls[action].disabled) return;
-  const testing = action === 'test';
-  const target = drafts.get(slot) ?? savedTarget(slot);
+async function testSlot(slot) {
+  const btn = $(`${slot}-test`);
+  if (btn.disabled) return;
+  const target = currentTarget(slot);
   const { model, accountPin } = target;
-  const { name, account } = describeTarget(target);
-  busySlots.set(slot, action);
+  const pill = $(`${slot}-test-result`);
+  testingSlots.add(slot);
   renderSlot(slot);
-  feedback(controls.feedback, 'neutral', testing ? '正在测试连接…' : '正在保存…');
+  pill.hidden = false;
+  pill.dataset.tone = 'neutral';
+  pill.textContent = '正在测试连接…';
   try {
-    if (testing) {
-      const result = await api('bot/self-test', { slot, target: { model, ...(accountPin && { accountPin }) } });
-      feedback(controls.feedback, result.ok ? 'success' : 'danger', result.ok ? '连接正常' : '测试连接失败',
-        result.ok ? `${name} · ${account} · ${result.latencyMs} ms · ${dateTime(Date.now())}` : result.errorText);
+    const result = await api('bot/self-test', { slot, target: { model, ...(accountPin && { accountPin }) } });
+    if (result.ok) {
+      pill.dataset.tone = 'success';
+      pill.textContent = `连接正常 · ${result.latencyMs} ms`;
     } else {
-      const state = await api('bot/config', { [`${slot}Model`]: model || null, [`${slot}AccountPin`]: accountPin || null });
-      drafts.delete(slot);
-      renderBot(state);
-      feedback(controls.feedback, 'success', model ? `已保存${slotLabel[slot]}` : `已清除${slotLabel[slot]}和固定账号`);
+      pill.dataset.tone = 'danger';
+      pill.textContent = `测试失败：${result.errorText || '请检查模型或账号状态'}`;
     }
   } catch (error) {
-    feedback(controls.feedback, 'danger', testing ? '测试连接失败' : '保存失败', error.message);
+    pill.dataset.tone = 'danger';
+    pill.textContent = `测试失败：${error.message}`;
   } finally {
-    busySlots.delete(slot);
+    testingSlots.delete(slot);
     renderSlot(slot);
   }
 }
 
-for (const slot of slots) {
-  const root = $(`bot-${slot}`);
-  root.append($('slot-template').content.cloneNode(true));
-  const controls = Object.fromEntries([...root.querySelectorAll('[data-slot]')].map(node => [node.dataset.slot, node]));
-  slotControls.set(slot, controls);
-  controls.title.textContent = `${slotLabel[slot]}配置`;
-  controls.model.addEventListener('click', () => openChooser(slot, 'model'));
-  controls.account.addEventListener('click', () => openChooser(slot, 'account'));
-  for (const action of ['test', 'save']) controls[action].addEventListener('click', () => void runSlot(slot, action));
-  controls.discard.addEventListener('click', () => {
-    drafts.delete(slot);
-    feedback(controls.feedback, 'neutral');
-    renderSlot(slot);
-    controls.model.focus();
-  });
-  renderSlot(slot);
-}
-
-const modelPage = 80;
-
-function openChooser(slot, kind) {
-  chooser = { slot, kind, limit: modelPage };
-  $('model-search').value = '';
-  renderChooser();
-  showView('chooser', kind === 'model' ? $('model-search') : undefined);
-}
-
-function closeChooser() {
-  const { slot, kind } = chooser;
-  chooser = undefined;
-  showView(slot === 'primary' ? 'bot' : 'fallback', slotControls.get(slot)[kind]);
-}
-
-function chooseTarget(target) {
-  const { slot } = chooser;
-  const saved = savedTarget(slot);
-  if (target.model === saved.model && target.accountPin === saved.accountPin) drafts.delete(slot);
-  else drafts.set(slot, target);
-  feedback(slotControls.get(slot).feedback, 'neutral');
-  renderSlot(slot);
-  closeChooser();
-}
-
-function choice(mark, title, description, selected, choose) {
-  const button = element('button', 'choice');
-  button.type = 'button';
-  button.setAttribute('aria-pressed', String(selected));
-  const leading = element('span', 'icon-box');
-  leading.append(icon(mark));
-  const label = element('span', 'choice-copy');
-  label.append(element('strong', '', title), element('small', '', description));
-  const indicator = element('span', 'selection-mark');
-  indicator.append(icon('check'));
-  button.append(leading, label, indicator);
-  button.addEventListener('click', choose);
-  return button;
-}
-
-function renderChooser() {
-  const { slot, kind, limit } = chooser;
-  const target = drafts.get(slot) ?? savedTarget(slot);
-  const { name, provider, account, modelMissing, accountMissing, entry } = describeTarget(target);
-  const modelPicker = kind === 'model';
-  $('chooser-list-title').textContent = modelPicker ? '可选模型' : '可选账号';
-  $('model-search-field').hidden = !modelPicker;
-  $('chooser-clear').hidden = !modelPicker || !target.model;
-  $('chooser-clear').textContent = `清除${slotLabel[slot]}`;
-  $('chooser-model').textContent = modelMissing ? `${name}（暂不可用）` : name;
-  $('chooser-provider').textContent = provider;
-  $('chooser-account').textContent = target.model ? account : '未选择';
-  const unavailable = modelMissing || accountMissing;
-  feedback($('chooser-help'), unavailable ? 'warning' : 'primary',
-    unavailable ? '原配置暂不可用' : modelPicker ? '切换模型时会重新选择账号' : '账号与模型关联',
-    unavailable ? '可以重新选择。当前保存的配置会保留到下次保存。'
-      : modelPicker ? '选中其他模型后，默认由该模型的供应商号池选择账号。' : '返回配置后，可先测试连接，再保存本次选择。');
-
-  const list = $('chooser-list');
-  $('chooser-more').hidden = true;
-  if (!modelPicker) {
-    list.replaceChildren(choice('stack', poolLabel, '按供应商现有策略分配账号', !target.accountPin,
-      () => chooseTarget({ ...target, accountPin: '' })));
-    if (entry) for (const item of entry.accounts) {
-      list.append(choice('user', item.displayLabel, '固定使用此账号', target.accountPin === item.accountPin,
-        () => chooseTarget({ ...target, accountPin: item.accountPin })));
+async function saveModelDrafts() {
+  if (!drafts.size || savingModels) return;
+  const patch = {};
+  for (const [slot, target] of drafts) {
+    const info = describeTarget(target);
+    if (info.modelMissing || info.accountMissing) {
+      feedback($('bot-save-feedback'), 'danger', '无法保存', `${slotLabel[slot]}当前所选模型或账号暂不可用，请重新选择。`);
+      return;
     }
-    return;
+    patch[`${slot}Model`] = target.model || null;
+    patch[`${slot}AccountPin`] = target.accountPin || null;
   }
-
-  const terms = $('model-search').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches = botState.models.filter(item => terms.every(term => `${item.id} ${item.providerName}`.toLowerCase().includes(term)));
-  const groups = new Map();
-  for (const item of matches.slice(0, limit)) {
-    const providerId = item.id.split('/')[0];
-    if (!groups.has(providerId)) {
-      const group = element('section', 'choice-list choice-group');
-      group.append(element('h3', '', item.providerName));
-      groups.set(providerId, group);
-    }
-    const short = item.id.slice(item.id.indexOf('/') + 1);
-    groups.get(providerId).append(choice('chip', short, item.id, item.id === target.model,
-      () => chooseTarget(item.id === target.model ? target : { model: item.id, accountPin: '' })));
+  savingModels = true;
+  updateStickyBar();
+  for (const slot of slots) renderSlot(slot);
+  try {
+    const state = await api('bot/config', patch);
+    drafts.clear();
+    renderBot(state);
+    feedback($('bot-save-feedback'), 'success', '模型与号池配置已保存');
+  } catch (error) {
+    feedback($('bot-save-feedback'), 'danger', '保存失败', error.message);
+  } finally {
+    savingModels = false;
+    for (const slot of slots) renderSlot(slot);
+    updateStickyBar();
   }
-  list.replaceChildren(...groups.values());
-  if (!matches.length) list.append(element('p', 'empty', terms.length ? '没有匹配的模型，请尝试其他关键词。' : 'Mac 暂无可用模型。请检查已接入的供应商。'));
-  $('chooser-more').hidden = matches.length <= limit;
-  $('chooser-more').textContent = `显示更多模型（剩余 ${Math.max(0, matches.length - limit)}）`;
 }
 
-$('model-search').addEventListener('input', () => { chooser.limit = modelPage; renderChooser(); });
-$('chooser-more').addEventListener('click', () => { chooser.limit += modelPage; renderChooser(); });
-$('chooser-clear').addEventListener('click', () => chooseTarget({ model: '', accountPin: '' }));
+function discardModelDrafts() {
+  drafts.clear();
+  feedback($('bot-save-feedback'), 'neutral');
+  for (const slot of slots) renderSlot(slot);
+  updateStickyBar();
+}
 
+// ============================================================================
+// P-M3: Rules & Inline Linked Thresholds
+// ============================================================================
 const botRules = [
-  ['cooldownAlert', '席位冷却', '账号因限流或服务异常进入冷却时提醒。'],
-  ['quotaLowAlert', '额度预警', '额度用量达到预警阈值或耗尽时提醒。'],
-  ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。'],
-  ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。'],
-  ['checkinAlert', '漏签与签到失败', '超过提醒时间仍未签到，或签到失败时提醒。'],
-  ['macSystemNotify', 'Mac 系统通知', '将巡检提醒同时发送为 Mac 系统通知。'],
+  ['cooldownAlert', '席位冷却', '账号因限流或服务异常进入冷却时提醒。', []],
+  ['quotaLowAlert', '额度预警', '额度用量达到预警阈值或耗尽时提醒。', ['quotaLowThreshold']],
+  ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。', ['resetLeadMinutes', 'resetUnderusedMax']],
+  ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。', ['resetCardLeadHours']],
+  ['checkinAlert', '漏签与签到失败', '超过提醒时间仍未签到，或签到失败时提醒。', ['checkinRemindHour']],
+  ['macSystemNotify', 'Mac 系统通知', '将巡检提醒同时发送为 Mac 系统通知。', []],
 ];
-const botThresholds = [
-  ['quotaLowThreshold', '额度预警，已用达到', '%', 0, 100, 'any', 'quota'],
-  ['resetLeadMinutes', '窗口重置剩余不足', '分钟', 1, 1440, 1, 'quota'],
-  ['resetUnderusedMax', '临期提示，已用低于', '%', 0, 100, 'any', 'quota'],
-  ['resetCardLeadHours', '重置卡到期剩余不足', '小时', 1, 168, 1, 'schedule'],
-  ['checkinRemindHour', '漏签提醒时间', '北京时间整点', 0, 23, 1, 'schedule'],
-];
+const botThresholdsMeta = {
+  quotaLowThreshold: ['额度预警，已用达到', '%', 0, 100, 1],
+  resetLeadMinutes: ['窗口重置剩余不足', '分钟', 1, 1440, 1],
+  resetUnderusedMax: ['临期提示，已用低于', '%', 0, 100, 1],
+  resetCardLeadHours: ['重置卡到期剩余不足', '小时', 1, 168, 1],
+  checkinRemindHour: ['漏签提醒时间', '时', 0, 23, 1],
+};
 const switches = new Map([['enabled', $('bot-enabled')]]);
 const pendingSwitches = new Set();
+const ruleThresholdBoxes = new Map();
 const thresholdInputs = new Map();
 const thresholdEdits = new Set();
 let thresholdsSaving = false;
@@ -754,89 +1328,172 @@ function ruleValue(name) {
   return botState.config.rules[name] ?? botState.config[name];
 }
 
+function setInlineStatus(node, tone, text) {
+  node.dataset.tone = tone;
+  node.textContent = text;
+}
+
 async function saveSwitch(name, status, patch) {
   const input = switches.get(name);
   pendingSwitches.add(name);
   input.disabled = true;
-  feedback(status, 'neutral', '正在保存…');
+  setInlineStatus(status, 'neutral', '保存中…');
   try {
     renderBot(await api('bot/config', patch));
-    feedback(status, 'success', '已保存');
+    setInlineStatus(status, 'success', '已保存');
   } catch (error) {
-    if (!error?.recovering) feedback(status, 'danger', '保存失败，已恢复原值', error.message);
+    if (!error?.recovering) setInlineStatus(status, 'danger', `失败：${error.message}`);
   } finally {
     pendingSwitches.delete(name);
-    input.checked = ruleValue(name);
+    if (botState) {
+      input.checked = Boolean(ruleValue(name));
+      const box = ruleThresholdBoxes.get(name);
+      if (box) box.dataset.muted = String(!input.checked);
+    }
     input.disabled = false;
   }
 }
 
-for (const [name, label, description] of botRules) {
-  const group = element('div', 'rule');
+for (const [name, label, description, linkedThresholds] of botRules) {
+  const item = element('div', 'rule-item');
   const row = element('label', 'switch-row');
-  const copy = element('span', 'choice-copy');
+  const copy = element('div', 'switch-copy');
   copy.append(element('strong', '', label), element('small', '', description));
+
+  const trailing = element('div', 'switch-trailing');
+  const status = element('span', 'inline-status');
+  status.id = `bot-rule-${name}-status`;
+  status.role = 'status';
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.id = `bot-rule-${name}`;
   input.setAttribute('role', 'switch');
-  const status = element('div', 'feedback');
-  status.id = `${input.id}-status`;
-  status.role = 'status';
   input.setAttribute('aria-describedby', status.id);
   input.disabled = true;
-  row.append(copy, input);
-  group.append(row, status);
-  $('bot-rules').append(group);
+  trailing.append(status, input);
+  row.append(copy, trailing);
+  item.append(row);
+
+  if (linkedThresholds.length) {
+    const box = element('div', 'rule-thresholds');
+    ruleThresholdBoxes.set(name, box);
+    for (const tName of linkedThresholds) {
+      const [caption, unit, min, max, step] = botThresholdsMeta[tName];
+      const tRow = element('div', 'threshold-row');
+      const tLabel = element('div', 'threshold-label');
+      const labelEl = element('label', '', caption);
+      const tInput = document.createElement('input');
+      tInput.id = `bot-rule-${tName}`;
+      labelEl.htmlFor = tInput.id;
+      tInput.type = 'number';
+      tInput.min = String(min);
+      tInput.max = String(max);
+      tInput.step = String(step);
+      tInput.required = true;
+      tInput.disabled = true;
+      const rangeText = `${min}–${max}${step === 1 ? '，需填整数' : ''}`;
+      const helpEl = element('small', '', `范围 ${rangeText}${tName === 'checkinRemindHour' ? '（北京时间整点）' : ''}`);
+      helpEl.id = `${tInput.id}-help`;
+      tLabel.append(labelEl, helpEl);
+
+      const wrap = element('div', 'threshold-input-wrap');
+      wrap.append(tInput, element('span', 'threshold-unit', unit));
+
+      const errorEl = element('small', 'field-error');
+      errorEl.id = `${tInput.id}-error`;
+      errorEl.hidden = true;
+      tInput.setAttribute('aria-describedby', `${helpEl.id} ${errorEl.id}`);
+
+      tRow.append(tLabel, wrap, errorEl);
+      box.append(tRow);
+      thresholdInputs.set(tName, { input: tInput, error: errorEl, min, max, step, range: rangeText });
+
+      tInput.addEventListener('input', () => {
+        const raw = tInput.value.trim();
+        const num = Number(raw);
+        if (botState && raw !== '' && Number.isFinite(num) && num === ruleValue(tName)) {
+          thresholdEdits.delete(tName);
+        } else {
+          thresholdEdits.add(tName);
+        }
+        tInput.toggleAttribute('data-changed', thresholdEdits.has(tName));
+        tInput.removeAttribute('aria-invalid');
+        errorEl.hidden = true;
+        feedback($('bot-thresholds-status'), 'neutral');
+        updateStickyBar();
+      });
+    }
+    item.append(box);
+  }
+
+  $('bot-rules-list').append(item);
   switches.set(name, input);
-  input.addEventListener('change', () => void saveSwitch(name, status,
-    name === 'macSystemNotify' ? { macSystemNotify: input.checked } : { rules: { [name]: input.checked } }));
+  input.addEventListener('change', () => {
+    const box = ruleThresholdBoxes.get(name);
+    if (box) box.dataset.muted = String(!input.checked);
+    void saveSwitch(name, status, name === 'macSystemNotify' ? { macSystemNotify: input.checked } : { rules: { [name]: input.checked } });
+  });
 }
 $('bot-enabled').addEventListener('change', () => void saveSwitch('enabled', $('bot-enabled-status'), { enabled: $('bot-enabled').checked }));
 
-for (const [name, caption, unit, min, max, step, group] of botThresholds) {
-  const row = element('div', 'field');
-  const heading = element('div', 'field-label');
-  const label = element('label', '', caption);
-  const input = document.createElement('input');
-  input.id = `bot-rule-${name}`;
-  label.htmlFor = input.id;
-  input.type = 'number';
-  input.min = min;
-  input.max = max;
-  input.step = step;
-  input.required = true;
-  input.disabled = true;
-  const help = element('small', '', `${min}–${max}${step === 1 ? '，请输入整数' : ''}`);
-  const error = element('small', 'field-error');
-  help.id = `${input.id}-help`;
-  error.id = `${input.id}-error`;
-  error.hidden = true;
-  input.setAttribute('aria-describedby', `${help.id} ${error.id}`);
-  heading.append(label, element('small', '', unit));
-  row.append(heading, input, help, error);
-  $(`threshold-${group}`).append(row);
-  thresholdInputs.set(name, { input, error, range: help.textContent });
-  input.addEventListener('input', () => {
-    if (input.validity.valid && input.valueAsNumber === ruleValue(name)) thresholdEdits.delete(name);
-    else thresholdEdits.add(name);
-    input.removeAttribute('aria-invalid');
-    error.hidden = true;
-    feedback($('bot-thresholds-status'), thresholdEdits.size ? 'warning' : 'neutral', thresholdEdits.size ? '有未保存的更改' : '');
-    updateThresholds();
-  });
-}
-
 function updateThresholds() {
   for (const [name, { input }] of thresholdInputs) {
-    if (botState && !thresholdEdits.has(name) && input.valueAsNumber !== ruleValue(name)) input.value = String(ruleValue(name));
+    if (botState && !thresholdEdits.has(name)) {
+      const saved = String(ruleValue(name));
+      if (input.value !== saved) input.value = saved;
+    }
+    input.toggleAttribute('data-changed', thresholdEdits.has(name));
     input.disabled = !botState || thresholdsSaving;
   }
-  $('threshold-save').disabled = $('threshold-discard').disabled = !thresholdEdits.size || thresholdsSaving;
-  $('threshold-save').textContent = thresholdsSaving ? '正在保存…' : '保存阈值';
+  updateStickyBar();
 }
 
-$('threshold-discard').addEventListener('click', () => {
+function validateThreshold(meta) {
+  const raw = meta.input.value.trim();
+  if (raw === '') return false;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < meta.min || num > meta.max) return false;
+  if (meta.step === 1 && !Number.isInteger(num)) return false;
+  return true;
+}
+
+async function saveThresholdEdits() {
+  if (!thresholdEdits.size || thresholdsSaving) return;
+  const errors = [];
+  const rules = {};
+  for (const name of thresholdEdits) {
+    const meta = thresholdInputs.get(name);
+    if (validateThreshold(meta)) {
+      rules[name] = Number(meta.input.value.trim());
+    } else {
+      meta.input.setAttribute('aria-invalid', 'true');
+      meta.error.textContent = `请输入有效数值，范围 ${meta.range}。`;
+      meta.error.hidden = false;
+      errors.push(meta.input);
+    }
+  }
+  const status = $('bot-thresholds-status');
+  if (errors.length) {
+    feedback(status, 'danger', '请检查提醒阈值', '修改标红的字段后再保存。');
+    errors[0].focus();
+    return;
+  }
+  thresholdsSaving = true;
+  updateThresholds();
+  try {
+    const state = await api('bot/config', { rules });
+    thresholdEdits.clear();
+    renderBot(state);
+    feedback(status, 'success', '提醒阈值已保存');
+  } catch (error) {
+    feedback(status, 'danger', '保存失败', error.message);
+  } finally {
+    thresholdsSaving = false;
+    updateThresholds();
+  }
+}
+
+function discardThresholdEdits() {
   for (const { input, error } of thresholdInputs.values()) {
     input.removeAttribute('aria-invalid');
     error.hidden = true;
@@ -844,69 +1501,135 @@ $('threshold-discard').addEventListener('click', () => {
   thresholdEdits.clear();
   feedback($('bot-thresholds-status'), 'neutral');
   updateThresholds();
-});
-$('threshold-form').addEventListener('submit', async event => {
+}
+
+$('rules-form').addEventListener('submit', event => {
   event.preventDefault();
-  if (!thresholdEdits.size || thresholdsSaving) return;
-  const errors = [];
-  const rules = {};
-  for (const name of thresholdEdits) {
-    const { input, error, range } = thresholdInputs.get(name);
-    if (input.validity.valid) rules[name] = input.valueAsNumber;
-    else {
-      input.setAttribute('aria-invalid', 'true');
-      error.textContent = `请输入有效数值，范围 ${range}。`;
-      error.hidden = false;
-      errors.push(input);
-    }
-  }
-  const status = $('bot-thresholds-status');
-  if (errors.length) {
-    feedback(status, 'danger', '请检查提醒阈值', '修改标出的字段后再保存。');
-    errors[0].focus();
-    return;
-  }
-  thresholdsSaving = true;
-  updateThresholds();
-  feedback(status, 'neutral', '正在保存…');
-  try {
-    const state = await api('bot/config', { rules });
-    thresholdEdits.clear();
-    renderBot(state);
-    feedback(status, 'success', '已保存提醒阈值');
-  } catch (error) {
-    feedback(status, 'danger', '保存失败', error.message);
-  } finally {
-    thresholdsSaving = false;
-    updateThresholds();
-  }
+  void saveThresholdEdits();
 });
 
+// ============================================================================
+// Unified Sticky Save Bar (Model/Pool & Thresholds)
+// ============================================================================
+function updateStickyBar() {
+  const bar = $('sticky-save-bar');
+  const saveBtn = $('sticky-save');
+  const discardBtn = $('sticky-discard');
+  if (view === 'bot' && drafts.size > 0) {
+    let blocked = false;
+    for (const target of drafts.values()) {
+      const info = describeTarget(target);
+      if (info.modelMissing || info.accountMissing) blocked = true;
+    }
+    const labels = [...drafts.keys()].map(slot => slotLabel[slot]).join('、');
+    $('sticky-save-text').textContent = `有未保存更改（${labels}）`;
+    $('sticky-save-detail').textContent = blocked ? '存在暂不可用的候选模型或账号，请调整后再保存' : '可先点击「测试连接」验证，确认后统一保存';
+    saveBtn.textContent = savingModels ? '正在保存…' : '保存配置';
+    saveBtn.disabled = savingModels || blocked;
+    discardBtn.disabled = savingModels;
+    bar.hidden = false;
+    return;
+  }
+  if (view === 'rules' && thresholdEdits.size > 0) {
+    $('sticky-save-text').textContent = `有 ${thresholdEdits.size} 项未保存阈值更改`;
+    $('sticky-save-detail').textContent = '点击保存配置将校验并统一生效';
+    saveBtn.textContent = thresholdsSaving ? '正在保存…' : '保存配置';
+    saveBtn.disabled = thresholdsSaving;
+    discardBtn.disabled = thresholdsSaving;
+    bar.hidden = false;
+    return;
+  }
+  bar.hidden = true;
+}
+
+$('sticky-save').addEventListener('click', () => {
+  if (view === 'bot') void saveModelDrafts();
+  else if (view === 'rules') void saveThresholdEdits();
+});
+$('sticky-discard').addEventListener('click', () => {
+  if (view === 'bot') discardModelDrafts();
+  else if (view === 'rules') discardThresholdEdits();
+});
+
+// ============================================================================
+// P-M4: Inspection Records with Filter Pills
+// ============================================================================
 const categories = {
   cooldown: '席位冷却', quota_low: '额度预警', reset_waste: '窗口临近重置',
   account_expired: '登录已过期', reset_card_expiring: '重置卡临期', checkin_missed: '签到提醒',
 };
 const alertStates = { active: '待处理', handled: '已处理', recovered: '已恢复' };
+let cachedAlerts = [];
+let recordFilter = 'all';
+const filterButtons = [...$('record-filters').querySelectorAll('[data-filter]')];
 
-function renderRecords(root, messages, empty) {
-  const rows = messages.map(({ card, createdAt, context }) => {
-    const row = element('article', 'record');
-    const category = element('span', 'badge', categories[card.category]);
-    category.dataset.tone = card.status === 'active' ? card.severity === 'info' ? 'primary' : card.severity : 'neutral';
-    const meta = element('div', 'record-meta');
-    const status = element('span', 'badge', alertStates[card.status]);
-    status.dataset.tone = card.status === 'recovered' ? 'success' : 'neutral';
-    const timestamp = element('time', 'muted', dateTime(createdAt));
-    timestamp.dateTime = createdAt;
-    meta.append(status, timestamp);
-    row.append(category, element('h3', '', card.title), element('p', '', card.summary));
-    if (context?.displayLabel && !card.title.includes(context.displayLabel)) row.append(element('small', '', context.displayLabel));
-    row.append(meta);
+function renderFilteredRecords() {
+  const counts = { all: cachedAlerts.length, active: 0, handled: 0, recovered: 0 };
+  for (const item of cachedAlerts) {
+    if (Object.hasOwn(counts, item.card.status)) counts[item.card.status]++;
+  }
+  for (const btn of filterButtons) {
+    const key = btn.dataset.filter;
+    btn.setAttribute('aria-selected', String(key === recordFilter));
+    const badge = btn.querySelector('[data-count]');
+    if (badge) badge.textContent = String(counts[key] ?? 0);
+  }
+
+  const filtered = recordFilter === 'all'
+    ? cachedAlerts
+    : cachedAlerts.filter(item => item.card.status === recordFilter);
+
+  const root = $('bot-records');
+  if (!filtered.length) {
+    const emptyText = recordFilter === 'all' ? '暂无巡检记录。' : `当前没有「${alertStates[recordFilter]}」状态的记录。`;
+    root.replaceChildren(element('p', 'empty', emptyText));
+    return;
+  }
+
+  const rows = filtered.map(({ card, createdAt, context }) => {
+    const row = element('article', 'record-row');
+    const severityTone = card.status === 'active'
+      ? (card.severity === 'info' ? 'primary' : card.severity)
+      : card.status === 'recovered' ? 'success' : 'neutral';
+
+    const dot = element('span', 'record-dot');
+    dot.dataset.tone = severityTone;
+
+    const main = element('div', 'record-main');
+    const head = element('div', 'record-head');
+    const cat = element('span', 'pill', categories[card.category] || card.category);
+    cat.dataset.tone = severityTone;
+    head.append(cat, element('h3', '', card.title));
+    if (context?.displayLabel && !card.title.includes(context.displayLabel)) {
+      const acc = element('span', 'pill', context.displayLabel);
+      acc.dataset.tone = 'neutral';
+      head.append(acc);
+    }
+    main.append(head, element('p', 'record-summary', card.summary));
+
+    const right = element('div', 'record-right');
+    const st = element('span', 'pill', alertStates[card.status] || card.status);
+    st.dataset.tone = card.status === 'recovered' ? 'success' : card.status === 'active' ? 'warning' : 'neutral';
+    const ts = element('time', 'record-time tabular', dateTime(createdAt));
+    ts.dateTime = createdAt;
+    right.append(st, ts);
+
+    row.append(dot, main, right);
     return row;
   });
-  root.replaceChildren(...(rows.length ? rows : [element('p', 'empty', empty)]));
+  root.replaceChildren(...rows);
 }
 
+for (const btn of filterButtons) {
+  btn.addEventListener('click', () => {
+    recordFilter = btn.dataset.filter;
+    renderFilteredRecords();
+  });
+}
+
+// ============================================================================
+// Bot State Rendering & Polling (Zero Interference with Open Combobox/Drafts)
+// ============================================================================
 function renderBot(state) {
   if (botState && state.revision < botState.revision) return;
   const prior = botState;
@@ -917,27 +1640,34 @@ function renderBot(state) {
   if (catalogChanged) {
     modelCatalogKey = key;
     modelsById = new Map(state.models.map(model => [model.id, model]));
-    if (view === 'chooser') renderChooser();
   }
-  for (const [name, input] of switches) if (!pendingSwitches.has(name)) {
-    input.checked = ruleValue(name);
-    input.disabled = false;
+  if (!fallbackToggledByUser && state.config.fallbackModel) {
+    setFallbackExpanded(true, false);
   }
+  for (const [name, input] of switches) {
+    if (!pendingSwitches.has(name)) {
+      input.checked = Boolean(ruleValue(name));
+      input.disabled = false;
+      const box = ruleThresholdBoxes.get(name);
+      if (box) box.dataset.muted = String(!input.checked);
+    }
+  }
+  $('bot-inspection').textContent = state.config.enabled ? '开启巡检 · 运行中' : '开启巡检 · 已关闭';
   updateThresholds();
-  for (const slot of slots) {
-    const saved = savedTarget(slot);
-    const { name, modelMissing } = describeTarget(saved);
-    $(`saved-${slot}`).textContent = modelMissing ? `${name}（暂不可用）` : name;
-    renderSlot(slot);
+  if (pendingThresholdFocus && view === 'rules') {
+    pendingThresholdFocus = false;
+    const firstThreshold = $('bot-rule-quotaLowThreshold');
+    if (firstThreshold && !firstThreshold.disabled) {
+      firstThreshold.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      firstThreshold.focus({ preventScroll: true });
+    }
   }
-  $('bot-inspection').textContent = state.config.enabled ? '巡检正在运行' : '巡检已关闭';
-  $('bot-fallback-summary').textContent = state.config.fallbackModel ? $('saved-fallback').textContent : '未配置备用模型';
-  const enabledRules = botRules.filter(([name]) => name !== 'macSystemNotify' && ruleValue(name)).length;
-  $('bot-rules-summary').textContent = `已开启 ${enabledRules} 类巡检提醒`;
+  for (const slot of slots) renderSlot(slot, catalogChanged);
+  updateStickyBar();
+
   if (prior?.revision === state.revision) return;
-  const alerts = state.messages.filter(message => message.card?.cardType === 'alert').slice().reverse();
-  renderRecords($('bot-latest'), alerts.filter(message => message.card.status === 'active').slice(0, 3), '当前没有需要处理的事项。');
-  renderRecords($('bot-records'), alerts, '暂无巡检记录。');
+  cachedAlerts = state.messages.filter(message => message.card?.cardType === 'alert').slice().reverse();
+  renderFilteredRecords();
 }
 
 async function refreshBot() {
@@ -955,10 +1685,16 @@ async function refreshBot() {
   }
 }
 
+// ============================================================================
+// Startup & Intervals
+// ============================================================================
 const initialView = new URLSearchParams(location.search).get('view');
-if (initialView && initialView !== 'binding' && Object.hasOwn(views, initialView)) showView(initialView);
+if (initialView && initialView !== 'binding') {
+  showView(initialView);
+}
 
 setInterval(updateCountdown, 250);
 setInterval(refreshBinding, 1500);
 setInterval(refreshBot, 700);
 void refreshBinding();
+void loadAppDownload();

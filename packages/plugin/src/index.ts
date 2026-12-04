@@ -11,7 +11,15 @@ import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
 import { TransportSettings } from './transport';
 
-interface Options { relayUrl?: string; port?: number; allowedProvider?: string }
+interface Options {
+  relayUrl?: string;
+  port?: number;
+  allowedProvider?: string;
+  apkUrl?: string;
+  appVersion?: string;
+  iosPublicUrl?: string;
+  tfContact?: string;
+}
 const later = (fn: () => void, delay: number) => (setTimeout(fn, delay) as unknown as NodeJS.Timeout).unref();
 
 async function start(configDir: string, options: Options, attempts = 20): Promise<void> {
@@ -50,7 +58,12 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       }, disk, host, relayProxy?.origin);
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
         .update('magpie-mobile-bridge-page-session-v1').digest('base64url');
-      const page = serveBindingPage(port, bridge, sessionSecret);
+      const page = serveBindingPage(port, bridge, sessionSecret, {
+        apkUrl: process.env.MAGPIE_MOBILE_APK_URL || options.apkUrl,
+        appVersion: process.env.MAGPIE_MOBILE_APP_VERSION || options.appVersion,
+        iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
+        tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
+      });
       process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
       bridge.start();
     } catch (error) { release(); throw error; }

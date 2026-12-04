@@ -25,6 +25,7 @@
 - **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（历史交接快照、安装包下载与当时待办）
 - **本地 / 远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（当前连接方式开发任务、联调范围与正常主流程验收）
 - **连接方式（局域网 / 自建 / 官方 KEY）**：[`docs/transport/PRD.md`](./docs/transport/PRD.md) · [`DESIGN`](./docs/transport/DESIGN.md) · [`ACCEPTANCE`](./docs/transport/ACCEPTANCE.md)
+- **Mac 端页面重构与移动端下载引导**：[`docs/mac-page/PRD.md`](./docs/mac-page/PRD.md) · [`DESIGN`](./docs/mac-page/DESIGN.md) · [`ACCEPTANCE`](./docs/mac-page/ACCEPTANCE.md)
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/) · 连接方式示意图 [`docs/transport/mockups/`](./docs/transport/mockups/)
 - **iOS / App Store 应用图标**：[`docs/assets/app-icon-1024.png`](./docs/assets/app-icon-1024.png)（1024×1024，无透明通道）
 

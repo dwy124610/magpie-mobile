@@ -8,7 +8,7 @@ import { startRelay } from '../../relay/src/server';
 import { MobileBridge } from './bridge';
 import { IdentityStore } from './identity';
 import { serveBindingPage } from './page';
-import { botFixture, fixtureMac } from '../../../scripts/bot-fixture';
+import { botFixture, FIXTURE_PRIMARY, fixtureMac } from '../../../scripts/bot-fixture';
 
 async function freePort(): Promise<number> {
   const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
@@ -17,7 +17,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-test('binding page session survives plugin restarts with derived secret and flags stale tokens as SESSION_EXPIRED', async () => {
+test('binding page session survives plugin restarts, enforces strict CSP, and exposes 4-item desktop form UI', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'magpie-page-session-'));
   const disk = new IdentityStore(dir);
   const mac = { ...fixtureMac, macId: disk.current.macId };
@@ -32,15 +32,31 @@ test('binding page session survives plugin restarts with derived secret and flag
   let page2: ReturnType<typeof serveBindingPage> | undefined;
   let bridge2: MobileBridge | undefined;
   try {
-    const html = await (await fetch(origin)).text();
+    const res = await fetch(origin);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain('img-src data:');
+    expect(csp).not.toContain('unsafe-inline');
+    expect(csp).not.toContain('https://');
+
+    const html = await res.text();
     const token = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1];
     expect(token).toBe(sessionSecret);
-    expect(html).toContain('<div class="nav-bot" id="bot-nav">');
-    expect(html).not.toContain('<div class="nav-bot" id="bot-nav" hidden>');
+    expect(html).toContain('<html lang="zh-CN" data-theme="auto">');
+    expect(html).toContain('id="primary-nav"');
+    expect(html).toContain('id="theme-toggle"');
+    expect(html).toContain('id="sticky-save-bar"');
+    expect(html).toContain('id="dl-tab-android"');
+    expect(html).toContain('id="dl-tab-ios"');
+    expect(html).toContain('与管家聊');
+    expect(html).not.toContain('data-panel="chooser"');
+    expect(html).not.toContain('class="columns"');
 
     const js = await (await fetch(`${origin}/page.js`)).text();
     expect(js).not.toContain("$('bot-nav').hidden");
     expect(js).toContain('SESSION_EXPIRED');
+    expect(js).toContain('createCombobox');
+    expect(js).toContain("api('app-download')");
 
     const css = await (await fetch(`${origin}/page.css`)).text();
     expect(html).toContain('id="confirm-close"');
@@ -50,6 +66,8 @@ test('binding page session survives plugin restarts with derived secret and flag
     expect(js).not.toContain("feedback($('pair-feedback'), 'warning', '二维码已过期'");
     expect(css).toContain('height: fit-content;');
     expect(css).not.toContain('dialog[open] { display: grid;');
+    expect(css).toContain('--bg-canvas: #0B101B;');
+    expect(css).toContain('--bg-canvas: #F8FAFC;');
 
     // Restart the binding page server with a new bridge instance and same derived secret.
     await page1.stop(true);
@@ -58,19 +76,35 @@ test('binding page session survives plugin restarts with derived secret and flag
     bridge2 = new MobileBridge('ws://127.0.0.1:1', mac, disk, fake.host);
     page2 = serveBindingPage(port, bridge2, sessionSecret);
 
-    // Existing token from before restart still works for status and enabling inspection on cold start.
+    // Existing token from before restart still works for status, bot state/config/self-test.
     const statusRes = await fetch(`${origin}/api/status`, { headers: { 'X-Magpie-Bridge': token! } });
     expect(statusRes.status).toBe(200);
 
     const toggleRes = await fetch(`${origin}/api/bot/config`, {
       method: 'POST',
       headers: { 'X-Magpie-Bridge': token!, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: true }),
+      body: JSON.stringify({ enabled: true, primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a' }),
     });
     expect(toggleRes.status).toBe(200);
-    const botState = await toggleRes.json() as { config: { enabled: boolean }; models: unknown[] };
+    const botState = await toggleRes.json() as { config: { enabled: boolean; primaryModel?: string }; models: unknown[] };
     expect(botState.config.enabled).toBe(true);
+    expect(botState.config.primaryModel).toBe(FIXTURE_PRIMARY);
     expect(botState.models.length).toBeGreaterThan(0);
+
+    const testRes = await fetch(`${origin}/api/bot/self-test`, {
+      method: 'POST',
+      headers: { 'X-Magpie-Bridge': token!, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot: 'primary', target: { model: FIXTURE_PRIMARY, accountPin: 'seat-a' } }),
+    });
+    expect(testRes.status).toBe(200);
+    expect(await testRes.json()).toMatchObject({ ok: true });
+
+    const unbindBad = await fetch(`${origin}/api/device/unbind`, {
+      method: 'POST',
+      headers: { 'X-Magpie-Bridge': token!, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileId: '' }),
+    });
+    expect(unbindBad.status).toBe(400);
 
     // A stale or missing token returns 403 with SESSION_EXPIRED so the page can auto-recover.
     const staleRes = await fetch(`${origin}/api/status`, { headers: { 'X-Magpie-Bridge': 'stale-token' } });
@@ -81,6 +115,127 @@ test('binding page session survives plugin restarts with derived secret and flag
     await page2?.stop(true);
     bridge1.stop();
     bridge2?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GET / injects dark, light, and auto themes via ?theme= query parameter', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-page-theme-'));
+  const disk = new IdentityStore(dir);
+  const mac = { ...fixtureMac, macId: disk.current.macId };
+  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const page = serveBindingPage(port, bridge);
+  try {
+    expect(await (await fetch(`${origin}/?theme=dark`)).text()).toContain('data-theme="dark"');
+    expect(await (await fetch(`${origin}/?theme=light`)).text()).toContain('data-theme="light"');
+    expect(await (await fetch(`${origin}/`)).text()).toContain('data-theme="auto"');
+    expect(await (await fetch(`${origin}/?theme=invalid`)).text()).toContain('data-theme="auto"');
+  } finally {
+    await page.stop(true);
+    bridge.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('GET /api/app-download returns QR codes for valid HTTPS config, enforces CSRF & Origin, and safely downgrades invalid URLs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-page-download-'));
+  const disk = new IdentityStore(dir);
+  const mac = { ...fixtureMac, macId: disk.current.macId };
+  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+
+  // 1) Complete valid HTTPS APK configuration + default iOS TestFlight invite mode
+  const pageConfigured = serveBindingPage(port, bridge, 'secret-download-1', {
+    apkUrl: 'https://downloads.example.com/releases/magpie-mobile-release.apk',
+    appVersion: '1.2.0',
+    tfContact: '请发邮件至 maintainer@example.com 开通邀请',
+  });
+  try {
+    // Missing or wrong CSRF header -> 403 SESSION_EXPIRED
+    const noToken = await fetch(`${origin}/api/app-download`);
+    expect(noToken.status).toBe(403);
+    expect(await noToken.json()).toMatchObject({ code: 'SESSION_EXPIRED' });
+
+    const badToken = await fetch(`${origin}/api/app-download`, { headers: { 'X-Magpie-Bridge': 'wrong' } });
+    expect(badToken.status).toBe(403);
+    expect(await badToken.json()).toMatchObject({ code: 'SESSION_EXPIRED' });
+
+    // Illegal Origin -> rejected with 404
+    const badOrigin = await fetch(`${origin}/api/app-download`, {
+      headers: { 'X-Magpie-Bridge': 'secret-download-1', Origin: 'https://evil.example' },
+    });
+    expect(badOrigin.status).toBe(404);
+
+    // Authorized request returns full metadata + Data URL QR codes under strict CSP
+    const okRes = await fetch(`${origin}/api/app-download`, {
+      headers: { 'X-Magpie-Bridge': 'secret-download-1' },
+    });
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-security-policy')).toContain("default-src 'none'");
+    expect(okRes.headers.get('content-security-policy')).toContain('img-src data:');
+    const body = await okRes.json() as {
+      version: string;
+      android: { available: boolean; url: string | null; qr: string | null; filename: string | null };
+      ios: { mode: string; testflightAppUrl: string; publicUrl: string | null; qr: string; contactHint: string; requestTemplate: string };
+    };
+    expect(body.version).toBe('1.2.0');
+    expect(body.android.available).toBe(true);
+    expect(body.android.url).toBe('https://downloads.example.com/releases/magpie-mobile-release.apk');
+    expect(body.android.filename).toBe('magpie-mobile-release.apk');
+    expect(body.android.qr?.startsWith('data:image/png;base64,')).toBe(true);
+    expect(body.ios.mode).toBe('testflight_invite');
+    expect(body.ios.testflightAppUrl).toBe('https://apps.apple.com/app/testflight/id899247664');
+    expect(body.ios.publicUrl).toBeNull();
+    expect(body.ios.qr.startsWith('data:image/png;base64,')).toBe(true);
+    expect(body.ios.contactHint).toBe('请发邮件至 maintainer@example.com 开通邀请');
+    expect(body.ios.requestTemplate).toContain('TestFlight');
+  } finally {
+    await pageConfigured.stop(true);
+  }
+
+  // 2) Unconfigured and non-HTTPS URLs safely downgrade without throwing 500
+  const invalidUrls = ['', 'javascript:alert(1)', 'http://plain.example.com/app.apk', 'https://user:pass@example.com/app.apk', 'not-a-url'];
+  for (const invalid of invalidUrls) {
+    const p = await freePort();
+    const o = `http://127.0.0.1:${p}`;
+    const pageBad = serveBindingPage(p, bridge, 'secret-download-2', {
+      apkUrl: invalid,
+      iosPublicUrl: invalid,
+    });
+    try {
+      const res = await fetch(`${o}/api/app-download`, { headers: { 'X-Magpie-Bridge': 'secret-download-2' } });
+      expect(res.status).toBe(200);
+      const data = await res.json() as {
+        android: { available: boolean; url: string | null; qr: string | null; filename: string | null };
+        ios: { mode: string; publicUrl: string | null; qr: string };
+      };
+      expect(data.android).toEqual({ available: false, url: null, qr: null, filename: null });
+      expect(data.ios.mode).toBe('testflight_invite');
+      expect(data.ios.publicUrl).toBeNull();
+      expect(data.ios.qr.startsWith('data:image/png;base64,')).toBe(true);
+    } finally {
+      await pageBad.stop(true);
+    }
+  }
+
+  // 3) Optional iOS public link mode
+  const p3 = await freePort();
+  const pagePublicIos = serveBindingPage(p3, bridge, 'secret-download-3', {
+    iosPublicUrl: 'https://testflight.apple.com/join/ExampleCode',
+  });
+  try {
+    const res = await fetch(`http://127.0.0.1:${p3}/api/app-download`, { headers: { 'X-Magpie-Bridge': 'secret-download-3' } });
+    expect(res.status).toBe(200);
+    const data = await res.json() as { ios: { mode: string; publicUrl: string | null; qr: string } };
+    expect(data.ios.mode).toBe('public_link');
+    expect(data.ios.publicUrl).toBe('https://testflight.apple.com/join/ExampleCode');
+    expect(data.ios.qr.startsWith('data:image/png;base64,')).toBe(true);
+  } finally {
+    await pagePublicIos.stop(true);
+    bridge.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });

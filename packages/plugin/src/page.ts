@@ -2,9 +2,44 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import { count, equalSecret, id, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
+import pluginPackage from '../package.json';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 import { transportDraftSchema } from './transport';
+
+export interface AppDownloadConfig {
+  apkUrl?: string;
+  appVersion?: string;
+  iosPublicUrl?: string;
+  tfContact?: string;
+}
+
+const TESTFLIGHT_APP_URL = 'https://apps.apple.com/app/testflight/id899247664';
+const DEFAULT_TF_CONTACT = '联系发布者提供你的 Apple ID 邮箱，加入 Core Testers 测试组';
+const DEFAULT_TF_REQUEST_TEMPLATE = '你好，我想申请 Magpie Mobile iOS TestFlight 邀请，我的 Apple ID 邮箱是：';
+
+function parseSafeHttpsUrl(raw?: string): URL | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function extractFilename(url: URL): string | null {
+  const segment = url.pathname.split('/').filter(Boolean).at(-1);
+  if (!segment) return null;
+  try {
+    const decoded = decodeURIComponent(segment).trim();
+    return decoded || null;
+  } catch {
+    return segment.trim() || null;
+  }
+}
 
 const chatBodyLimit = 384 * 1024;
 const desktopOwner = 'desktop:local';
@@ -33,11 +68,21 @@ async function readJson(request: Request, limit = 2048): Promise<unknown> {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
   const asset = (name: string) => Bun.file(new URL(`../page/${name}`, import.meta.url));
+  const qrCache = new Map<string, Promise<string>>();
+  const qrDataUrl = (target: string) => {
+    let cached = qrCache.get(target);
+    if (!cached) {
+      cached = QRCode.toDataURL(target, { width: 200, margin: 2, errorCorrectionLevel: 'M' });
+      qrCache.set(target, cached);
+      void cached.catch(() => { qrCache.delete(target); });
+    }
+    return cached;
+  };
   let chatScript: Promise<Blob> | undefined;
   const getChatScript = () => chatScript ??= (async () => {
     const packaged = asset('chat.js');
@@ -132,6 +177,37 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       } catch (error) { return failed(error); }
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
+    if (url.pathname === '/api/app-download' && request.method === 'GET') {
+      try {
+        const version = (appDownload?.appVersion ?? process.env.MAGPIE_MOBILE_APP_VERSION)?.trim() || pluginPackage.version || '1.2.0';
+        const apkUrl = parseSafeHttpsUrl(appDownload?.apkUrl ?? process.env.MAGPIE_MOBILE_APK_URL);
+        const iosPublicUrl = parseSafeHttpsUrl(appDownload?.iosPublicUrl ?? process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL);
+        const contactHint = (appDownload?.tfContact ?? process.env.MAGPIE_MOBILE_TF_CONTACT)?.trim() || DEFAULT_TF_CONTACT;
+        const [androidQr, iosQr] = await Promise.all([
+          apkUrl ? qrDataUrl(apkUrl.href) : Promise.resolve(null),
+          qrDataUrl(iosPublicUrl ? iosPublicUrl.href : TESTFLIGHT_APP_URL),
+        ]);
+        return json({
+          version,
+          android: {
+            available: Boolean(apkUrl),
+            url: apkUrl ? apkUrl.href : null,
+            qr: androidQr,
+            filename: apkUrl ? extractFilename(apkUrl) : null,
+          },
+          ios: {
+            mode: iosPublicUrl ? 'public_link' : 'testflight_invite',
+            testflightAppUrl: TESTFLIGHT_APP_URL,
+            publicUrl: iosPublicUrl ? iosPublicUrl.href : null,
+            qr: iosQr,
+            contactHint,
+            requestTemplate: DEFAULT_TF_REQUEST_TEMPLATE,
+          },
+        });
+      } catch {
+        return json({ error: '暂时无法生成移动端下载信息，请稍后重试' }, 503);
+      }
+    }
     if (request.method === 'POST' && ['/api/transport', '/api/transport/probe'].includes(url.pathname)) {
       let body: unknown;
       try { body = await readJson(request); }
