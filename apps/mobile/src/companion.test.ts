@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import type { ServerWebSocket } from 'bun';
 import {
   channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, mobileAuthSchema,
-  pairClaimSchema, pairProof, randomId, randomSecret, relayClaimToken, rpcCallSchema, webRandom, xPublicKey,
+  pairClaimSchema, pairProof, parsePairUri, randomId, randomSecret, relayClaimToken, rpcCallSchema, webRandom, xPublicKey,
 } from '@magpie-mobile/protocol';
 import type { LiveRouteTraceItem, MagpieStateSnapshot, PairClaim, UsageAggregateBucket } from '@magpie-mobile/protocol';
 import { Companion } from './companion';
@@ -180,8 +180,8 @@ test('persists two bindings and selected Mac, exposing only metadata in Zustand'
     await phone.select(a.macId);
     await connected(phone, a);
     const metadata = [
-      { macId: a.macId, hostname: a.hostname, magpieVersion: '1.0', alias: '工作机' },
-      { macId: b.macId, hostname: b.hostname, magpieVersion: '1.0' },
+      { macId: a.macId, hostname: a.hostname, relay: parsePairUri(uri(a)).relay, magpieVersion: '1.0', alias: '工作机' },
+      { macId: b.macId, hostname: b.hostname, relay: parsePairUri(uri(b)).relay, magpieVersion: '1.0' },
     ];
     expect(phone.store.getState().macs).toEqual(metadata);
     expect(vault.values.size).toBe(3);

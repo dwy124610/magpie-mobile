@@ -61,11 +61,23 @@ export const botSummarySchema = z.strictObject({
   enabled: z.boolean(), unread: count.max(50),
   latestUnreadAlert: z.strictObject({ messageId: transportId, order: count, title: z.string().max(160), severity: z.enum(['warning', 'danger']) }).optional(),
 });
+export const transportKindSchema = z.enum(['lan', 'vps', 'official']);
+export const transportQuotaSchema = z.object({ usedBytes: count, quotaBytes: count.positive() });
+export const transportSchema = z.object({
+  kind: transportKindSchema,
+  host: z.string().max(256),
+  quota: transportQuotaSchema.optional(),
+});
+export type TransportKind = z.infer<typeof transportKindSchema>;
+export type TransportQuota = z.infer<typeof transportQuotaSchema>;
+export type TransportInfo = z.infer<typeof transportSchema>;
+
 export const snapshotSchema = z.object({
   schemaVersion: z.literal(1), revision: count, capturedAt: timestamp,
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
   canUpdateAccounts: z.boolean().optional(),
   botSummary: botSummarySchema.optional(),
+  transport: transportSchema.optional(),
   macInfo: z.object({ macId: transportId, hostname: label, magpieVersion: label, gatewayPort: z.number().int().min(1).max(65535) }),
   agents: z.array(agentSchema), profiles: z.array(z.object({ name: label, active: z.boolean() })),
   recentSessions: z.array(z.object({

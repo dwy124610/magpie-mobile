@@ -6,16 +6,16 @@ export interface Vault {
   remove(key: string): Promise<void>;
 }
 
-export type PairedMac = { macId: string; hostname: string; alias?: string; magpieVersion?: string };
-export type MacRecord = PairedMac & { relay: string; mobileId: string; privateKey: string; macPublicKey: string; accessToken: string };
+export type PairedMac = { macId: string; hostname: string; relay: string; alias?: string; magpieVersion?: string };
+export type MacRecord = PairedMac & { mobileId: string; privateKey: string; macPublicKey: string; accessToken: string };
 export type Selection = { macs: PairedMac[]; activeMacId: string | null };
 
 export const VAULT_ERROR = '无法读取或保存配对记录，请重试。';
 const indexKey = 'magpie-mobile.index.v1';
 const recordKey = (macId: string) => `magpie-mobile.mac.v1.${macId}`;
 
-export function metadata({ macId, hostname, alias, magpieVersion }: MacRecord): PairedMac {
-  return { macId, hostname, ...(alias !== undefined ? { alias } : {}), ...(magpieVersion !== undefined ? { magpieVersion } : {}) };
+export function metadata({ macId, hostname, relay, alias, magpieVersion }: MacRecord): PairedMac {
+  return { macId, hostname, relay, ...(alias !== undefined ? { alias } : {}), ...(magpieVersion !== undefined ? { magpieVersion } : {}) };
 }
 
 const validLabel = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit;

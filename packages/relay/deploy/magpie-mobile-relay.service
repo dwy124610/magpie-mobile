@@ -17,6 +17,8 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 UMask=0077
+StateDirectory=magpie-mobile-relay
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=2
 

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "exports": "./src/server.ts",
   "scripts": {
     "start": "bun src/cli.ts",
     "bundle": "bun build src/cli.ts --target=bun --outfile=dist/relay.js"

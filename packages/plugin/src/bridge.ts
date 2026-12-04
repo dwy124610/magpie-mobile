@@ -1,22 +1,31 @@
 import { dirname, join } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
-  isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema,
+  isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema, relayKeyFailure,
   rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch } from '@magpie-mobile/protocol';
+import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportQuota } from '@magpie-mobile/protocol';
 import { BotService } from './bot/service';
 import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
 import { HostError } from './hostContract';
 import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
+import { lanHosts, lanUnavailable, probeVps, startLanRelay, TransportSettings } from './transport';
+import type { TransportDraft, TransportRoute } from './transport';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
 type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
+const keyIssues = {
+  key_required: '官方中继需要 KEY，请在下方填写',
+  key_invalid: 'KEY 无效，请向发布者重新领取',
+  key_revoked: 'KEY 无效，请向发布者重新领取',
+  quota_exceeded: '流量已用尽，官方中继已停止转发',
+};
+const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
 
 export class MobileBridge {
   private socket?: WebSocket;
@@ -37,9 +46,15 @@ export class MobileBridge {
   private waitingOtp?: { requestId: string; finish: (expiresAt?: string) => void };
   private sampling = false;
   private issue = '';
+  private connectionIssue = '';
+  private quota?: TransportQuota;
+  private lanRelay?: ReturnType<typeof startLanRelay>;
+  private readonly settings: TransportSettings;
 
-  constructor(readonly relay: string, readonly mac: MagpieStateSnapshot['macInfo'],
+  constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {
+    this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
+    this.disk.useTransport(bindingTransport(this.settings.resolve()));
     if (host.bot) try {
       this.bot = new BotService({
         path: join(dirname(disk.path), 'mobile-bot-state.json'),
@@ -64,23 +79,82 @@ export class MobileBridge {
     if (this.running) return;
     this.running = true;
     this.bot?.start();
-    this.connect();
+    const route = this.settings.resolve();
+    try {
+      if (route.embeddedPort) this.lanRelay = startLanRelay(route.embeddedPort);
+      this.connect();
+    } catch (error) {
+      this.connectionIssue = error instanceof HostError ? error.message : stopped.message;
+    }
   }
   stop() {
     this.running = false;
     this.bot?.stop();
-    clearTimeout(this.reconnect);
-    this.socket?.close();
-    this.disconnected();
+    this.closeTransport();
+    void this.lanRelay?.stop(true);
+    this.lanRelay = undefined;
   }
   status() {
-    return { connected: this.connected, hostname: this.mac.hostname, relay: new URL(this.relay).hostname, issue: this.issue,
+    const route = this.settings.resolve();
+    const { embeddedPort, host, kind } = route;
+    const hosts = lanHosts();
+    const addressLost = embeddedPort && !hosts.includes(host);
+    const { lanHost, lanPort, vpsUrl } = this.settings.preferences;
+    return { connected: this.connected && !addressLost, hostname: this.mac.hostname, relay: host,
+      transport: { mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
+      issue: addressLost ? lanUnavailable : this.connectionIssue || this.issue,
       devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName,
         ...(this.seen.get(mobileId) ?? { online: false, lastSeenAt: pairedAt }) })) };
+  }
+  probeTransport(value: string) { return probeVps(value, this.relayProxy); }
+
+  configureTransport(input: TransportDraft) {
+    return this.serial.run(async () => {
+      const previous = this.settings.resolve();
+      const next = this.settings.draft(input);
+      const route = this.settings.resolve(next);
+      const scope = bindingTransport(route);
+      const changed = bindingTransport(previous) !== scope;
+      if (changed && this.disk.current.pairedMobiles.length && !input.confirmed) return { confirm: true } as const;
+      if (route.kind === 'vps') await this.probeTransport(route.pairRelay);
+      const oldLan = this.lanRelay;
+      const newLan = route.embeddedPort
+        ? (oldLan?.port === route.embeddedPort ? oldLan : startLanRelay(route.embeddedPort)) : undefined;
+      const reconnect = changed || previous.connectRelay !== route.connectRelay || newLan !== oldLan ||
+        (route.kind === 'official' && next.officialKey !== this.settings.officialKey);
+      try { this.settings.save(next); }
+      catch (error) {
+        if (newLan !== oldLan) await newLan?.stop(true);
+        throw error;
+      }
+
+      if (changed) {
+        for (const { mobileId } of this.disk.current.pairedMobiles) {
+          this.event(mobileId, { method: 'transport.rebindRequired', params: {} });
+          this.bot?.chat.stop(mobileId);
+        }
+        this.send({ type: 'mobile.authorizations', devices: [] });
+      }
+      const needsAuthorizationReset = this.disk.current.bindingTransport !== scope;
+      this.lanRelay = newLan;
+      try { this.disk.useTransport(scope); }
+      finally {
+        if (reconnect || needsAuthorizationReset) await this.closeTransport(!!oldLan && newLan !== oldLan);
+        if (newLan !== oldLan) await oldLan?.stop(true);
+      }
+      if (changed || needsAuthorizationReset) this.seen.clear();
+      if (reconnect || needsAuthorizationReset) {
+        this.connectionIssue = '';
+        this.connect();
+      }
+      return { switched: changed, reconnected: reconnect || needsAuthorizationReset, status: this.status() };
+    });
   }
   createPairing(): Promise<Pairing> {
     return this.serial.run(async () => {
       if (!this.connected) throw stopped;
+      const route = this.settings.resolve();
+      if (route.embeddedPort && !lanHosts().includes(route.host)) throw new HostError('UNAVAILABLE', lanUnavailable);
       const secret = randomSecret();
       const registration = { requestId: randomId(), secret, hash: otpHash(relayClaimToken(secret)), expires: Date.now() + OTP_TTL * 1_000 };
       this.invitation = registration;
@@ -94,7 +168,7 @@ export class MobileBridge {
         this.waitingOtp = { requestId: registration.requestId, finish };
         this.send({ type: 'pair.registerOtp', ttlSec: OTP_TTL, requestId: registration.requestId, otpHash: registration.hash });
       });
-      return { uri: createPairUri({ v: 1, relay: this.relay, macId: this.mac.macId, otp: secret,
+      return { uri: createPairUri({ v: 1, relay: route.pairRelay, macId: this.mac.macId, otp: secret,
         pub: xPublicKey(this.disk.current.exchangeKey), name: this.mac.hostname }), expiresAt };
     });
   }
@@ -127,23 +201,43 @@ export class MobileBridge {
 
   private connect() {
     if (!this.running) return;
-    const endpoint = `${this.relay}/ws/mac/${this.mac.macId}`;
+    const { connectRelay, kind } = this.settings.resolve();
+    const endpoint = `${connectRelay}/ws/mac/${this.mac.macId}`;
     // Bun supports CONNECT options beyond the standard WebSocket constructor.
     const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
-    const socket = this.relayProxy ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
+    const socket = this.relayProxy && endpoint.startsWith('wss:') ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
     this.socket = socket;
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket || typeof data !== 'string') return;
       try { this.receive(JSON.parse(data)); } catch { /* Ignore malformed relay traffic. */ }
     };
-    socket.onclose = () => {
+    socket.onclose = ({ code }) => {
       if (this.socket !== socket) return;
+      this.socket = undefined;
+      const failure = relayKeyFailure(code);
+      this.connectionIssue = failure && kind === 'official' ? keyIssues[failure]
+        : kind === 'vps' ? '自建中继不可达'
+        : kind === 'lan' ? '中继暂未连接，请检查连接设置' : '官方中继不可达';
       this.disconnected();
-      if (this.running) this.reconnect = setTimeout(() => this.connect(), 750);
+      if (this.running && !failure) this.reconnect = setTimeout(() => this.connect(), 750);
     };
+  }
+  private closeTransport(drain = false) {
+    clearTimeout(this.reconnect);
+    const socket = this.socket;
+    // Let the embedded relay forward the queued rebind event before stopping its listener.
+    const closed = drain && socket?.readyState === WebSocket.OPEN ? new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 1_000);
+      socket.addEventListener('close', () => { clearTimeout(timer); resolve(); }, { once: true });
+    }) : undefined;
+    this.socket = undefined;
+    socket?.close();
+    this.disconnected();
+    return closed;
   }
   private disconnected() {
     this.connected = false;
+    this.quota = undefined;
     this.invitation = undefined;
     this.waitingOtp?.finish();
     for (const [mobileId, seen] of this.seen) {
@@ -170,8 +264,25 @@ export class MobileBridge {
         break;
       }
       case 'relay.authenticated':
+        this.connectionIssue = '';
         this.connected = true;
         this.send({ type: 'mobile.authorizations', devices: this.disk.current.pairedMobiles.map(({ mobileId, authHash }) => ({ mobileId, authHash })) });
+        break;
+      case 'relay.keyRequired': {
+        const { kind, connectRelay } = this.settings.resolve();
+        if (kind !== 'official' || connectRelay !== this.settings.officialRelay) break;
+        const key = this.settings.officialKey;
+        if (key) this.send({ type: 'relay.useKey', key });
+        else this.connectionIssue = keyIssues.key_required;
+        break;
+      }
+      case 'relay.quota':
+        if (this.connected && this.settings.resolve().kind === 'official') {
+          this.quota = { usedBytes: control.usedBytes, quotaBytes: control.quotaBytes };
+        }
+        break;
+      case 'relay.quotaExceeded':
+        this.connectionIssue = keyIssues.quota_exceeded;
         break;
       case 'pair.otpRegistered':
         if (this.waitingOtp?.requestId === control.requestId) this.waitingOtp.finish(control.expiresAt);
@@ -187,6 +298,7 @@ export class MobileBridge {
     }
   }
   private async acceptPair(control: Extract<RelayControl, { type: 'pair.request' }>) {
+    const socket = this.socket;
     const invite = this.invitation;
     const { claimId, mobileId, deviceName, mobilePubKey, proof } = control;
     if (!invite || invite.expires < Date.now() || !equalSecret(invite.hash, control.otpHash) ||
@@ -200,6 +312,7 @@ export class MobileBridge {
     const authHash = relayAccessHash(accessToken);
     const key = deriveSessionKey(this.disk.current.exchangeKey, mobilePubKey, this.mac.macId, mobileId);
     const snapshot = await this.refresh();
+    if (!this.connected || this.socket !== socket) return;
     const encryptedWelcome = encrypt(key, this.mac.macId, mobileId, { accessToken, snapshot });
     this.disk.add({ mobileId, deviceName, mobilePubKey, authHash, pairedAt: new Date().toISOString() });
     this.send({ type: 'pair.accept', claimId, mobileId, authHash, encryptedWelcome });
@@ -308,7 +421,9 @@ export class MobileBridge {
         const observed = snapshotSchema.parse(await this.host.collect(this.mac, (this.state?.revision ?? 0) + 1));
         this.bot?.observe(observed);
         const revision = (this.state?.revision ?? 0) + 1;
-        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary };
+        const { kind, host } = this.settings.resolve();
+        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary,
+          transport: { kind, host, quota: this.quota } };
         const update = snapshotUpdate(this.state, next);
         if (!update) return this.state!;
         this.state = next;

@@ -25,6 +25,7 @@ command -v java >/dev/null || fail 'Install JDK 21 and set JAVA_HOME.'
 [[ -d "$ANDROID_HOME" ]] || fail 'Point ANDROID_HOME at an installed Android SDK.'
 
 if [[ "$mode" == release ]]; then
+  unset EXPO_PUBLIC_MAGPIE_TEST_OFFICIAL_RELAY
   [[ -n "${MAGPIE_ANDROID_KEYSTORE:-}" && -f "$MAGPIE_ANDROID_KEYSTORE" && -r "$MAGPIE_ANDROID_KEYSTORE" ]] \
     || fail 'Set MAGPIE_ANDROID_KEYSTORE to an existing release keystore outside the repository.'
   keystore="$(node -p 'require("node:fs").realpathSync(process.argv[1])' -- "$MAGPIE_ANDROID_KEYSTORE")"

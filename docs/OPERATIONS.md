@@ -65,19 +65,39 @@ bun scripts/relay-probe.ts
 
 探针使用随机合成身份验证健康检查、Mac 和手机认证、HTTPS 配对、加密 RPC、trace 订阅和解绑。不会读本机 Magpie，不会访问模型供应商。
 
+### 自建中继
+
+使用上面的中继构建命令，按服务器架构选择 Bun 目标。将服务绑定在服务器回环地址，由 Nginx 等反向代理终止公网 TLS，并转发 `/health`、`/pair/claim` 和 `/ws/`。可参考 `packages/relay/deploy/`，将示例域名、证书和监听端口换成自己的配置。自建中继保留免 KEY 默认值。确认 `https://域名/health` 返回 `ok: true` 和 `service: "magpie-mobile-relay"` 后，在 Mac 录入对应 `wss://` origin 并测活。
+
+局域网由 Mac 插件启动内嵌中继，默认监听 18787。绑定页服务继续只监听回环地址。iOS 为私网 IPv4 配置 ATS 例外并声明本地网络用途。Android 的网络安全配置允许明文 HTTP 和 WebSocket，应用通过配对协议只接受 loopback 和约定的私网 IPv4 明文地址。当前 Android 构建的 target SDK 为 36。 [Apple ATS 例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains) · [Android 本地网络权限](https://developer.android.com/privacy-and-security/local-network-permission)
+
+### 官方 KEY 和流量
+
+`MAGPIE_RELAY_REQUIRE_KEY=1` 或 `true` 启用官方 KEY 校验及计量。默认关闭。使用 `MAGPIE_RELAY_QUOTA_DB` 指定 CLI 和服务共用的 SQLite 文件，默认是 `/var/lib/magpie-mobile-relay/quota.sqlite`。systemd 模板提供 `0700` 的持久化目录。CLI 以服务数据库及目录的授权身份执行，并给 SQLite 附属文件保留写权限。使用 `DynamicUser` 的系统上，确认 `StateDirectory` 实际挂载与属主后再运行维护命令。
+
+```sh
+magpie-mobile-relay key create --quota 10GiB --label core-testers
+magpie-mobile-relay key list
+magpie-mobile-relay key revoke <key_id>
+```
+
+`create` 在标准输出一次性返回 `keyId` 和明文 `key`。通过安全渠道将 KEY 交给对应的 Mac 用户。SQLite 只存哈希、配额、计数、状态、标签和签发时间。CLI 接受整数字节或 `KiB`、`MiB`、`GiB`。吊销后，运行中的中继在下一次状态轮询关闭该 KEY 的连接。正常重启保留已落盘的用量。
+
+用量按成功发送或入队的加密业务帧计算。配对 HTTP、认证等控制消息不计。达到配额后，该 KEY 的所有会话随即关闭。单次总量用尽后，由维护者签发新 KEY。
+
 ### 配对与会话
 
 二维码的 `otp` 是只交给配对设备的随机秘密。`/pair/claim` 的 `otp` 字段传域分离后的核销令牌，另带绑定随机移动端 ID、公钥和设备标签的证明；中继不能利用令牌替换手机公钥。Ed25519 绑定房间 ID 与中继挑战；X25519 + HKDF 和 AES-GCM 认证两端业务帧。每次连接的加密问候协商随机会话标识，RPC 采用单调序号，防止旧帧再次触发宿主操作。线上中继可以转发或拒绝数据包，但没有业务会话密钥。手机只在 SecureStore 留存配对凭证，不保存快照。
 
-## 宿主兼容性和验收红线
+## 宿主兼容性和联调约定
 
 适配依据：Magpie `0.1.5297` / [`9547dade`](https://github.com/yetone/magpie/tree/9547dade6e81c2d05e5bf5d719109768efc4072f)。原生网关进程拥有 Bun 插件的 `flock`；一次性 CLI 进程不能抢锁。`hooks.ts` 是同步空函数，不把转发初始化注册成每个请求都等待的网关钩子；Bun 初始化由宿主插件加载触发。CLI 初次启动的插件清单加载时机由该版本宿主决定。
 
-- 用 `allowedProvider: "commandcode-plan"`（或进程环境变量 `MAGPIE_MOBILE_ONLY_PROVIDER`）限制测试宿主。受限模式只能做能证明无跨供应商副作用的操作。普通 `GET /accounts`、网关配额聚合以及一些 CLI/管理写入看似可过滤，却可能先发现其他登录、更新状态或重算 Agent 目录。受限模式不能用它们补齐缺失功能。
+- 真实联调允许操作 Command Code Plan 和 OpenAI 的 `openai/gpt-6-luna`，其他供应商及 OpenAI 其他模型只读。正常流程、测试后还原和旧单供应商启动配置的处理统一见 [联调范围与执行约定](INTEGRATION_SCOPE.md)。不再要求为本次正常联调设置 `allowedProvider: "commandcode-plan"`。
 - 部分原生操作需要宿主明确配置的管理能力。如使用网关 Admin key，只由本地进程通过 `MAGPIE_MOBILE_ADMIN_KEY` 提供，不把凭证放进插件选项、客户端、仓库或终端日志；该 key 不会把仅存在于原生 GUI 的接口变成网关接口。
 - 账号启停和改名优先使用显式配置的 Admin key。未配置时，插件使用 Magpie「设置 → 网络与共享 → 浏览器访问」中已开启的本机 Web 接口，通过桌面端的单账号操作修改并核对状态。
 - Fast 和解除冷却也使用本机原生 Web 桥。插件默认从 `web-page.json` 读取配置，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`；Web trace 没有顶层 PID，且 `trace.mine` 可能包含代理结果，不能用它单独证明当前 Web 进程拥有网关。白名单模式不读取该凭证，也不执行这些接口。
-- 没有可安全验收的 `Command Code Plan` 数据形态时，使用全新临时 HOME。模拟器的沙盒结果不替代 `docs/ACCEPTANCE.md` 的真实宿主验收。不要为测试开关账号发现或改动真实 Magpie/Agent 配置，也不要运行无供应商范围的配额刷新。
+- 验收任选一个获准目标完成正常流程即可。真实账号缺少签到、重置卡或新增 Key 等数据时，使用下面的合成夹具验证交互，报告中注明实际环境；无需为两个目标重复全套验收。
 
 ```sh
 qa_home=$(mktemp -d /tmp/magpie-mobile-qa.XXXXXX)
@@ -100,7 +120,7 @@ Android Release 由 Gradle 生成独立安装包，再用仓库外的正式 keys
 
 ## 验证记录（2026-12-03）
 
-Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实测记录](QA_AIR_20261203.md)。以下保留原交接环境的证据。
+Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实测记录](QA_AIR_20261203.md)。以下保留原交接环境的证据；其中的仅 CCP 范围、隔离方案和待办描述属于当时记录。后续联调使用 [当前约定](INTEGRATION_SCOPE.md)，发行结果见 [1.1.1 记录](PERFORMANCE_1.1.1.md)。
 
 **生产中继已部署、双端签名包已构建；真实宿主全量验收和发布门禁未通过。** 以下证据不能相互替代：
 
@@ -115,7 +135,7 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 | Command Code 官方服务 | 单独发出一次只读订阅查询，确认现有 Key 对应有效 Coding Plan；此步骤没有跑推理或改账号。 |
 | 实际 Magpie `0.1.5297`、隔离 HOME、唯一真实订阅 + 生产 WSS | 原生 Web 与网关同进程，账号列表只含 `commandcode-plan`。双端从原生侧边栏绑定，均查看了一笔实际网关请求的 HTTP 200、首 Token 耗时、Token 数、上下文构成和尝试详情，再切离实时页。双端刷新了真实配额，并在该宿主的实际请求账本验证今日/7 天/30 天、单日下钻和恢复；日条与周期汇总对账一致。 |
 
-合成宿主还覆盖了模型主/副槽、Effort/Fast、Profile、会话摘要、模板/规则编辑、签到/重置卡、池策略和测速等交互。它不能替代 [封板验收表](ACCEPTANCE.md) 中的真实业务验证。真实推理与测速只使用隔离宿主的 Command Code Plan；正常产生的用量不能回滚。
+合成宿主还覆盖了模型主/副槽、Effort/Fast、Profile、会话摘要、模板/规则编辑、签到/重置卡、池策略和测速等交互。它不能替代 [封板验收表](ACCEPTANCE.md) 中的真实业务验证。该轮真实推理与测速只使用了隔离宿主的 Command Code Plan；正常产生的用量不能回滚。
 
 - **TC-02**：真实主机与唯一第二台 Mock 在双端都来回切换。Android 还核对了 Mock 改名与授权删除、真实主机解绑；重绑输入工具超时，未将其计为真实重绑通过。iOS 的真主机加 Mock 场景未确认目标备注完整保存；合成宿主的结果单独记录。
 - **TC-03 / TC-04**：双端均切换了原生 OpenCode 主槽、副槽和 Effort，读回宿主设置，并完成 Profile 保存、应用、重新进入后核对、长按删除。也观察到 Mac CLI 的主模型变更推到双端。自动化点击至宿主读回约 0.7–1.9 秒，CLI 下发至手机可读回约 3.3–4.0 秒（含工具开销）；未证明双向 1 秒，当前订阅也不提供 Fast。
@@ -141,7 +161,7 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 
 跨电脑交接、附件校验和未完成项见 [Air 交接](HANDOFF_AIR.md)。本批次没有上传 TestFlight。
 
-### 正式验收阻塞
+### 当时的正式验收阻塞（历史记录）
 
 - 当前宿主的 [账号接口](https://github.com/yetone/magpie/blob/9547dade6e81c2d05e5bf5d719109768efc4072f/internal/gateway/accounts_list.go#L74-L85) 先调用 `provider.All()`，再按 `provider` 参数筛选。账号发现可能写入其他登录；配额读取也可能进入全量枚举。直接关掉发现则会使真实 Command Code Plan 订阅不可用。白名单模式不调用这些路径，也不执行可能重建全局模型目录或账号状态的 Agent、整机 Profile、路由组和一键签到写入。
 - 同日对照上游公开发行版 [`v0.1.5434`](https://github.com/yetone/magpie/releases/tag/v0.1.5434) 源码：账号列表仍先枚举，缓存配额仍调用全量 `All()`，`agent-models` 仍只返回模型引用。升级到该版不能解除上述范围限制；未安装或运行该版本。

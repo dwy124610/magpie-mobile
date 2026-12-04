@@ -2,13 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
-import { DEFAULT_RELAY, normalizeRelay } from '@magpie-mobile/protocol';
 import { MobileBridge } from './bridge';
 import { loopbackGateway } from './host/access';
 import { createMagpieHost } from './host';
 import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
+import { TransportSettings } from './transport';
 
 interface Options { relayUrl?: string; port?: number; allowedProvider?: string }
 const later = (fn: () => void, delay: number) => (setTimeout(fn, delay) as unknown as NodeJS.Timeout).unref();
@@ -30,9 +30,8 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
     }
     try {
       const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || gateway.addr || '127.0.0.1:3425');
-      const relay = normalizeRelay(options.relayUrl || DEFAULT_RELAY);
       const proxyAddress = process.env.MAGPIE_MOBILE_RELAY_PROXY?.trim();
-      const relayProxy = proxyAddress && relay.startsWith('wss:') ? new URL(proxyAddress) : undefined;
+      const relayProxy = proxyAddress ? new URL(proxyAddress) : undefined;
       if (relayProxy && (!['http:', 'https:'].includes(relayProxy.protocol) || relayProxy.pathname !== '/' ||
         relayProxy.username || relayProxy.password || relayProxy.search || relayProxy.hash)) {
         throw new Error('Invalid relay proxy');
@@ -44,7 +43,7 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       const host = createMagpieHost({ configDir, gatewayUrl, allowedProvider, pinSalt: disk.current.exchangeKey,
         exe: process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY,
         webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined });
-      const bridge = new MobileBridge(relay, {
+      const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
       }, disk, host, relayProxy?.origin);

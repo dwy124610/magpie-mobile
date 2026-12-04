@@ -12,7 +12,7 @@
 
 - 自动化要求：`bun run typecheck`、`bun test`、`git diff --check` 通过。
 - 官方 KEY 功能在本机或实验中继验证，按 DESIGN 第 4.2 节为测试夹具注入同一个测试官方 origin；本次交付不要求部署生产，也不要求打开生产 `MAGPIE_RELAY_REQUIRE_KEY`。
-- 真实 Magpie 联调只操作 `Command Code Plan`；其他供应商只读。基线业务按第 3 节做常规冒烟，无需逐项重跑基线全部 TC。
+- 真实 Magpie 联调允许操作 `Command Code Plan` 和 OpenAI 的 `openai/gpt-6-luna`，详见 [联调范围](../INTEGRATION_SCOPE.md)。基线业务按第 3 节做常规冒烟，无需逐项重跑基线全部 TC，也无需对两个目标各跑一套。
 - 官方与自建可使用 iOS Simulator / Android Emulator。局域网实际连通性使用实体 Mac 与 iOS / Android 真机同网验证；缺少设备时按平台标记「未测，待补真机验证」，不阻塞文档或代码交付，也不得记为通过。
 
 实现与常规代码检查沿用以下约束：KEY 签发时只向 stdout 输出一次；Mac 配置文件权限为 `0600`；status 中的 KEY 信息只返回 `hasOfficialKey`。配对 URI、手机存储、日志与提交中不含完整 KEY。配额库只存 KEY 哈希、配额计数和管理元数据，房间、OTP 与密文不落盘。业务帧保持现有 E2EE，`hooks.ts` 保持同步空实现，绑定页 HTTP 仍只监听 `127.0.0.1:45673`。
@@ -39,7 +39,7 @@
 | **TC-T05** | 更换连接与多 Mac | 已绑定后更换方式或实际中继地址，确认后旧连接结束，手机重新扫描新二维码可用。切换抽屉中不同 Mac 显示各自类型和主机；当前官方连接显示实时余量，未连接记录不把历史数值标为实时。 |
 | **TC-T06** | CLI 日常操作 | 在实验环境独立运行 `key create`、`key list`、`key revoke`。创建后得到一次明文 KEY，列表显示标识、配额和状态；以该 KEY 正常连接，再从独立 CLI 吊销，正常运行下对应在线连接在 1 秒内断开。 |
 
-常规业务冒烟：在已建立的连接中查看四个 Tab、打开 Bot 管家，确认原入口和数据展示可用；使用 `Command Code Plan` 做一次既有配置修改并确认同步即可。
+常规业务冒烟：在已建立的连接中查看四个 Tab、打开 Bot 管家，确认原入口和数据展示可用；任选 `Command Code Plan` 或 OpenAI 的 `openai/gpt-6-luna` 做一次既有配置修改并确认同步即可。
 
 ## 4. 正常页面核对
 
@@ -56,4 +56,6 @@
 - [ ] `docs/INSTALL.md`、`docs/OPERATIONS.md` 已说明三种连接、KEY 签发 / 吊销、配额库路径与开关使用。
 
 本文件定义实现阶段的验收计划。此次仅修改文档时，检查文档一致性与 `git diff --check`，不把功能用例记为已通过。生产部署与启用强制 KEY 由后续运维任务安排。
+
+实现后的环境与实测结果见 [2026-12-04 验收记录](VERIFICATION_20261204.md)。
 

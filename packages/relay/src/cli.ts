@@ -1,9 +1,39 @@
 import { startRelay } from './server';
+import { QuotaDatabase } from './quota';
+import { parseArgs } from 'node:util';
 
-const port = Number(process.env.RELAY_PORT ?? '8787');
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid RELAY_PORT');
-const server = startRelay({ port });
-console.log(`Magpie Mobile relay listening on ${server.hostname}:${server.port}`);
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => { void server.stop(true); });
+const path = process.env.MAGPIE_RELAY_QUOTA_DB ?? '/var/lib/magpie-mobile-relay/quota.sqlite';
+const [command, subcommand, ...args] = process.argv.slice(2);
+const usage = 'Usage: magpie-mobile-relay [key create --quota <bytes|KiB|MiB|GiB> [--label <label>] | key list | key revoke <key_id>]';
+const mib = 1024 ** 2;
+
+function keyCommand(db: QuotaDatabase) {
+  if (subcommand === 'create') {
+    const { values } = parseArgs({ args, options: { quota: { type: 'string' }, label: { type: 'string' } } });
+    const match = /^(\d+)(KiB|MiB|GiB)?$/.exec(values.quota ?? '');
+    const units = { KiB: 1024, MiB: mib, GiB: 1024 ** 3 };
+    const bytes = match ? Number(match[1]) * (units[match[2] as keyof typeof units] ?? 1) : 0;
+    if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error(usage);
+    const { keyId, key } = db.create(bytes, values.label);
+    console.log(JSON.stringify({ keyId, key }));
+  } else if (subcommand === 'list' && !args.length) {
+    console.log(JSON.stringify(db.list()));
+  } else if (subcommand === 'revoke' && args.length === 1) {
+    if (!db.revoke(args[0]!)) throw new Error('KEY ID not found');
+  } else throw new Error(usage);
+}
+
+if (command === 'key') {
+  const db = new QuotaDatabase(path);
+  try { keyCommand(db); } finally { db.close(); }
+} else {
+  if (command) throw new Error(usage);
+  const port = Number(process.env.RELAY_PORT ?? '8787');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid RELAY_PORT');
+  const quota = /^(1|true)$/i.test(process.env.MAGPIE_RELAY_REQUIRE_KEY ?? '') ? new QuotaDatabase(path) : undefined;
+  const server = startRelay({ port, quota });
+  console.log(`Magpie Mobile relay listening on ${server.hostname}:${server.port}`);
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, async () => { await server.stop(true); quota?.close(); });
+  }
 }

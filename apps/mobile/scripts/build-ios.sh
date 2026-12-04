@@ -17,6 +17,7 @@ command -v pod >/dev/null || fail 'Install CocoaPods and make pod available on P
 
 signing_identity=""
 if [[ "$mode" == release ]]; then
+  unset EXPO_PUBLIC_MAGPIE_TEST_OFFICIAL_RELAY
   profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision"
   [[ -r "$profile" ]] || fail 'The documented App Store provisioning profile is not installed.'
   if security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then

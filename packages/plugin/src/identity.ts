@@ -6,7 +6,8 @@ import { atomicWrite } from './atomic';
 
 const paired = z.strictObject({ mobileId: transportId, deviceName: z.string().max(80), mobilePubKey: bytes32,
   authHash: bytes32, pairedAt: timestamp });
-const disk = z.strictObject({ v: z.literal(1), macId: transportId, signingKey: bytes32, exchangeKey: bytes32, pairedMobiles: z.array(paired).max(100) });
+const disk = z.strictObject({ v: z.literal(1), macId: transportId, signingKey: bytes32, exchangeKey: bytes32,
+  bindingTransport: z.string().max(530).optional(), pairedMobiles: z.array(paired).max(100) });
 export type DEVICE = z.infer<typeof paired>;
 export type Identity = z.infer<typeof disk>;
 
@@ -33,6 +34,10 @@ export class IdentityStore {
   get current(): Readonly<Identity> { return this.record; }
   add(device: DEVICE) { this.write({ ...this.record, pairedMobiles: [...this.record.pairedMobiles, device] }); }
   remove(mobileId: string) { this.write({ ...this.record, pairedMobiles: this.record.pairedMobiles.filter((device) => device.mobileId !== mobileId) }); }
+  useTransport(bindingTransport: string) {
+    if (this.record.bindingTransport === bindingTransport) return;
+    this.write({ ...this.record, bindingTransport, pairedMobiles: this.record.bindingTransport ? [] : this.record.pairedMobiles });
+  }
   private write(record: Identity) {
     disk.parse(record);
     atomicWrite(this.path, `${JSON.stringify(record)}\n`);
