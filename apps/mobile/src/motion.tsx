@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View, useAnimatedValue } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './icons';
@@ -55,7 +55,11 @@ export function useSlideProgress(visible: boolean) {
 
 export function PageTransition({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const progress = useSlideProgress(true);
-  useEffect(() => () => { if (!cachedReduced) progress.setValue(0); }, [progress]);
+  const usePageEffect = Platform.OS === 'ios' ? useLayoutEffect : useEffect;
+  usePageEffect(() => {
+    if (Platform.OS === 'ios' && !cachedReduced) progress.setValue(0);
+    return () => { if (!cachedReduced) progress.setValue(0); };
+  }, [progress]);
   // A prepared iOS page can become visible before its native animation reconnects.
   return <Animated.View style={[style, Platform.OS === 'ios' && cachedReduced ? { opacity: 1, transform: [{ translateY: 0 }] } : {
     opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }),
