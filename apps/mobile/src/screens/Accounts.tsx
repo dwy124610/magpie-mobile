@@ -1,6 +1,6 @@
 import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
-import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { type ComponentProps, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { EmptyIllustration, LatencySignal, ProportionBar, RingGauge } from '../charts';
 import { BrandBadge, Icon } from '../icons';
 import { AnimatedChevron, CollapsibleSection, StaggeredItem, animateExpand, useReduceMotion } from '../motion';
@@ -18,6 +18,12 @@ type Execute = ReturnType<typeof useScreenAction>['execute'];
 type Dialog = { kind: 'strategy'; providerId: string } | { kind: 'rename' | 'weight'; accountPin: string }
   | { kind: 'add' } | { kind: 'unbind' };
 type ProbeResult = { latencyMs: number } | { failure: string };
+
+function AndroidPoolItem({ children, style }: ComponentProps<typeof StaggeredItem>) {
+  // The provider panel already animates all its rows together on Android.
+  return style ? <View style={style}>{children}</View> : <>{children}</>;
+}
+const PoolItem = Platform.OS === 'android' ? AndroidPoolItem : StaggeredItem;
 
 const POOL_FILTERS: ReadonlyArray<{ key: PoolFilter; label: string; icon: 'layers' | 'alert' | 'mail' | 'key' }> = [
   { key: 'all', label: '全部', icon: 'layers' },
@@ -519,16 +525,16 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
 
         <CollapsibleSection expanded={expanded} style={[styles.providerBody, { borderTopColor: p.border }]}>
           {provider && (
-            <StaggeredItem index={0}>
+            <PoolItem index={0}>
               <ChoiceRow icon="sliders" label={`池策略：${strat.title}`} caption={strat.description}
                 disclosure={Boolean(canPickStrategy)} disabled={pending || !canPickStrategy}
                 testID={`accounts-strategy-${index}`}
                 onPress={() => { if (canPickStrategy) setDialog({ kind: 'strategy', providerId }); }} />
-            </StaggeredItem>
+            </PoolItem>
           )}
 
           {weightShares.length > 1 && (
-            <StaggeredItem index={1} style={[styles.weightBox, { backgroundColor: p.soft }]}>
+            <PoolItem index={1} style={[styles.weightBox, { backgroundColor: p.soft }]}>
               <Label size={11} weight="medium" tone="muted">流量权重占比</Label>
               <ProportionBar height={7} segments={weightShares.map((s, idx) => ({
                 key: s.accountPin, value: s.sharePercent, color: p.chart[idx % p.chart.length]!,
@@ -541,13 +547,13 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
                   </View>
                 ))}
               </View>
-            </StaggeredItem>
+            </PoolItem>
           )}
 
           {!accounts.length && <Label tone="muted" size={12}>暂无可管理的账号</Label>}
 
           {accounts.map((account, row) => (
-            <StaggeredItem key={account.accountPin} index={row + 1}>
+            <PoolItem key={account.accountPin} index={row + 1}>
               <AccountRow account={account} seat={seatStatusForAccount(account.accountPin, snapshot.seatHealth)}
                 weightMode={weightMode} expanded={expandedAccounts.has(account.accountPin)}
                 onToggleExpand={() => toggleAccount(account.accountPin)}
@@ -557,7 +563,7 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
                 onWeight={() => setDialog({ kind: 'weight', accountPin: account.accountPin })}
                 onTest={() => void measure(account.accountPin)}
                 onEnable={enabled => void execute('更改账号状态失败', 'account.update', { accountPin: account.accountPin, enabled })} />
-            </StaggeredItem>
+            </PoolItem>
           ))}
 
           {provider && <ProviderPolicies provider={provider} index={index} pending={pending || readOnly} execute={execute} />}
