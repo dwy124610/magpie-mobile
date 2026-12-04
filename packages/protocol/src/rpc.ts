@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { botConfigPatchSchema, botCursorSchema, botEventSchema, botOutcomeSchema, botPresetSchema, botReceiptSchema, botSelfTestResultSchema, botSlotSchema, botStateSchema, botTargetSchema } from './bot';
+import { botChatEventSchema, botChatRequestSchema, botChatResultSchema } from './botChat';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
 
 const none = z.strictObject({});
@@ -16,6 +17,7 @@ const botActionSchemas = {
   'bot.confirmAction': z.strictObject({ approvalId: transportId, decision: z.enum(['confirm', 'cancel']) }),
   'bot.markRead': z.strictObject({ upToMessageId: transportId }),
   'bot.clear': none,
+  'bot.chat': botChatRequestSchema,
 };
 
 export const actionSchemas = {
@@ -74,11 +76,13 @@ export const rpcErrorSchema = z.strictObject({ code: errorCodeSchema, message: z
 const botResultFields = {
   botState: botStateSchema, botReceipt: botReceiptSchema, botSelfTest: botSelfTestResultSchema,
   botOutcome: botOutcomeSchema, botCursor: botCursorSchema,
+  botChat: botChatResultSchema,
 };
 const botResultKey = {
   'bot.getState': 'botState', 'bot.configure': 'botState', 'bot.selfTest': 'botSelfTest',
   'bot.ask': 'botReceipt', 'bot.runQuickAction': 'botReceipt', 'bot.confirmAction': 'botOutcome',
   'bot.markRead': 'botCursor', 'bot.clear': 'botCursor',
+  'bot.chat': 'botChat',
 } as const satisfies Record<BotMethod, keyof typeof botResultFields>;
 export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
@@ -112,6 +116,7 @@ export const rpcEventSchema = z.discriminatedUnion('method', [
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.event'), params: botEventSchema }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.chat.event'), params: botChatEventSchema }),
 ]);
 export type RpcReply = z.infer<typeof rpcReplySchema>;
 export type RpcEvent = z.infer<typeof rpcEventSchema>;

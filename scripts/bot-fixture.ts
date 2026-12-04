@@ -99,7 +99,7 @@ export function botFixture(options: Options = {}) {
         return accountPin === 'seat-c' ? { ok: false, errorText: '受控本机网关返回 HTTP 503' }
           : { ok: true, latencyMs: Math.round(performance.now() - start) };
       },
-      async complete(target, body, timeout) {
+      async complete(target, body, timeout, stream) {
         if (options.allowedProvider) throw new HostError('UNAVAILABLE', '供应商白名单模式无法安全执行推理');
         prompts.push({ target, body: structuredClone(body) });
         if (control.mode === 'all429') throw new BotUpstreamError('受控上游 HTTP 429', true);
@@ -108,11 +108,25 @@ export function botFixture(options: Options = {}) {
           await Bun.sleep(timeout);
           throw new BotUpstreamError('受控上游等待超时', true);
         }
-        const messages = (body as { messages: Array<{ role: string; content: string }> }).messages;
+        const messages = (body as { messages: Array<{ role: string; content: string; tool_call_id?: string }> }).messages;
         const ask = messages.find(message => message.role === 'user')?.content ?? '';
         const call = (name: string, args: object) => ({ choices: [{ message: { tool_calls: [
-          { id: 'fixture-call-1', type: 'function', function: { name, arguments: JSON.stringify(args) } },
+          { id: stream ? `qa-${name}` : 'fixture-call-1', type: 'function', function: { name, arguments: JSON.stringify(args) } },
         ] } }] });
+        if (stream) {
+          const used = (name: string) => messages.some(message => message.role === 'tool' && message.tool_call_id === `qa-${name}`);
+          if (used('finish_answer')) {
+            const checked = messages.some(message => message.role === 'tool' && message.content?.includes('"state":"applied"'));
+            stream.chunk({ choices: [{ delta: { content: checked ? '已按授权完成改配，Mac 读回一致。' : '备用号 B 的 5 小时窗口还剩 65%。' } }] });
+            await Bun.sleep(260);
+            stream.signal.throwIfAborted();
+            stream.chunk({ choices: [{ delta: { content: '使用的是这台 Mac 的最近采样数据。' }, finish_reason: 'stop' }] });
+            return;
+          }
+          if (/稳健|steady/i.test(ask) && !used('apply_change')) return call('apply_change', { change: 'group_strategy', value: 'order' });
+          if (!used('read_quotas')) return call('read_quotas', { targets: ['a2'] });
+          return call('finish_answer', {});
+        }
         if (/reply with ok/i.test(ask)) return { choices: [{ message: { content: 'OK' } }] };
         if (/停用/.test(ask)) return call('apply_change', { change: 'account_enabled', target: ask.match(/\ba\d+\b/i)?.[0], value: 'false' });
         if (/稳健|steady/i.test(ask)) return call('apply_change', { change: 'group_strategy', value: 'order' });

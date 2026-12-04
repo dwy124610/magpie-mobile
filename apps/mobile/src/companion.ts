@@ -4,7 +4,7 @@ import {
   relayControlSchema, relayHttp, rpcEventSchema, rpcReplySchema, webRandom,
 } from '@magpie-mobile/protocol';
 import type {
-  ActionMethod, ActionParams, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcEvent, RpcReply, RpcResult, TraceBatch,
+  ActionMethod, ActionParams, BotChatEvent, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcErrorCode, RpcEvent, RpcReply, RpcResult, TraceBatch,
 } from '@magpie-mobile/protocol';
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
@@ -17,11 +17,16 @@ import type { MacRecord, Selection, Vault } from './companionVault';
 export type { Vault } from './companionVault';
 export type { RandomBytes } from '@magpie-mobile/protocol';
 
+export class CompanionRpcError extends Error {
+  constructor(readonly code: RpcErrorCode, message: string) { super(message); }
+}
+
 export type CompanionState = Selection & {
   loaded: boolean;
   status: 'connecting' | 'online' | 'offline' | 'idle';
   snapshot: MagpieStateSnapshot | null;
   bot: BotState | null;
+  botChatEvent?: BotChatEvent;
   traces: TraceBatch;
   error: string | null;
 };
@@ -263,7 +268,7 @@ export class Companion {
     this.store.setState({
       ...selection, loaded: true, status: session ? 'connecting' : activeMacId ? 'offline' : 'idle',
       snapshot: sameMac && !record ? previous.snapshot : null, traces: sameMac && !record ? previous.traces : emptyTraces(), error,
-      bot: sameMac ? previous.bot : null,
+      bot: sameMac ? previous.bot : null, botChatEvent: undefined,
     });
     if (session && this.session === session) {
       session.timer = setTimeout(() => this.disconnect(session, offline), connectTimeout);
@@ -307,7 +312,10 @@ export class Companion {
         if (this.session === session) await this.receive(session, data);
       }).catch(() => this.disconnect(session, offline)).finally(() => { queued -= data.length; });
     };
-    socket.onerror = socket.onclose = () => this.disconnect(session, offline);
+    socket.onerror = socket.onclose = () => {
+      // The socket can close while native crypto is still opening the revocation receipt.
+      incoming = incoming.then(() => this.disconnect(session, offline));
+    };
   }
 
   private send(session: Session, packet: object): void {
@@ -414,7 +422,7 @@ export class Companion {
     clearTimeout(pending.timer);
     session.pending.delete(frame.id);
     const bot = isBotMethod(pending.method) ? pending.method : undefined;
-    if ('error' in frame) return pending.reject(new Error(bot ? frame.error.message || actionFailed : actionFailed));
+    if ('error' in frame) return pending.reject(new CompanionRpcError(frame.error.code, bot ? frame.error.message || actionFailed : actionFailed));
     const { result } = frame;
     if (bot && !botResultMatches(bot, result)) return pending.reject(new Error('本机插件没有返回管家状态，请在 Mac 检查版本。'));
     if (bot && result.botState) {
@@ -446,6 +454,9 @@ export class Companion {
         break;
       case 'bot.event':
         if (this.botMac === session.macId) this.store.setState(({ bot }) => ({ bot: reduceBotEvent(bot, event.params) }));
+        break;
+      case 'bot.chat.event':
+        this.store.setState({ botChatEvent: event.params });
         break;
       case 'device.unbound': {
         const mobileId = session.peer?.mobileId;

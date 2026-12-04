@@ -121,7 +121,7 @@ const changes = [
   'account_enabled', 'account_alias', 'unrest', 'auto_reset', 'spend_reset', 'checkin', 'pool_strategy', 'pool_weight', 'pool_429', 'pool_5xx',
   'agent_model', 'agent_effort', 'agent_fast', 'profile_apply', 'profile_delete', 'group_template', 'group_strategy', 'group_rule', 'group_delete',
 ] as const;
-const changeSchema = z.strictObject({
+export const changeSchema = z.strictObject({
   change: z.enum(changes), target: z.string().max(12).optional(), value: z.string().max(256).optional(),
   slot: z.string().max(80).optional(), rule: z.number().int().min(1).max(100).optional(),
 });
@@ -147,7 +147,7 @@ const operation: Record<Change['change'], RegExp> = {
   profile_apply: /(?:应用|切换|使用|\bapply\b|\bswitch\b).{0,12}(?:预设|profile)|(?:预设|profile).{0,12}(?:应用|切换|使用)/i,
   profile_delete: /删除|移除|\bdelete\b/i,
   group_template: /创建|新建|套用|\bcreate\b|\btemplate\b/i,
-  group_strategy: /策略|\bstrategy\b/i,
+  group_strategy: /策略|稳健|\b(?:strategy|steady|smart|thrifty)\b/i,
   group_rule: /规则|\brule\b/i,
   group_delete: /删除|移除|\bdelete\b/i,
 };
@@ -198,7 +198,13 @@ export function planChange(input: unknown, ask: string, refs: References): Inten
         const seats = snapshot.seatHealth.filter(seat => seat.accountPin === accountPin && seat.state === 'resting' && seat.canUnrest);
         if (seats.length === 1) pick({ method: 'seat.unrest', params: { restKey: seats[0]!.restKey } });
       } else if (change === 'spend_reset') {
-        pick({ method: 'quota.spendReset', params: { accountPin } });
+        const matches = [
+          { id: '5h', match: /(?:5\s*小时|五小时|\b5h\b)/i },
+          { id: 'weekly', match: /周窗口|每周|\bweekly\b/i },
+          { id: 'team', match: /团队窗口|\bteam\b/i },
+        ].filter(window => window.match.test(ask));
+        if (matches.length > 1) return denied('一次只能为指定账号重置一个窗口。');
+        pick({ method: 'quota.spendReset', params: { accountPin, window: matches[0]?.id } });
       } else {
         const weight = Number(value);
         if (changeVerb.test(ask) && entry.provider && Number.isFinite(weight) && weight >= 0 && askedValue(ask, value)) {
@@ -265,9 +271,18 @@ export function planChange(input: unknown, ask: string, refs: References): Inten
     }
     return chosen({ method: 'group.update', params: { ...groupParams, rules: group.rules.map((item, index) => index === rule - 1 ? { ...item, enabled } : item) } });
   }
-  const steady = /\bsteady\b|稳健/.test(ask) && value === 'order';
+  const steady = /\bsteady\b|稳健/i.test(ask) && value === 'order';
   return changeVerb.test(ask) && (askedValue(ask, value) || steady) ?
     chosen({ method: 'group.update', params: { ...groupParams, strategy: value } }) : denied('请说明要恢复为哪种路由策略。');
+}
+
+export function planChatChange(input: unknown, ask: string, refs: References): Intent {
+  const whole = planChange(input, ask, refs);
+  if (/(?:不要|别(?:给|把|停|开|关|改|删|用|签|换)|如果|假设|能否|是否|会不会|[?？“”「」]|\b(?:if|whether|don't)\b)/iu.test(ask)) return whole;
+  const clauses = ask.split(/[。；;，,\n]+|(?:然后|随后|并且)/u).map(clause => clause.trim()).filter(Boolean);
+  if (clauses.length < 2) return whole;
+  const targets = clauses.map(clause => planChange(input, clause, refs)).filter(intent => intent.kind === 'write');
+  return targets.length === 1 ? targets[0]! : targets.length > 1 ? denied('请分开说明要办理的目标和动作。') : whole;
 }
 
 export function choiceCard(text: string, choices: Choice[]): { card: BotCard; bindings: BoundAction[] } {

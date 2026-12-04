@@ -15,8 +15,7 @@ import { useScreenAction } from './screenHelpers';
 
 type Preset = MagpieStateSnapshot['providerPresets'][number];
 type Execute = ReturnType<typeof useScreenAction>['execute'];
-type Dialog = { kind: 'strategy'; providerId: string } | { kind: 'rename' | 'weight'; accountPin: string }
-  | { kind: 'add' } | { kind: 'unbind' };
+type Dialog = { kind: 'strategy'; providerId: string } | { kind: 'rename' | 'weight'; accountPin: string } | { kind: 'add' };
 type ProbeResult = { latencyMs: number } | { failure: string };
 
 function AndroidPoolItem({ children, style }: ComponentProps<typeof StaggeredItem>) {
@@ -311,29 +310,7 @@ function AddProviderSheet({ presets, run, onClose }: { presets: Preset[]; run: S
   </Sheet>;
 }
 
-function UnbindSheet({ hostname, unbind, onClose }: { hostname: string; unbind: ScreenProps['unbind']; onClose: () => void }) {
-  const locked = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  async function confirm() {
-    if (locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setError(false);
-    try { await unbind(); onClose(); }
-    catch { setError(true); }
-    finally { locked.current = false; setBusy(false); }
-  }
-  return <Sheet title="移除当前绑定的 Mac？" onClose={() => { if (!locked.current) onClose(); }}>
-    <Label tone="muted">这将解除此手机与「{hostname || '当前 Mac'}」的绑定。其他已绑定的 Mac 不受影响；再次访问此 Mac 需要重新扫码。</Label>
-    {error && <View accessibilityLiveRegion="polite"><Label tone="danger">未能确认解除绑定，请检查连接后重试。</Label></View>}
-    <Button icon="unlink" label={busy ? '正在移除…' : '确认移除'} variant="danger" disabled={busy} testID="accounts-unbind-confirm"
-      onPress={() => void confirm()} />
-    <Button label="取消" variant="secondary" disabled={busy} testID="accounts-unbind-cancel" onPress={onClose} />
-  </Sheet>;
-}
-
-function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' | 'run' | 'unbind'>) {
+function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const [dialog, setDialog] = useState<Dialog>();
@@ -571,33 +548,17 @@ function AccountsScreen({ snapshot, run, unbind }: Pick<ScreenProps, 'snapshot' 
       </Card>;
     })}
 
-    <Card style={styles.deviceCard}>
-      <View style={styles.inlineRow}>
-        <View style={[styles.headerBadge, { backgroundColor: p.soft }]}>
-          <Icon name="laptop" size={18} color={p.primary} />
-        </View>
-        <View style={styles.copy}>
-          <Label weight="bold" size={15}>{snapshot.macInfo.hostname || '当前绑定的 Mac'}</Label>
-          <Label size={12} tone="muted">Magpie {snapshot.macInfo.magpieVersion} · 端口 {snapshot.macInfo.gatewayPort}</Label>
-        </View>
-        <BadgePill icon="shield" label="E2EE" tone="success" />
-      </View>
-      <Button icon="unlink" label="移除当前绑定的 Mac" variant="danger" disabled={pending} testID="accounts-unbind"
-        onPress={() => setDialog({ kind: 'unbind' })} />
-    </Card>
-
     {dialog?.kind === 'strategy' && selectedProvider && <StrategySheet key={selectedProvider.providerId} provider={selectedProvider}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
     {((dialog?.kind === 'rename' && canUpdate) || dialog?.kind === 'weight') && selectedAccount && <EditAccountSheet
       key={`${dialog.kind}-${selectedAccount.accountPin}`} kind={dialog.kind} account={selectedAccount}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
     {dialog?.kind === 'add' && !allowedProvider && <AddProviderSheet presets={snapshot.providerPresets} run={run} onClose={close} />}
-    {dialog?.kind === 'unbind' && <UnbindSheet hostname={snapshot.macInfo.hostname} unbind={unbind} onClose={close} />}
   </ScrollView>;
 }
 
-export function Accounts({ snapshot, run, unbind }: ScreenProps) {
-  return <AccountsScreen key={snapshot.macInfo.macId} snapshot={snapshot} run={run} unbind={unbind} />;
+export function Accounts({ snapshot, run }: ScreenProps) {
+  return <AccountsScreen key={snapshot.macInfo.macId} snapshot={snapshot} run={run} />;
 }
 
 const styles = StyleSheet.create({
@@ -639,7 +600,6 @@ const styles = StyleSheet.create({
   policyToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, minHeight: 40 },
   policiesBody: { gap: 8, paddingHorizontal: 4 },
   policyDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 6 },
-  deviceCard: { gap: 12, marginTop: 4 },
   secretField: { gap: 5 },
   secretInput: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, minHeight: 48, fontSize: 15 },
 });

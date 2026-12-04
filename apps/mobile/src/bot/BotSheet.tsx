@@ -52,9 +52,10 @@ export function BotAlertBanner({ alert, open, dismiss }: { alert: Alert; open: (
 
 const AnimatedSafeAreaView = Animated.createAnimatedComponent(SafeAreaView);
 
-export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
+export function BotSheet({ companion, visible, anchor, onClose, onNavigate, alertsOnly, onAsk }: {
   companion: Companion; visible: boolean; anchor?: { id: string; order: number };
   onClose: () => void; onNavigate: (accountPin: string) => void;
+  alertsOnly?: boolean; onAsk?: (text: string, sourceId: string) => void;
 }) {
   const p = usePalette();
   const progress = useSlideProgress(visible);
@@ -81,10 +82,10 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
   newest.current = state;
   allowRead.current = visible && !settings && !menu && online;
   const data = useMemo(() => {
-    const messages = [...(state?.messages ?? [])].reverse();
+    const messages = (state?.messages ?? []).filter(message => !alertsOnly || message.role === 'system_alert').reverse();
     if (preview && !messages.some(message => message.id === preview.id)) messages.unshift(preview);
     return messages;
-  }, [state?.messages, preview]);
+  }, [state?.messages, preview, alertsOnly]);
   const jumped = useRef<typeof anchor>(undefined);
 
   const load = useCallback(() => {
@@ -186,7 +187,8 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
       return;
     }
     if (action.kind === 'prompt') {
-      send(action.query, undefined, messageId);
+      if (onAsk) onAsk(action.query, messageId);
+      else send(action.query, undefined, messageId);
       return;
     }
     call(messageId, () => run('bot.runQuickAction', { messageId, actionId: action.id, window }), ({ botReceipt }) => {
@@ -201,18 +203,18 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
       transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }]}>
     <KeyboardAvoidingView style={styles.main} behavior="padding" accessibilityViewIsModal={visible}>
       <View style={[styles.header, { backgroundColor: p.surface, borderColor: p.border }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回业务页" testID="bot-close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={styles.iconButton}>
+        <Pressable accessibilityRole="button" accessibilityLabel={alertsOnly ? '返回管家对话' : '返回业务页'} testID="bot-close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={styles.iconButton}>
           <View style={styles.backIcon}><Icon name="chevron-right" size={20} color={p.primary} /></View>
         </Pressable>
-        <View style={styles.flex}><Label size={19} weight="bold" numberOfLines={2}>Bot 管家</Label></View>
+        <View style={styles.flex}><Label size={19} weight="bold" numberOfLines={2}>{alertsOnly ? '管家提醒' : 'Bot 管家'}</Label></View>
         <Pressable accessibilityRole="button" accessibilityLabel="管家设置" testID="bot-open-settings"
           disabled={!state} onPress={() => { Keyboard.dismiss(); setSettings(true); }} style={styles.iconButton}>
           <Icon name="sliders" size={20} color={state ? p.primary : p.muted} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="更多操作" testID="bot-more"
+        {!alertsOnly && <Pressable accessibilityRole="button" accessibilityLabel="更多操作" testID="bot-more"
           disabled={!state} onPress={() => { Keyboard.dismiss(); setMenu(true); }} style={styles.iconButton}>
           <Icon name="list" size={20} color={state ? p.primary : p.muted} />
-        </Pressable>
+        </Pressable>}
       </View>
       {!online ? <Label tone="warning" style={styles.status}>Mac 暂未连接</Label> : null}
       {issues.load ? <View style={styles.status}>
@@ -246,7 +248,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
         />
         {unseen ? <View pointerEvents="box-none" style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} /></View> : null}
       </View>
-      <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border }]}>
+      {!alertsOnly && <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick}>
           {presets.map(preset => <Chip key={preset.id} label={preset.label} icon={preset.icon} testID={`bot-preset-${preset.id}`}
             disabled={!online || !state || pending.has('input')} onPress={() => send(preset.label, preset.id)} />)}
@@ -257,7 +259,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate }: {
           <Button label="发送" icon="arrow-right" testID="bot-send" disabled={!online || !draft.trim() || pending.has('input')} onPress={() => send(draft)} />
         </View> : state ? <Button label="选择模型" icon="brain" variant="secondary" testID="bot-pick-model" onPress={() => setSettings(true)} /> : null}
         {issues.input ? <Label tone="danger">{issues.input}</Label> : null}
-      </View>
+      </View>}
     </KeyboardAvoidingView>
     {visible && state && settings ? <BotSettingsSheet state={state} run={run} online={online} onClose={() => setSettings(false)} /> : null}
     {visible && menu ? <Sheet title="更多操作" onClose={() => setMenu(false)}>

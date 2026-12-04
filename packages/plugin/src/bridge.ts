@@ -4,7 +4,7 @@ import {
   isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema,
   rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { BotAction, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch } from '@magpie-mobile/protocol';
+import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch } from '@magpie-mobile/protocol';
 import { BotService } from './bot/service';
 import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
@@ -14,7 +14,7 @@ import type { IdentityStore } from './identity';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 
@@ -48,6 +48,7 @@ export class MobileBridge {
         online: () => this.peers.size > 0,
         sample: () => this.refresh(),
         event: event => this.botEvent(event),
+        chatEvent: event => this.chatEvent(event),
         notify: () => {
           if (process.platform === 'darwin') {
             Bun.spawn(['/usr/bin/osascript', '-e', 'display notification "有账号需要处理，请打开管家查看。" with title "Magpie Mobile"'],
@@ -105,9 +106,13 @@ export class MobileBridge {
       this.revoke(macDeviceId);
     });
   }
-  requestBot(action: BotAction, requestId?: string): Promise<RpcResult> {
+  requestBot(action: BotAction, requestId?: string, owner?: string): Promise<RpcResult> {
     if (!this.bot) return Promise.reject(new HostError('UNAVAILABLE', '本机管家不可用，请在 Mac 上检查插件和状态文件'));
-    return this.bot.request(action, requestId);
+    return this.bot.request(action, requestId, owner);
+  }
+
+  private chatEvent(event: BotChatEvent) {
+    for (const [mobileId, peer] of this.peers) if (peer.chat) this.event(mobileId, { method: 'bot.chat.event', params: event });
   }
 
   private botEvent(event: BotEvent) {
@@ -228,13 +233,20 @@ export class MobileBridge {
     if (isBotAction(action)) {
       // Calls that can wait on vendors run independently of the bridge's
       // pairing and write queue. Actual mutations still use host.execute.
-      void this.requestBot(action, id).then(result => {
+      if (action.method === 'bot.chat' && action.params.kind !== 'list' && !existing.chat) {
+        this.reply(mobileId, existing, id, { error: { code: 'CONFLICT', message: '请重新打开管家历史后再试' } });
+        return;
+      }
+      void this.requestBot(action, id, mobileId).then(result => {
         if (this.peers.get(mobileId) !== existing) return;
         if (action.method === 'bot.getState') {
           // Capture the current state and subscribe in the same turn.
           this.reply(mobileId, existing, id, { result: { botState: this.bot!.state() } });
           existing.bot = true;
-        } else this.reply(mobileId, existing, id, { result });
+        } else {
+          this.reply(mobileId, existing, id, { result });
+          if (action.method === 'bot.chat' && action.params.kind === 'list') existing.chat = true;
+        }
       }).catch(error => {
         this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
       });
@@ -284,6 +296,7 @@ export class MobileBridge {
     this.updateTimers();
   }
   private revoke(mobileId: string) {
+    this.bot?.chat.stop(mobileId);
     this.send({ type: 'mobile.revoke', mobileId });
     this.forgetPeer(mobileId);
     this.seen.delete(mobileId);

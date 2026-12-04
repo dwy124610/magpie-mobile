@@ -1,113 +1,277 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="{{THEME}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="bridge-session" content="{{CSRF}}"><title>移动端绑定</title><link rel="stylesheet" href="page.css"><script defer src="page.js"></script></head>
-<body><main>
-<header class="hero">
+<html lang="zh-CN" data-theme="{{THEME}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="bridge-session" content="{{CSRF}}">
+  <title>Magpie 移动端操控</title>
+  <link rel="stylesheet" href="page.css">
+  <script defer src="page.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" class="symbols" fill="none"
+  stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="icon-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.4"/><path d="M11 18h2"/></symbol>
+  <symbol id="icon-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v3h-1M14 21h7v-1"/></symbol>
+  <symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 22-2-1C6 19 4 16 4 12V5l8-3 8 3v7c0 4-2 7-6 9zM9 12l2 2 4-4"/></symbol>
+  <symbol id="icon-bot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3M1 11v4m22-4v4M9 12v2m6-2v2m-6 3h6"/></symbol>
+  <symbol id="icon-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/></symbol>
+  <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 5 0 0 1 16 0v2"/></symbol>
+  <symbol id="icon-stack" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M9 20a3 2 0 0 0 6 0M5 10a7 7 0 0 1 14 0v3l2 4H3l2-4z"/></symbol>
+  <symbol id="icon-sliders" viewBox="0 0 24 24"><path d="M5 3v7m0 4v7M12 3v12m0 4v2m7-18v2m0 4v12M2 10h6v4H2zM9 15h6v4H9zM16 5h6v4h-6z"/></symbol>
+  <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="icon-back" viewBox="0 0 24 24"><path d="m10 6-6 6 6 6M4 12h16"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="icon-pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-7 5 14 3-7h5"/></symbol>
+</svg>
+
+<header class="app-header">
   <div class="brand">
-    <span class="brand-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="6" y="2.5" width="12" height="19" rx="2.6"/><path d="M10.5 18h3"/><path d="M9.5 7.5 12 10l3.5-3.5"/>
-      </svg>
-    </span>
-    <div>
-      <h1>移动端绑定</h1>
-      <p id="hostname" class="muted host-label"></p>
-    </div>
+    <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-bot"/></svg></span>
+    <strong>Magpie</strong><small>移动端操控</small>
   </div>
-  <span id="relay" class="pill">正在连接加密中继</span>
+  <div class="host">
+    <span id="hostname" hidden></span>
+    <span id="relay" class="badge" data-tone="neutral"><span class="dot" aria-hidden="true"></span><span id="relay-label">正在读取中继状态</span></span>
+  </div>
 </header>
 
-<nav class="page-tabs" aria-label="移动端插件">
-  <button type="button" id="binding-tab" aria-controls="binding-panel" aria-pressed="true">设备绑定</button>
-  <button type="button" id="bot-tab" aria-controls="bot-panel" aria-pressed="false">Bot 管家</button>
-</nav>
-<div id="binding-panel">
-<section class="steps" aria-label="配对流程">
-  <div class="step">
-    <span class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg></span>
-    <div><strong>1. 打开 App</strong><small class="muted">进入 Magpie 移动端</small></div>
-  </div>
-  <div class="step">
-    <span class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg></span>
-    <div><strong>2. 扫码配对</strong><small class="muted">识别下方一次性二维码</small></div>
-  </div>
-  <div class="step">
-    <span class="step-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></span>
-    <div><strong>3. 端到端加密</strong><small class="muted">AES-256-GCM 实时同步</small></div>
-  </div>
-</section>
-
-<section class="card pairing" aria-label="配对二维码">
-  <div class="qr-frame">
-    <div class="qr" id="qr-box">
-      <img id="qr" alt="Magpie 手机配对二维码" hidden>
-      <div id="qr-placeholder" class="qr-placeholder">
-        <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v3h-3M14 20h6"/></svg>
-        <span id="qr-placeholder-text">用手机绑定这台 Mac</span>
-      </div>
+<div class="workspace">
+  <nav class="nav" aria-label="移动端操控">
+    <div class="nav-main">
+      <button type="button" id="binding-tab" data-view="binding" aria-current="page">
+        <svg class="icon" aria-hidden="true"><use href="#icon-phone"/></svg>设备绑定
+      </button>
+      <button type="button" id="bot-tab" data-view="bot">
+        <svg class="icon" aria-hidden="true"><use href="#icon-bot"/></svg>Bot 管家
+      </button>
     </div>
-  </div>
-  <progress id="qr-progress" class="qr-progress" max="60" value="0" hidden></progress>
-  <p id="expires" class="muted">一次性配对，链接 60 秒内有效</p>
-  <div class="pair-actions">
-    <button id="refresh" type="button">刷新配对二维码</button>
-    <button id="copy" type="button" class="secondary" hidden>复制配对链接</button>
-  </div>
-  <input id="pair-link" type="text" aria-label="配对链接" readonly hidden>
-</section>
+    <div class="nav-bot" id="bot-nav" hidden>
+      <small>管家配置</small>
+      <button type="button" data-view="fallback"><svg class="icon" aria-hidden="true"><use href="#icon-stack"/></svg>备用模型</button>
+      <button type="button" data-view="rules"><svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg>提醒设置</button>
+      <button type="button" data-view="thresholds"><svg class="icon" aria-hidden="true"><use href="#icon-sliders"/></svg>自定义阈值</button>
+      <button type="button" data-view="records"><svg class="icon" aria-hidden="true"><use href="#icon-clock"/></svg>巡检记录</button>
+    </div>
+  </nav>
 
-<p id="message" class="muted" aria-live="polite"></p>
+  <main>
+    <header class="panel-heading">
+      <button type="button" id="view-back" class="link" hidden><svg class="icon" aria-hidden="true"><use href="#icon-back"/></svg><span>返回管家</span></button>
+      <h1 id="view-title" tabindex="-1">设备绑定</h1>
+      <p id="view-description">使用手机 App 扫码，授权后通过加密连接管理这台 Mac。</p>
+    </header>
 
-<section class="card devices">
-  <div class="card-head">
-    <span class="head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M12 18h.01"/></svg></span>
-    <h2 id="device-title">已授权移动设备 (0)</h2>
-  </div>
-  <div id="devices"></div>
-</section>
-
-<dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title">解绑这台设备？</h2><p id="confirm-name" class="muted"></p><div class="dialog-actions"><button type="button" id="confirm-cancel" class="secondary">取消</button><button type="button" id="confirm-remove" class="danger">解绑</button></div></dialog>
-</div>
-
-<div id="bot-panel" hidden>
-  <section class="card bot-section" aria-label="管家设置">
-    <div class="bot-line"><h2>Bot 管家</h2><label><input id="bot-enabled" type="checkbox" disabled> 开启巡检</label></div>
-    <p id="bot-state-error" class="bot-status" role="status"></p>
-    <div id="bot-models">
-      <div class="bot-slot" id="bot-primary">
-        <label for="bot-primary-model">主模型</label><select id="bot-primary-model" disabled></select>
-        <label for="bot-primary-seat">固定账号</label><select id="bot-primary-seat" disabled></select>
-        <div class="bot-controls">
-          <button type="button" class="secondary" id="bot-primary-test" disabled>测试连接</button>
-          <button type="button" id="bot-primary-save" disabled>保存主模型</button>
-        </div>
-        <p class="bot-status" id="bot-primary-status" role="status"></p>
-      </div>
-      <details>
-        <summary>备用模型</summary>
-        <div class="bot-slot" id="bot-fallback">
-          <label for="bot-fallback-model">备用模型</label><select id="bot-fallback-model" disabled></select>
-          <label for="bot-fallback-seat">固定账号</label><select id="bot-fallback-seat" disabled></select>
-          <div class="bot-controls">
-            <button type="button" class="secondary" id="bot-fallback-test" disabled>测试连接</button>
-            <button type="button" id="bot-fallback-save" disabled>保存备用模型</button>
+    <div class="deck" data-panel="binding">
+      <div id="binding-status" class="feedback" role="status" data-tone="neutral">正在连接本机绑定服务…</div>
+      <div class="columns">
+        <section class="card pairing" aria-labelledby="pairing-title">
+          <h2 id="pairing-title">扫码绑定这台 Mac</h2>
+          <div class="qr-frame">
+            <img id="qr" alt="一次性手机配对二维码" hidden>
+            <div id="qr-placeholder" class="qr-placeholder">
+              <svg class="icon" aria-hidden="true"><use href="#icon-qr"/></svg>
+              <strong id="qr-placeholder-text">正在等待连接</strong>
+            </div>
           </div>
-          <p class="bot-status" id="bot-fallback-status" role="status"></p>
+          <progress id="qr-progress" class="qr-progress" aria-label="二维码剩余有效时间" hidden></progress>
+          <p id="expires" class="muted">配对链接仅可使用一次。</p>
+          <div class="controls">
+            <button id="refresh" type="button" disabled>生成配对二维码</button>
+            <button id="copy" type="button" class="secondary" hidden>复制配对链接</button>
+          </div>
+          <div class="field" id="pair-link-field" hidden>
+            <label for="pair-link">一次性配对链接</label>
+            <input id="pair-link" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="pair-link-help">
+            <small id="pair-link-help">按 ⌘C 复制，随后在手机上选择「粘贴配对链接」。</small>
+          </div>
+          <div id="pair-feedback" class="feedback" role="status"></div>
+        </section>
+        <div class="deck">
+          <section class="card" aria-label="配对步骤">
+            <h2>连接步骤</h2>
+            <div class="steps">
+              <div class="step">
+                <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-phone"/></svg></span>
+                <div><strong>打开手机 App</strong><small>进入 Magpie Mobile 的连接页。</small></div>
+              </div>
+              <div class="step">
+                <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-qr"/></svg></span>
+                <div><strong>扫描一次性二维码</strong><small>也可以复制链接，在手机上粘贴。</small></div>
+              </div>
+              <div class="step">
+                <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-shield"/></svg></span>
+                <div><strong>开始加密同步</strong><small>绑定后可查看额度、模型和账号状态。</small></div>
+              </div>
+            </div>
+          </section>
+          <section class="card" aria-labelledby="device-title">
+            <h2 id="device-title" tabindex="-1">已授权移动设备</h2>
+            <div class="device-list" id="devices"><p class="empty">正在读取授权设备…</p></div>
+            <div id="device-feedback" class="feedback" role="status"></div>
+          </section>
         </div>
-      </details>
+      </div>
     </div>
-  </section>
-  <section class="card bot-section" aria-labelledby="bot-latest-title">
-    <h2 id="bot-latest-title">最近需要处理</h2>
-    <div id="bot-latest"></div>
-  </section>
-  <section class="card bot-section" aria-labelledby="bot-rules-title">
-    <h2 id="bot-rules-title">提醒设置</h2>
-    <div id="bot-rules"></div>
-    <details><summary>自定义阈值</summary><div id="bot-thresholds"></div></details>
-  </section>
-  <section class="card bot-section">
-    <details><summary>巡检记录</summary><div id="bot-records"></div></details>
-  </section>
+
+    <div id="bot-service-status" class="feedback service-feedback" role="status" hidden></div>
+    <div class="deck" data-panel="bot" hidden>
+      <div class="columns">
+        <section id="bot-primary" class="card" aria-label="主模型配置"></section>
+        <section class="card" aria-labelledby="bot-inspection">
+          <h2 id="bot-inspection">巡检与提醒</h2>
+          <label class="switch-row">
+            <span class="choice-copy"><strong>开启巡检</strong><small>在 Mac 检查额度、冷却与登录状态。</small></span>
+            <input id="bot-enabled" type="checkbox" role="switch" disabled aria-describedby="bot-enabled-status">
+          </label>
+          <div id="bot-enabled-status" class="feedback" role="status"></div>
+          <div class="choice-list">
+            <button type="button" class="choice" data-view="fallback">
+              <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-stack"/></svg></span>
+              <span class="choice-copy"><strong>备用模型</strong><small id="bot-fallback-summary">等待读取配置</small></span>
+              <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+            </button>
+            <button type="button" class="choice" data-view="rules">
+              <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg></span>
+              <span class="choice-copy"><strong>提醒设置</strong><small id="bot-rules-summary">管理巡检提醒与 Mac 通知</small></span>
+              <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+            </button>
+            <button type="button" class="choice" data-view="records">
+              <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-clock"/></svg></span>
+              <span class="choice-copy"><strong>巡检记录</strong><small>查看待处理、已处理及已恢复的事件</small></span>
+              <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+            </button>
+          </div>
+        </section>
+      </div>
+      <section class="deck" aria-labelledby="bot-latest-title">
+        <h2 id="bot-latest-title">最近需要处理</h2>
+        <div class="record-list latest" id="bot-latest"><p class="empty">正在读取巡检记录…</p></div>
+      </section>
+    </div>
+
+    <div class="columns" data-panel="fallback" hidden>
+      <section id="bot-fallback" class="card" aria-label="备用模型配置"></section>
+      <section class="card">
+        <h2>当前生效的模型</h2>
+        <dl class="facts">
+          <div><dt>主模型</dt><dd id="saved-primary">等待读取</dd></div>
+          <div><dt>备用模型</dt><dd id="saved-fallback">等待读取</dd></div>
+        </dl>
+    <p class="muted">主模型暂时不可用时，管家会尝试已保存的备用模型。</p>
+      </section>
+    </div>
+
+    <div class="columns" data-panel="chooser" hidden>
+      <section class="card" aria-labelledby="chooser-list-title">
+        <h2 id="chooser-list-title">可选模型</h2>
+        <div id="model-search-field" class="field">
+          <label for="model-search">搜索模型</label>
+          <input id="model-search" type="search" placeholder="输入模型或供应商名称" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="chooser-list" class="choice-list"></div>
+        <button type="button" id="chooser-more" class="secondary" hidden>显示更多模型</button>
+        <button type="button" id="chooser-clear" class="danger" hidden>清除主模型</button>
+      </section>
+      <section class="card">
+        <h2>当前选择</h2>
+        <dl class="facts">
+          <div><dt>模型</dt><dd id="chooser-model"></dd></div>
+          <div><dt>供应商</dt><dd id="chooser-provider"></dd></div>
+          <div><dt>固定账号</dt><dd id="chooser-account"></dd></div>
+        </dl>
+        <p id="chooser-help" class="feedback"></p>
+      </section>
+    </div>
+
+    <div class="columns" data-panel="rules" hidden>
+      <section class="card">
+        <h2>选择提醒类型</h2>
+        <div id="bot-rules"></div>
+      </section>
+      <section class="card">
+        <h2>提醒阈值</h2>
+        <p class="muted">开关即时保存。额度、重置和签到的提醒条件可以统一编辑后保存。</p>
+        <button type="button" class="choice" data-view="thresholds">
+          <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-sliders"/></svg></span>
+          <span class="choice-copy"><strong>自定义阈值</strong><small>设置提醒比例、提前时间和签到时间</small></span>
+          <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+        </button>
+      </section>
+    </div>
+
+    <form class="deck" id="threshold-form" data-panel="thresholds" novalidate hidden>
+      <div id="bot-thresholds-status" class="feedback" role="status"></div>
+      <div class="columns">
+        <section class="card">
+          <h2>额度与重置</h2>
+          <div id="threshold-quota" class="fields"></div>
+        </section>
+        <section class="card">
+          <h2>到期与签到</h2>
+          <div id="threshold-schedule" class="fields"></div>
+        </section>
+      </div>
+      <div class="controls">
+        <button id="threshold-discard" type="button" class="secondary" disabled>取消更改</button>
+        <button id="threshold-save" type="submit" disabled>保存阈值</button>
+      </div>
+    </form>
+
+    <div class="columns" data-panel="records" hidden>
+      <section class="card">
+        <h2>最近记录</h2>
+        <div class="record-list" id="bot-records"><p class="empty">正在读取巡检记录…</p></div>
+      </section>
+      <section class="card">
+        <h2>处理状态</h2>
+        <dl class="facts">
+          <div><dt>待处理</dt><dd>问题仍需关注</dd></div>
+          <div><dt>已处理</dt><dd>相关操作已完成</dd></div>
+          <div><dt>已恢复</dt><dd>状态已自行恢复</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
 </div>
-</main></body></html>
+
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-impact">
+  <h2 id="confirm-title">解绑移动设备</h2>
+  <p id="confirm-impact" class="feedback" data-tone="warning">解绑后，此设备将断开连接。再次访问这台 Mac 时需要重新配对。</p>
+  <dl class="facts">
+    <div><dt>当前 Mac</dt><dd id="confirm-host"></dd></div>
+    <div><dt>移动设备</dt><dd id="confirm-name"></dd></div>
+  </dl>
+  <div id="confirm-feedback" class="feedback" role="status"></div>
+  <div class="controls">
+    <button type="button" id="confirm-cancel" class="secondary" autofocus>取消</button>
+    <button type="button" id="confirm-remove" class="danger">确认解绑</button>
+  </div>
+</dialog>
+
+<template id="slot-template">
+  <h2 data-slot="title"></h2>
+  <div data-slot="draft" class="feedback" data-tone="warning" role="status"></div>
+  <button type="button" class="choice" data-slot="model" disabled>
+    <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-chip"/></svg></span>
+    <span class="choice-copy"><strong data-slot="model-name"></strong><small data-slot="model-detail"></small></span>
+    <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+  </button>
+  <button type="button" class="choice" data-slot="account" disabled>
+    <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg></span>
+    <span class="choice-copy"><strong data-slot="account-name"></strong><small data-slot="account-detail"></small></span>
+    <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+  </button>
+  <div data-slot="unavailable" class="feedback" data-tone="warning"></div>
+  <p data-slot="hint" class="muted" hidden>自由提问需要主模型。巡检和快捷查询可以独立使用。</p>
+  <div class="controls">
+    <button type="button" data-slot="test" class="secondary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-pulse"/></svg><span>测试连接</span></button>
+    <button type="button" data-slot="save" disabled></button>
+  </div>
+  <div data-slot="feedback" class="feedback" role="status"></div>
+  <button type="button" data-slot="discard" class="link" hidden>放弃更改</button>
+</template>
+</body>
+</html>

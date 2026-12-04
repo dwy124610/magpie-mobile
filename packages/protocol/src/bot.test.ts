@@ -36,7 +36,7 @@ test('five strict cards retain the account and action IDs and require confirmati
   expect(botModelIdSchema.parse(model)).toBe(model);
 });
 
-test('all eight methods have strict requests and method-specific replies', () => {
+test('bot methods have strict requests and method-specific replies', () => {
   const state = { ...cursor, config, models: [{ id: model, providerName: 'Command Code Plan', accounts: [{ accountPin: 'a', displayLabel: '工作号' }] }], messages: [] };
   const cases = {
     'bot.getState': [{}, { botState: state }],
@@ -48,6 +48,7 @@ test('all eight methods have strict requests and method-specific replies', () =>
     'bot.confirmAction': [{ approvalId: id, decision: 'cancel' }, { botOutcome: { status: 'cancelled', messageId: id } }],
     'bot.markRead': [{ upToMessageId: id }, { botCursor: cursor }],
     'bot.clear': [{}, { botCursor: cursor }],
+    'bot.chat': [{ kind: 'list' }, { botChat: { kind: 'list', chats: [] } }],
   } satisfies Record<BotMethod, [object, object]>;
   for (const method of Object.keys(cases) as BotMethod[]) {
     const [params, result] = cases[method];

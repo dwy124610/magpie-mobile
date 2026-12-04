@@ -5,6 +5,5 @@ export interface ScreenProps {
   snapshot: MagpieStateSnapshot;
   traces: TraceBatch;
   run: RunAction;
-  unbind: () => Promise<void>;
   quotaFocus?: string;
 }

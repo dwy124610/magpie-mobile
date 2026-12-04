@@ -17,6 +17,7 @@ test('direct inference sends the native account selector and correlates the retu
   const requests: Array<{ path: string; selector: string | null; source: string | null; correlation: boolean; model?: string }> = [];
   let status = 200;
   let delay = 0;
+  let sse = false;
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
     const url = new URL(request.url);
     const payload = request.method === 'POST' ? await request.json() as { model?: string } : undefined;
@@ -26,6 +27,18 @@ test('direct inference sends the native account selector and correlates the retu
       { provider, id: 'fixture-seat', pin: native, kind: 'account', on: true, models: ['fixture'] },
     ] });
     if (delay) await Bun.sleep(delay);
+    if (sse) {
+      const encoder = new TextEncoder();
+      const first = encoder.encode('data: {"id":"stream-fixture","choices":[{"delta":{"content":"额度"}}]}\r\n\r\n');
+      const split = first.indexOf(0xe9) + 1;
+      return new Response(new ReadableStream({ async start(controller) {
+        controller.enqueue(first.slice(0, split));
+        await Bun.sleep(10);
+        controller.enqueue(first.slice(split));
+        controller.enqueue(encoder.encode('data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+        controller.close();
+      } }), { headers: { 'content-type': 'text/event-stream' } });
+    }
     return Response.json(status === 200 ? { id: 'fixture-reply-id', choices: [{ message: { content: 'OK' } }] } : { error: 'raw fixture output' }, { status });
   } });
   try {
@@ -35,6 +48,12 @@ test('direct inference sends the native account selector and correlates the retu
     expect(await run(target, { messages: [], model: 'group/unreachable' }, 300)).toMatchObject({ id: 'fixture-reply-id' });
     expect(requests.at(-1)).toEqual({ path: '/v1/chat/completions', selector: native, source: 'Magpie-Mobile-Bot', correlation: true, model });
     expect(replies).toEqual(['fixture-reply-id']);
+    sse = true;
+    const frames: unknown[] = [];
+    await run(target, { messages: [], stream: true }, 300, { signal: new AbortController().signal, chunk: value => frames.push(value) });
+    expect(frames).toMatchObject([{ choices: [{ delta: { content: '额度' } }] }, { choices: [{ finish_reason: 'stop' }] }]);
+    expect(replies).toEqual(['fixture-reply-id', 'stream-fixture']);
+    sse = false;
     status = 429;
     await expect(run(target, {}, 300)).rejects.toMatchObject({ name: 'Error', retryable: true });
     delay = 80;

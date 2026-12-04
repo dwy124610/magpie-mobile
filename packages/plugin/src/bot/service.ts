@@ -1,10 +1,12 @@
 import { accountRef, allowedQuotas, BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, isBotSnapshotPreset, randomId } from '@magpie-mobile/protocol';
-import type { ActionParams, BotAction, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
+import type { ActionParams, BotAction, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { BotHost, MagpieHost } from '../hostContract';
 import { assistantResult, BOT_UPSTREAM_TIMEOUT_MS, BotUpstreamError, runAgent, targetFor } from './agent';
 import { advise, availableCard, coolingSeats, selectableModels, speedCard, speedTargets, traceCard } from './advisor';
+import { BotChat } from './chat';
+import type { Harness } from './harness';
 import { applyInspection } from './monitor';
 import { addMessage, amendMessage, approvalCard, BOT_APPROVAL_MS, BotStore } from './store';
 import type { BotData } from './store';
@@ -25,6 +27,8 @@ type BotServiceOptions = {
   online?: () => boolean;
   sample: () => Promise<Snapshot>;
   event: (event: BotEvent) => void;
+  chatEvent?: (event: BotChatEvent) => void;
+  harness?: Harness;
   notify?: () => void;
   now?: () => number;
   report?: (issue: string) => void;
@@ -32,6 +36,7 @@ type BotServiceOptions = {
 
 export class BotService {
   readonly store: BotStore;
+  readonly chat: BotChat;
   private readonly now: () => number;
   private readonly bot: BotHost;
   private readonly writes = new Serial();
@@ -47,6 +52,17 @@ export class BotService {
     this.now = options.now ?? Date.now;
     this.bot = options.host.bot;
     this.store = new BotStore(options.path, this.now);
+    this.chat = new BotChat({ store: this.store, host: this.bot, now: this.now, snapshot: async () => this.snapshot(),
+      event: event => options.chatEvent?.(event), report: options.report, harness: options.harness,
+      validate: (target, snapshot) => this.validateTarget(target, snapshot),
+      write: (id, action, signal, waiting) => this.writeChat(id, action, signal, waiting),
+      refresh: async (providerId, signal) => {
+        signal.throwIfAborted();
+        await this.options.host.execute({ method: 'quota.refresh', params: { providerId } });
+        return this.options.sample();
+      },
+      probe: (id, scope, signal) => this.probe(id, scope, {}, signal),
+    });
     this.latestNotice = this.store.current.lastOrder;
     this.store.subscribe(event => {
       options.event(event);
@@ -71,6 +87,7 @@ export class BotService {
   }
   stop() {
     this.running = false;
+    this.chat.stop();
     this.timers();
     clearTimeout(this.expiration);
   }
@@ -100,6 +117,7 @@ export class BotService {
     }
   }
   observe(snapshot: Snapshot, force = false) {
+    this.recoverChatWrites(snapshot);
     const now = this.now();
     if (!this.store.current.config.enabled || (!force && now - this.lastInspection < pollMs)) return;
     try {
@@ -122,10 +140,10 @@ export class BotService {
       if (left < 0) break;
       models.push(model);
     }
-    return botStateSchema.parse({ ...this.store.cursor(), config, models, messages: this.store.current.messages });
+    return botStateSchema.parse({ ...this.store.cursor(), config, models, messages: this.store.legacyMessages() });
   }
 
-  async request(action: BotAction, requestId?: string): Promise<RpcResult> {
+  async request(action: BotAction, requestId?: string, owner?: string): Promise<RpcResult> {
     this.store.expire();
     switch (action.method) {
       case 'bot.getState': return { botState: this.state(await this.snapshot()) };
@@ -136,6 +154,7 @@ export class BotService {
       case 'bot.confirmAction': return { botOutcome: await this.confirm(action.params) };
       case 'bot.markRead': return { botCursor: this.store.markRead(action.params.upToMessageId) };
       case 'bot.clear': return { botCursor: this.store.clear() };
+      case 'bot.chat': return { botChat: await this.chat.request(action.params, requestId, owner) };
     }
   }
 
@@ -212,7 +231,7 @@ export class BotService {
     });
   }
   private busy() {
-    if (this.jobs.size >= 5) throw new HostError('CONFLICT', '有多项任务正在办理，请稍后再试');
+    if (this.jobs.size + this.chat.activeCount >= 5) throw new HostError('CONFLICT', '有多项任务正在办理，请稍后再试');
   }
 
   private async ask(params: ActionParams<'bot.ask'>, requestId?: string): Promise<BotReceipt> {
@@ -302,7 +321,7 @@ export class BotService {
     return project(card);
   }
 
-  private async probe(id: string, scope: SpeedScope, reply: Partial<Body> = {}) {
+  private async probe(id: string, scope: SpeedScope, reply: Partial<Body> = {}, signal?: AbortSignal) {
     const snapshot = await this.snapshot();
     if (snapshot.allowedProvider && scope.providerId && scope.providerId !== snapshot.allowedProvider) {
       throw new HostError('FORBIDDEN', '测速范围超出供应商白名单');
@@ -311,6 +330,7 @@ export class BotService {
     if (!targets.length) throw new HostError('UNAVAILABLE', '当前范围没有受支持的测速账号');
     const items: BotData['speeds'][number]['items'] = [];
     for (const { quota, model } of targets) {
+      signal?.throwIfAborted();
       if (!this.store.current.messages.some(message => message.id === id)) return;
       const base = { accountPin: quota.accountPin, displayLabel: accountRef(quota).displayLabel, model };
       try {
@@ -332,6 +352,70 @@ export class BotService {
       if (result.bindings?.length) data.actions.push({ messageId: id, bindings: result.bindings });
       return true;
     });
+  }
+
+  private async writeChat(id: string, action: BotWrite, signal: AbortSignal, waiting: (value: boolean) => void) {
+    const snapshot = await this.options.sample();
+    signal.throwIfAborted();
+    const selected = this.selectReset(snapshot, action);
+    if (selected.windows) return { state: 'needs_scope', question: '要使用重置卡，请明确指定窗口。', windows: selected.windows.map(window => window.label) };
+    const command = selected.action!;
+    const prepared = prepareWrite(snapshot, command, this.bot.capabilities, this.now());
+    if (!destructive(command)) {
+      const status = await this.execute(id, command, {}, undefined, { signal, preview: prepared.preview });
+      return this.chatOutcome(id, status);
+    }
+    this.openApproval(id, command, prepared, {});
+    const approval = this.store.current.approvals.filter(item => item.messageId === id).at(-1)!;
+    waiting(true);
+    try {
+      const status = await new Promise<string>(resolve => {
+        const check = () => {
+          const state = this.store.current.approvals.find(item => item.id === approval.id)?.status;
+          if (state === 'pending' || state === 'executing') return;
+          clearTimeout(timer);
+          unsubscribe();
+          signal.removeEventListener('abort', cancel);
+          resolve(state ?? 'cancelled');
+        };
+        const cancel = () => { this.confirm({ approvalId: approval.id, decision: 'cancel' }); check(); };
+        const unsubscribe = this.store.subscribeChat(check);
+        const timer = setTimeout(() => { this.store.expire(); check(); }, Math.max(0, approval.expiresAt - this.now()));
+        signal.addEventListener('abort', cancel, { once: true });
+        if (signal.aborted) cancel();
+        else check();
+      });
+      return this.chatOutcome(id, status);
+    } finally { waiting(false); }
+  }
+
+  private chatOutcome(id: string, status: string) {
+    const item = this.store.current.messages.find(message => message.id === id);
+    const card = item?.effect ?? item?.card;
+    return { state: status, receipt: card?.cardType === 'mutation' ? card : undefined };
+  }
+
+  private recoverChatWrites(snapshot: Snapshot) {
+    if (!this.store.current.chatWrites.some(item => item.state === 'submitted' && !this.chat.signal(item.messageId))) return;
+    try {
+      this.store.edit(data => {
+        for (const item of data.chatWrites) {
+          if (item.state !== 'submitted' || this.chat.signal(item.messageId)) continue;
+          let observed: ReturnType<typeof readback> | undefined;
+          try {
+            if (item.prior) observed = readback(prepareWrite(item.prior, item.action, this.bot.capabilities,
+              Date.parse(item.prior.capturedAt)), snapshot);
+          } catch { /* A changed or missing host capability leaves this operation unconfirmed. */ }
+          item.state = observed?.matched ? 'applied' : 'failed';
+          item.prior = undefined;
+          item.detail = observed?.matched ? '已从 Mac 读回复核' : '重启后未能确认此前写入，请到业务页核对';
+          const run = data.chatRuns[item.messageId];
+          if (run) run.steps.push({ label: '重启后核对已提交的改配', state: observed?.matched ? 'done' : 'failed', detail: item.detail });
+          if (run) run.steps = run.steps.slice(-24);
+        }
+        return true;
+      });
+    } catch { this.options.report?.('未能保存重启后的管家读回结果'); }
   }
 
   private selectReset(snapshot: Snapshot, action: BotWrite, picked?: string) {
@@ -442,7 +526,8 @@ export class BotService {
       amendMessage(data, messageId, approvalCard(message, 'working'));
       return true;
     });
-    const work = this.execute(messageId, action, {}, { id, preview, expiresAt: found.expiresAt })
+    const signal = this.chat.signal(messageId);
+    const work = this.execute(messageId, action, {}, { id, preview, expiresAt: found.expiresAt }, signal && { signal, preview })
       .then((status): BotOutcome => ({ status: status === 'confirmed' || status === 'expired' ? status : 'failed', messageId }))
       .finally(() => { this.confirming.delete(id); });
     this.confirming.set(id, work);
@@ -450,13 +535,15 @@ export class BotService {
   }
 
   private execute(messageId: string, action: BotWrite, origin: Partial<Body> = {},
-    approval?: { id: string; preview: string; expiresAt: number }) {
+    approval?: { id: string; preview: string; expiresAt: number }, task?: { signal: AbortSignal; preview: string }) {
     return this.writes.run(async () => {
       let status: BotMutation['status'] = 'failed';
       let title = '没有完成变更';
       let diffs: BotMutation['diffs'] = [];
       let errorText: string | undefined;
+      let journal = -1;
       try {
+        task?.signal.throwIfAborted();
         const snapshot = await this.options.sample();
         if (!this.store.current.messages.some(message => message.id === messageId)) return status;
         const before = prepareWrite(snapshot, action, this.bot.capabilities, this.now());
@@ -465,6 +552,13 @@ export class BotService {
         if (approval && this.now() >= approval.expiresAt) status = 'expired';
         else {
           if (approval && approval.preview !== before.preview) throw new HostError('CONFLICT', '办理对象或影响已变化，请重新发起确认');
+          if (task && task.preview !== before.preview) throw new HostError('CONFLICT', '办理前数据已变化，请重新核对后再试');
+          task?.signal.throwIfAborted();
+          if (task) this.store.edit(data => {
+            journal = data.chatWrites.length;
+            data.chatWrites.push({ messageId, action, preview: before.preview, state: 'submitted', prior: { ...snapshot, recentSessions: [] } });
+            return true;
+          });
           try {
             const result = await this.options.host.execute(action);
             if (result.ok === false) errorText = result.errorText ?? '宿主未确认执行结果';
@@ -478,6 +572,12 @@ export class BotService {
         }
       } catch (error) { errorText ??= safeError(error); }
       this.store.edit(data => {
+        const entry = journal >= 0 ? data.chatWrites.filter(item => item.messageId === messageId && item.state === 'submitted').at(-1) : undefined;
+        if (entry) {
+          entry.state = status === 'confirmed' || status === 'applied' ? 'applied' : 'failed';
+          entry.prior = undefined;
+          entry.detail = errorText;
+        }
         const record = approval && data.approvals.find(item => item.id === approval.id);
         if (record) record.status = status === 'confirmed' || status === 'expired' ? status : 'failed';
         this.setMutation(data, messageId, { cardType: 'mutation', status, title, diffs, errorText }, origin);

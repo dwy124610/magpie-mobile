@@ -28,7 +28,8 @@ export class BotUpstreamError extends HostError {
   }
 }
 
-export type Complete = (target: BotTarget, payload: object, timeoutMs: number) => Promise<unknown>;
+export type Complete = (target: BotTarget, payload: object, timeoutMs: number,
+  stream?: { signal: AbortSignal; chunk(value: unknown): void }) => Promise<unknown>;
 export type OpenAIMessage =
   | { role: 'system' | 'user'; content: string }
   | { role: 'assistant'; content: string | null; tool_calls: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }> }

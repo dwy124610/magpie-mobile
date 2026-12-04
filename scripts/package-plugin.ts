@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import plugin from '../packages/plugin/package.json';
+import { packageHarness } from './package-harness';
 
 const repo = resolve(import.meta.dir, '..');
 const pluginRoot = join(repo, 'packages', 'plugin');
-const output = join(repo, 'dist', 'npm');
+const output = resolve(process.env.MAGPIE_PLUGIN_OUTPUT_DIR || join(repo, 'dist', 'npm'));
 
 async function copyNotices(packageRoot: string, inputPaths: string[]) {
   const roots = new Set<string>();
@@ -56,10 +57,10 @@ try {
   await Bun.write(join(packageRoot, 'src', 'host', 'index.js'), entry);
   await Bun.write(join(packageRoot, 'src', 'index.js'), "export { default } from './host/index.js';\n");
   await Bun.write(join(packageRoot, 'src', 'hooks.ts'), Bun.file(join(pluginRoot, 'src', 'hooks.ts')));
-  for (const extension of ['html', 'css', 'js']) {
-    const boot = `boot.${extension}`;
-    const page = `page.${extension}`;
-    await Bun.write(join(packageRoot, 'page', boot), Bun.file(join(pluginRoot, 'page', boot)));
+  for (const asset of ['boot.html', 'boot.js', 'page.css']) {
+    await Bun.write(join(packageRoot, 'page', asset), Bun.file(join(pluginRoot, 'page', asset)));
+  }
+  for (const page of ['page.html', 'page.css', 'page.js']) {
     await Bun.write(join(packageRoot, 'src', 'page', page), Bun.file(join(pluginRoot, 'page', page)));
   }
 
@@ -75,6 +76,7 @@ try {
   await Bun.write(join(packageRoot, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await Bun.write(join(packageRoot, 'README.md'), Bun.file(join(repo, 'docs', 'INSTALL.md')));
   await copyNotices(packageRoot, Object.keys(result.metafile.inputs));
+  await packageHarness(pluginRoot, packageRoot);
 
   await mkdir(output, { recursive: true });
   const resultPack = Bun.spawnSync(['npm', 'pack', packageRoot, '--pack-destination', output, '--ignore-scripts'], {

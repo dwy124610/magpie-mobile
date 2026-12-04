@@ -9,7 +9,14 @@
 
 ## 1. 模块架构扩展与防死锁双轨拓扑
 
-本扩展完全复用 `packages/relay` 的在线端到端加密转发通道（**零修改 `packages/relay`**），在 `packages/protocol`、`packages/plugin` 与 `apps/mobile` 三端增量扩展。插件内部采用**确定性巡检轨（`BotMonitor` + `BotAdvisor`）**与**大模型工具推理轨（`BotAgent`）**物理隔离的双轨设计，彻底杜绝“限流时 Bot 自身失联”或“路由改坏导致 Bot 无法救火”。
+### 移动端多会话与 AgentScope
+
+- 升级后的移动端用 `bot.chat` 查询与变更会话，按需分页拉取消息。成功读取会话列表的通道订阅 `bot.chat.event`，重连后重新读取列表和当前会话。原有问答出现在「原有对话」，提醒在「管家提醒」中继续使用原卡。旧协议继续读取原有消息格式。
+- 自由问答交给 Mac 上的 AgentScope Java 2.0.5 `HarnessAgent`。Bun 插件通过标准输入输出提供经过校验的模型流和业务工具。`todo_write` 提供计划，`agent_spawn` 委派额度与用量分析、路由与性能诊断、账号与配置巡检，最多两个只读子任务并行。插件按任务隔离执行状态和回执。
+- 随包 Skill 为「额度与成本」「账号体检与备选」「慢请求诊断」「配置恢复与复核」。模型经本机网关直连已配置席位。宿主以本轮指令和业务权限校验写入，每一步执行后读回。重置卡、删除路由组和删除 Profile 使用原有确认卡。重答只开放读工具。
+- 运行时随 macOS 插件交付，包含 arm64 与 x64 的 Temurin 21。源代码联调可执行 `bun run test:harness` 用 Maven 构建 worker 并运行隔离样本。打包时可通过 `MAGPIE_PLUGIN_OUTPUT_DIR` 指定候选包目录。
+
+扩展复用 `packages/relay` 的端到端加密转发通道。`BotMonitor` 和 `BotAdvisor` 独立运行巡检与快捷查询。新版自由问答由 Harness 执行，旧版问答请求继续由 `BotAgent` 处理。
 
 ### 1.1 Monorepo 新增文件与职责划分
 

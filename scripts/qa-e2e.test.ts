@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { decrypt } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
 import { MobileBridge } from '../packages/plugin/src/bridge';
 import { onRequest } from '../packages/plugin/src/hooks';
@@ -20,10 +21,14 @@ test('actual client and plugin synchronize writes, traces and Mac switching over
   const relay = `ws://127.0.0.1:${relayServer.port}`;
   const temporary = mkdtempSync(join(tmpdir(), 'magpie-companion-test-'));
   const vault = new Map<string, string>();
+  let nativeDelay = false;
   const phone = new Companion({
     async get(key) { return vault.get(key) ?? null; },
     async set(key, value) { vault.set(key, value); },
     async remove(key) { vault.delete(key); },
+  }, undefined, async (...args) => {
+    if (nativeDelay) await Bun.sleep(45);
+    return decrypt(...args);
   });
   const pairStation = (name: string) => {
     const disk = new IdentityStore(join(temporary, name));
@@ -73,6 +78,7 @@ test('actual client and plugin synchronize writes, traces and Mac switching over
     await awaitState(() => state().status === 'online' && state().snapshot?.macInfo.macId === first.mac.macId, 'First Mac did not reconnect');
     expect(state().snapshot?.agents[0]?.effort).toBe('low');
     const originalMobileId = first.disk.current.pairedMobiles[0]!.mobileId;
+    nativeDelay = true;
     await phone.unbind();
     expect(first.disk.current.pairedMobiles).toHaveLength(0);
     await awaitState(() => state().status === 'online' && state().activeMacId === other.mac.macId, 'Did not return to remaining Mac');

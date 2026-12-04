@@ -97,7 +97,9 @@ test('Mac local page + two channels: settings synchronize, unregistered v1 seque
         const reply = rpcReplySchema.safeParse(payload);
         const event = rpcEventSchema.safeParse(payload);
         const decoded = reply.success ? reply.data : event.success ? event.data : undefined;
-        if (!decoded || decoded.kind === 'event' && decoded.method === 'bot.event') throw new Error('A legacy peer received an unknown frame');
+        if (!decoded || decoded.kind === 'event' && (decoded.method === 'bot.event' || decoded.method === 'bot.chat.event')) {
+          throw new Error('A legacy peer received an unknown frame');
+        }
         expect(decoded.channel).toBe(channel);
         expect(decoded.seq).toBe(++inbound);
         if (decoded.kind === 'event') oldMethods.push(decoded.method);
@@ -144,10 +146,24 @@ test('Mac local page + two channels: settings synchronize, unregistered v1 seque
     expect(JSON.stringify(fake.prompts.map(call => call.body))).not.toMatch(/example\.test|sentinel-secret|privateSnippet/);
     expect(fake.actions).toHaveLength(0);
 
+    const chatList = (await client.run('bot.chat', { kind: 'list' })).botChat;
+    expect(chatList?.kind === 'list' && chatList.chats[0]?.title).toBe('原有对话');
+    const newId = randomId();
+    const sendChat = { kind: 'send', preset: 'quotas', text: '新对话额度快照' } as const;
+    const newChat = (await client.run('bot.chat', sendChat, newId)).botChat;
+    expect(newChat).toEqual({ kind: 'sent', chatId: newId, messageId: newId });
+    expect((await client.run('bot.chat', sendChat, newId)).botChat).toEqual(newChat);
+    await until(() => current().botChatEvent?.chatId === newId, 'negotiated channel did not receive a chat event');
+    expect(current().bot?.messages.some(message => message.id === newId)).toBe(false);
+
     client.reconnect();
     await until(() => current().status === 'online' && current().bot?.messages.some(message => message.id === receipt.messageId) === true, 'did not restore Bot state');
     await client.run('bot.getState', {});
     expect(current().bot?.messages.filter(message => message.id === receipt.messageId)).toHaveLength(1);
+    await client.run('bot.chat', { kind: 'list' });
+    const reopened = (await client.run('bot.chat', { kind: 'open', chatId: newId })).botChat;
+    expect(reopened?.kind === 'open' && reopened.items.map(item => item.message.role)).toEqual(['user', 'assistant']);
+    expect(legacyError).toBeUndefined();
     await client.unbind();
     expect(disk.current.pairedMobiles).toHaveLength(1);
   } finally {

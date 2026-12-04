@@ -1,4 +1,4 @@
-import { Activity, memo, startTransition, useCallback, useEffect, useState } from 'react';
+import { Activity, memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { modelName } from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
@@ -6,7 +6,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { BotAlertBanner, BotSheet, BotTopPill } from './src/bot/BotSheet';
+import { BotAlertBanner, BotTopPill } from './src/bot/BotSheet';
+import { BotSurface } from './src/bot/BotChat';
 import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
 import { Icon } from './src/icons';
@@ -33,7 +34,7 @@ const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
 };
 
 function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
-  return (a: ScreenProps, b: ScreenProps) => a.run === b.run && a.unbind === b.unbind && a.quotaFocus === b.quotaFocus &&
+  return (a: ScreenProps, b: ScreenProps) => a.run === b.run && a.quotaFocus === b.quotaFocus &&
     keys.every(key => a.snapshot[key] === b.snapshot[key]);
 }
 const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'profiles', 'recentSessions', 'usage']));
@@ -45,9 +46,8 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
 }) {
   const snapshot = useStore(companion.store, state => state.snapshot);
   const traces = useStore(companion.store, state => tab === '实时路由' ? state.traces : idleTraces);
-  const unbind = useCallback(() => companion.unbind(), [companion]);
   if (!snapshot) return null;
-  const props: ScreenProps = { snapshot, traces, run: companion.run, unbind, quotaFocus };
+  const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus };
   if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} />;
   const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
   return <Screen {...props} />;
@@ -75,6 +75,9 @@ function Shell() {
   const [routeLive, setRouteLive] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [renaming, setRenaming] = useState<string>();
+  const [unbinding, setUnbinding] = useState<string>();
+  const [removing, setRemoving] = useState(false);
+  const unbindLock = useRef(false);
   const [alias, setAlias] = useState('');
   const [pairing, setPairing] = useState(false);
   const [initialLink, setInitialLink] = useState('');
@@ -95,6 +98,7 @@ function Shell() {
 
   useEffect(() => {
     setBotOpen(false); setBotMounted(false); setBotAnchor(undefined); setDismissed(new Set()); setQuotaTrip(undefined);
+    setUnbinding(undefined);
   }, [state.activeMacId]);
 
   useEffect(() => {
@@ -136,6 +140,23 @@ function Shell() {
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
+  const confirmUnbind = async () => {
+    if (unbindLock.current || !online || !unbinding || companion.store.getState().activeMacId !== unbinding) return;
+    unbindLock.current = true;
+    setRemoving(true);
+    setProblem('');
+    try {
+      await companion.unbind();
+      setUnbinding(undefined);
+      setSwitching(false);
+      setTab('控制台');
+    } catch {
+      setProblem('未能确认解绑。请恢复 Mac 连接后重试。');
+    } finally {
+      unbindLock.current = false;
+      setRemoving(false);
+    }
+  };
   const renderedTabs = active && preparedTabMacId === active.macId
     ? tabs.filter(item => item !== '实时路由' || item === tab) : [tab];
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
@@ -175,7 +196,7 @@ function Shell() {
             </View>
           </Pressable>
           <View style={styles.topActions}>
-            <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status}
+            <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status} style={styles.connectionBadge}
               tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
             <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
           </View>
@@ -224,11 +245,19 @@ function Shell() {
         </View>
       </View>
     </>}
-    {active && botMounted && !pairing && <BotSheet key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
+    {active && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
-    {switching && active ? <Sheet title={renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'} onClose={() => { setSwitching(false); setRenaming(undefined); setProblem(''); }}>
-      {problem ? <Label tone="danger">{problem}</Label> : null}
-      {renaming ? <>
+    {switching && active ? <Sheet title={unbinding ? '解绑此 Mac？' : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
+      onClose={() => { if (!unbindLock.current) { setSwitching(false); setRenaming(undefined); setUnbinding(undefined); setProblem(''); } }}>
+      {problem ? <View accessibilityLiveRegion="polite"><Label tone="danger">{problem}</Label></View> : null}
+      {unbinding === active.macId ? <>
+        <Label tone="muted">解绑「{active.alias || active.hostname}」后，再次连接需要重新扫码。</Label>
+        {!online && <Label tone="warning">请先恢复这台 Mac 的连接，再在这里解绑。</Label>}
+        <Button icon="unlink" label={removing ? '正在解绑…' : '确认解绑'} variant="danger" disabled={removing || !online}
+          testID="mac-unbind-confirm" onPress={() => void confirmUnbind()} />
+        <Button label="取消" variant="secondary" disabled={removing} testID="mac-unbind-cancel"
+          onPress={() => { setUnbinding(undefined); setProblem(''); }} />
+      </> : renaming ? <>
         <Field label="备注名" value={alias} onChangeText={setAlias} placeholder="留空使用电脑名称" testID="mac-alias" />
         <Button icon="check" label="保存备注" onPress={() => void saveAlias()} testID="mac-alias-save" />
         <Button label="返回电脑列表" variant="ghost" onPress={() => { setRenaming(undefined); setProblem(''); }} />
@@ -249,6 +278,8 @@ function Shell() {
           </Card>;
         })}
         <Button icon="qr" label="扫码绑定新 Mac" onPress={startPair} testID="mac-pair-another" />
+        <Button icon="unlink" label="解绑此 Mac" variant="danger" testID="mac-unbind"
+          onPress={() => { setUnbinding(active.macId); setProblem(''); }} />
       </>}
     </Sheet> : null}
   </SafeAreaView>;
@@ -262,6 +293,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 }, panel: { flex: 1, width: '100%', maxWidth: 650, alignSelf: 'center' }, content: { flex: 1 },
   top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  connectionBadge: { alignSelf: 'center' },
   quotaReturn: { paddingHorizontal: 16 },
   macTarget: { minHeight: 44, flexShrink: 1, justifyContent: 'center' },
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
