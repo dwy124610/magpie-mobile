@@ -5,6 +5,13 @@ export const transportId = z.string().regex(/^[A-Za-z0-9_-]{20,64}$/);
 export const bytes32 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const timestamp = z.iso.datetime({ offset: true });
 export const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+export const transportModeSchema = z.enum(['official', 'vps', 'lan']);
+export const transportQuotaSchema = z.object({ usedBytes: count, quotaBytes: count.positive() });
+export const transportStatusSchema = z.object({
+  kind: transportModeSchema, host: z.string().max(256), quota: transportQuotaSchema.optional(),
+});
+export type TransportMode = z.infer<typeof transportModeSchema>;
+export type TransportStatus = z.infer<typeof transportStatusSchema>;
 const value = z.number().min(0);
 const label = z.string().max(512);
 const labels = z.array(label);
@@ -66,6 +73,7 @@ export const snapshotSchema = z.object({
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
   canUpdateAccounts: z.boolean().optional(),
   botSummary: botSummarySchema.optional(),
+  transport: transportStatusSchema.optional(),
   macInfo: z.object({ macId: transportId, hostname: label, magpieVersion: label, gatewayPort: z.number().int().min(1).max(65535) }),
   agents: z.array(agentSchema), profiles: z.array(z.object({ name: label, active: z.boolean() })),
   recentSessions: z.array(z.object({

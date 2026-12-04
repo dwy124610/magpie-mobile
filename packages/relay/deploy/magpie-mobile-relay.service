@@ -5,8 +5,12 @@ After=network.target
 [Service]
 Type=simple
 Environment=RELAY_PORT=8787
+Environment=MAGPIE_RELAY_REQUIRE_KEY=0
+Environment=MAGPIE_RELAY_QUOTA_DB=/var/lib/magpie-mobile-relay/quota.sqlite
 ExecStart=/opt/magpie-mobile-relay/magpie-mobile-relay
 DynamicUser=yes
+StateDirectory=magpie-mobile-relay
+StateDirectoryMode=0700
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

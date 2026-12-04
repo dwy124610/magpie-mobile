@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { bytes32, snapshotSchema, timestamp, transportId } from './state';
+import { bytes32, snapshotSchema, timestamp, transportId, transportQuotaSchema } from './state';
+import type { TransportStatus } from './state';
 
 export const DEFAULT_RELAY = 'wss://magpie.dwy520ryj.xin';
 export const OTP_TTL = 60;
@@ -17,14 +18,26 @@ export const pairLinkSchema = z.strictObject({
 });
 export type PairLink = z.infer<typeof pairLinkSchema>;
 
+export function isPrivateIPv4(host: string): boolean {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
+  const octets = host.split('.').map(Number);
+  if (octets.some(part => part > 255)) return false;
+  const [a, b] = octets;
+  return a === 10 || a === 172 && b! >= 16 && b! <= 31 || a === 192 && b === 168 || a === 169 && b === 254;
+}
 export function normalizeRelay(value: string): string {
   const target = new URL(value);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
-  if ((target.protocol !== 'wss:' && !(target.protocol === 'ws:' && loopback)) ||
+  if ((target.protocol !== 'wss:' && !(target.protocol === 'ws:' && (loopback || isPrivateIPv4(target.hostname)))) ||
     target.username || target.password || target.search || target.hash || target.pathname !== '/') {
     throw new Error('中继地址必须是安全的 WebSocket 地址');
   }
   return target.origin;
+}
+export function relayTransport(relay: string, officialOrigin = DEFAULT_RELAY): TransportStatus {
+  const origin = normalizeRelay(relay);
+  const target = new URL(origin);
+  return { kind: origin === normalizeRelay(officialOrigin) ? 'official' : target.protocol === 'ws:' ? 'lan' : 'vps', host: target.hostname };
 }
 export function relayHttp(relay: string): string {
   return normalizeRelay(relay).replace(/^ws/, 'http');
@@ -58,6 +71,7 @@ export const macAuthSchema = z.strictObject({
 });
 export const mobileAuthSchema = z.strictObject({ type: type('mobile.authenticate'), mobileId: transportId, accessToken: bytes32 });
 export const macControlSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: type('relay.useKey'), key: z.string().min(8).max(128).regex(/^[\x21-\x7e]+$/) }),
   z.strictObject({ type: type('mobile.authorizations'), devices: z.array(deviceAuthorization).max(100) }),
   z.strictObject({ type: type('mobile.revoke'), mobileId: transportId }),
   z.strictObject({ type: type('pair.registerOtp'), otpHash: bytes32, ttlSec: type(OTP_TTL), requestId: transportId }),
@@ -67,6 +81,9 @@ export const macControlSchema = z.discriminatedUnion('type', [
 export const relayControlSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: type('relay.challenge'), nonce: transportId }),
   z.strictObject({ type: type('relay.authenticated') }),
+  z.strictObject({ type: type('relay.keyRequired') }),
+  z.strictObject({ type: type('relay.quota'), ...transportQuotaSchema.shape }),
+  z.strictObject({ type: type('relay.quotaExceeded') }),
   z.strictObject({ type: type('mac.presence'), online: z.boolean() }),
   z.strictObject({ type: type('mobile.presence'), mobileId: transportId, online: z.boolean() }),
   z.strictObject({ type: type('device.revoked') }),
