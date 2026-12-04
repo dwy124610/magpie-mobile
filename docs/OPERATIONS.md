@@ -16,6 +16,86 @@ bun test
 - `apps/mobile`：Expo 原生 App。二维码默认指向生产 WSS，配对也支持输入链接。不要打印或截屏尚未使用的配对链接或二维码。
 - 只有宿主必须经代理才能连接线上中继时，才给宿主进程设置 `MAGPIE_MOBILE_RELAY_PROXY`，例如 `http://127.0.0.1:45684`。只接受无凭证的 HTTP(S) 代理地址；未设置时保持直连。此设置只用于插件的 WSS CONNECT，TLS 验证与配对链接的中继域名不变，不能影响本机页面、网关调用或回环 `ws:`。
 
+## 连接方式开发与验收
+
+需求和六条正常主流程以 [transport/PRD.md](transport/PRD.md)、[transport/DESIGN.md](transport/DESIGN.md)、[transport/ACCEPTANCE.md](transport/ACCEPTANCE.md) 为准。连接方式修改保持既有配对加密、四个 Tab 和 Bot 业务结构。真实联调可操作 Command Code Plan 和 OpenAI 的 `openai/gpt-6-luna`，范围与测试后还原约定见 [INTEGRATION_SCOPE.md](INTEGRATION_SCOPE.md)。
+
+每次交付执行 `bun run typecheck`、`bun test`、`git diff --check` 和 `bun run plugin:pack`；再从打包产物实际启动插件，验证 LAN 内嵌中继、绑定页和正常配对。官方 KEY 生命周期可用实验中继与合成身份验证，生产官方 origin 固定为 `DEFAULT_RELAY`，没有面向用户的官方地址编辑入口。
+
+局域网真机验收分别记录 iOS / Android、系统本地网络权限和发布构建结果。没有实体 Mac / 手机、原生构建环境或真实 Magpie 账号时，如实标记未测，继续完成可执行的自动化与本地启动检查。不增加弱网、故障注入、并发压测或大量异常验收。
+
+本次任务不部署生产中继，不开启生产强制 KEY，不签发生产套餐，不正式发布 App 或插件。下面的部署与启用说明供后续独立运维任务使用。
+
+### 插件配置与局域网
+
+绑定页的连接方式写入宿主配置目录下的 `mobile-transport.json`，默认 `~/.config/magpie/mobile-transport.json`，使用 `0600` 权限、fsync 和 rename。KEY 仅存本机文件与内存；状态 API 只返回 `hasOfficialKey`，不返回原文。完整 KEY 不应进入手机 vault、配对 URI、日志或仓库。
+
+无 transport 文件且无旧 `relayUrl` 选项时，默认官方服务器。旧 `relayUrl` 仅作为无文件时的兼容后备，保存页面配置后以文件为准。局域网模式由插件在 `0.0.0.0:<lanPort>` 启动内嵌中继，Mac 自连 `ws://127.0.0.1:<lanPort>`，配对地址使用选中的私网 IPv4。绑定页 HTTP 服务仍只监听 `127.0.0.1:45673`，不向局域网开放管理页面，`hooks.ts` 仍为同步空实现。
+
+LAN 默认端口为 `18787`；占用时提示用户选择新端口，不自动更换。手机和 Mac 需要同网、无 AP 隔离，手机不走蜂窝。首次允许手机本地网络权限和 Mac 入站连接。iOS 使用 `NSAllowsLocalNetworking` 及权限文案「用于在同一 Wi-Fi 下直连你的 Mac。」；Android 由 `apps/mobile/scripts/with-native-build.cjs` 生成发布用网络配置。应用地址校验仍禁止公网 `ws://`。构建和权限说明见[安装文档](INSTALL.md#局域网首次连接)。
+
+修改方式或实际配对地址时，绑定页先确认，然后通知在线手机、清旧授权和 OTP、连接新中继，原 Mac 长期身份不变。手机重扫更新原记录。仅更新相同官方地址的 KEY 时保留设备授权并重新认证；重复保存相同配置不重连。
+
+### 自建 VPS
+
+1. 使用下文的 Bun 单文件构建命令生成目标服务器架构的 `magpie-mobile-relay`，参考 `packages/relay/deploy/` 的 systemd 和 Nginx 模板安装到自己的服务器。
+2. 保持中继监听回环 `127.0.0.1:8787`，由 Nginx 提供有效 TLS 证书的 WSS 入口，并支持 WebSocket Upgrade。将模板域名、证书位置和对外监听端口替换为自己的值，保持 `/health`、`/pair/claim` 与 WebSocket 路径可访问。
+3. 自建 VPS 不设置 `MAGPIE_RELAY_REQUIRE_KEY`，不启用官方配额。`GET https://你的域名/health` 应返回 `{ "ok": true, "service": "magpie-mobile-relay" }`。
+4. 在 Mac 填入 `wss://你的域名[:端口]` 并测活。服务检查 `/health`，超时为 5 秒；只有地址、TLS 和服务标识有效才保存。配对后手机沿用该地址。
+
+自建与 LAN 都使用相同加密转发协议，不计入官方套餐。公网仅支持 `wss://`，不要用公网明文地址或自签名证书替代有效 TLS。
+
+### 官方 KEY：实验环境与 CLI
+
+`MAGPIE_RELAY_REQUIRE_KEY` 默认关闭；仅值 `1` 或 `true` 开启。关闭时与既有免 KEY 行为相同，不创建配额库、不验证 KEY、不计量，也不向用户显示虚构余量。`startRelay` 只接受显式配额适配器，插件 LAN 不会因外层环境变量被意外启用计量。
+
+官方配额数据库由 `MAGPIE_RELAY_QUOTA_DB` 指定，默认 `/var/lib/magpie-mobile-relay/quota.sqlite`。实验环境可使用同一用户可写的独立目录：
+
+```sh
+relay_state=$(mktemp -d /tmp/magpie-relay-quota.XXXXXX)
+MAGPIE_RELAY_QUOTA_DB="$relay_state/quota.sqlite" \
+  bun packages/relay/src/cli.ts key create --quota 10GiB --label "transport-test"
+MAGPIE_RELAY_QUOTA_DB="$relay_state/quota.sqlite" \
+  bun packages/relay/src/cli.ts key list
+MAGPIE_RELAY_QUOTA_DB="$relay_state/quota.sqlite" \
+  bun packages/relay/src/cli.ts key revoke KEY_ID_FROM_LIST
+```
+
+`create` 在标准输出仅给出一次完整 KEY，在标准错误输出 KEY ID；请直接交给获准使用者，不将完整 KEY 留在验收日志。`--quota` 接受整数字节或 `KiB` / `MiB` / `GiB` 后缀。`list` 输出 JSON 数组，包含 `keyId`、标签、`usedBytes` / `quotaBytes` 和状态，不输出 KEY 原文。运行吊销前，将示例的 `KEY_ID_FROM_LIST` 替换为列表中的 `keyId`；不接受明文 KEY 作对象。子命令只操作该库，不启动中继，也不要求强制开关已开启。
+
+测试中继与 CLI 必须使用同一数据库路径和同一可写权限。以下只用于实验进程，勿套用到生产服务：
+
+```sh
+MAGPIE_RELAY_REQUIRE_KEY=1 \
+MAGPIE_RELAY_QUOTA_DB="$relay_state/quota.sqlite" \
+RELAY_PORT=8787 bun packages/relay/src/cli.ts
+```
+
+身份校验完成后，Mac 收到 `relay.keyRequired` 才提交已存 KEY；校验通过的 `relay.authenticated` 是开放二维码和数据同步的就绪信号。手机不提交 KEY。实验夹具必须让插件与手机使用同一个测试官方 origin；仅用测试 KEY，不修改发布版的官方地址。
+
+配额只累加成功发出或入队的出站加密 JSON 信封的 UTF-8 字节数，双向合计；控制帧、健康检查和配对欢迎包不计。一次性总量不按月重置。每 2 秒或累计新增 1 MiB 刷盘，正常关闭 / 停服再刷盘；正常重启恢复已用量。最后一整帧可以跨过配额，随后立即停转该 KEY 的所有房间并以 4008 断开，余量最低显示 0。
+
+从独立 CLI 吊销后，正常运行的中继在 1 秒内关闭相应在线连接，包括空闲连接，无需重启服务。数据库只保存哈希、配额计数、状态和管理元数据，房间、OTP、会话密钥和业务密文不落盘。
+
+### 后续生产启用准备
+
+服务模板提供 `StateDirectory=magpie-mobile-relay`、`StateDirectoryMode=0700` 和 `UMask=0077`，保留 `DynamicUser` 与既有系统限制。目录需允许服务和对应维护 CLI 访问数据库及 SQLite 附属文件；不要只给单个数据库文件写权限。若修改库路径，服务与所有 CLI 命令同时更新 `MAGPIE_RELAY_QUOTA_DB`。
+
+采用模板的动态服务用户时，可由 systemd 为维护 CLI 建立相同的服务身份与状态目录。例如在后续获准的维护任务中列出 KEY：
+
+```sh
+sudo systemd-run --quiet --wait --pipe --collect \
+  --property=DynamicUser=yes --property=User=magpie-mobile-relay \
+  --property=StateDirectory=magpie-mobile-relay \
+  --property=StateDirectoryMode=0700 --property=UMask=0077 \
+  --setenv=MAGPIE_RELAY_QUOTA_DB=/var/lib/magpie-mobile-relay/quota.sqlite \
+  /opt/magpie-mobile-relay/magpie-mobile-relay key list
+```
+
+若服务另设 `User`、状态目录或二进制位置，维护命令同步使用对应值。签发 / 吊销时只替换末尾的 `key` 子命令，使用 `--pipe` 直接返回输出，不把明文 KEY 写入日志。动态用户和目录行为参见 [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html) 与 [systemd-run](https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html)。
+
+后续正式启用应先分发包含此功能的客户端和插件，再通过安全渠道分发 KEY，最后安排服务配置变更。未开启强制 KEY 前，现有免 KEY 用户保持可连接。本次交付不执行这些生产步骤。
+
 ## npm 发布 Mac 插件
 
 公开包名为 `magpie-plugin-mobile`。构建脚本生成独立 npm 包，将运行依赖、绑定页、第三方许可证和[安装说明](INSTALL.md)打入同一个 tarball。版本号取自 `packages/plugin/package.json`，应用版本和 npm 插件版本可以各自发行。
@@ -88,6 +168,15 @@ HOME="$qa_home" XDG_CONFIG_HOME="$qa_home/.config" "$bun_bin" scripts/qa-fixture
 打开本机 `127.0.0.1:45674`（iOS）、`127.0.0.1:45675`（Android）或 `127.0.0.1:45676`（第二台 Mock Mac）的绑定页。数据为合成状态；真实 App 仍通过生产 WSS 配对、读取和发送 RPC。退出后清理该临时 HOME。真实入口测试用独立 iOS Simulator 和 Android AVD；不要影响其他已启动的模拟器或用户键鼠焦点。
 
 ## 原生构建
+
+连接方式的本地实现、实验 TLS 和包启动验收见 [2026-12-04 验收记录](transport/VERIFICATION_20261204.md)。插件本地构建后可执行：
+
+```sh
+bun run plugin:pack
+bun run plugin:verify
+```
+
+`plugin:verify` 解包并加载实际产物，检查绑定页、内嵌 LAN 中继、握手与私网二维码；Linux 验证使用测试网卡枚举，不能替代实体 Mac / 手机同网和本地网络权限验证。此命令不发布插件。
 
 ```sh
 bash apps/mobile/scripts/build-ios.sh simulator
