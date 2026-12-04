@@ -19,7 +19,12 @@ async function api(path, data) {
   } catch {
     throw new Error('本机服务返回了无法识别的响应。');
   }
-  if (!response.ok) throw new Error(body?.error || '操作未完成，请稍后重试。');
+  if (!response.ok) {
+    const error = new Error(body?.error || '操作未完成，请稍后重试。');
+    error.status = response.status;
+    error.code = body?.code;
+    throw error;
+  }
   return body;
 }
 
@@ -64,13 +69,206 @@ let pair;
 let creating = false;
 let removing;
 let unbinding = false;
+let pairEpoch = 0;
+let pairRefreshPending = false;
+let transportMode = 'official';
+let transportEdited = false;
+let transportSaving = false;
+let transportProbing = false;
+let pendingTransport;
+let lanHostsKey;
+
+const transportNames = { official: '官方', vps: '自建', lan: '局域网' };
+const gib = bytes => `${(Math.max(0, bytes) / 1024 ** 3).toFixed(1)} GiB`;
+
+function transportLabel(transport, includeQuota = false) {
+  if (!transport) return '加密中继';
+  if (transport.mode !== 'official') return `${transportNames[transport.mode]} · ${transport.host}`;
+  return includeQuota && transport.quota
+    ? `官方 · 余 ${gib(transport.quota.quotaBytes - transport.quota.usedBytes)}` : '官方';
+}
+
+function readTransport() {
+  const vpsUrl = $('vps-url').value.trim();
+  const lanHost = $('lan-host').value;
+  return {
+    mode: transportMode,
+    ...(transportMode === 'vps' && { vpsUrl }),
+    ...(transportMode === 'lan' && { lanHost }),
+    lanPort: transportMode === 'lan' ? Number($('lan-port').value) : bindingState.transport.lanPort,
+    ...(transportMode === 'official' && $('official-key').value ? { officialKey: $('official-key').value } : {}),
+  };
+}
+
+function updateTransportControls() {
+  const transport = bindingState?.transport;
+  const busy = transportSaving || transportProbing;
+  for (const button of document.querySelectorAll('#transport-mode [data-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === transportMode));
+    button.disabled = !transport || busy;
+  }
+  for (const panel of document.querySelectorAll('[data-transport-panel]')) panel.hidden = panel.dataset.transportPanel !== transportMode;
+  for (const id of ['official-key', 'vps-url', 'lan-host', 'lan-port', 'lan-refresh', 'vps-probe', 'transport-save']) {
+    $(id).disabled = !transport || !bindingReachable || busy;
+  }
+  $('transport-save').textContent = transportSaving ? '正在保存…' : '保存连接方式';
+  $('vps-probe').textContent = transportProbing ? '正在测活…' : '测活';
+  $('transport-discard').hidden = !transportEdited;
+  $('transport-discard').disabled = busy;
+  $('transport-confirm-cancel').disabled = transportSaving;
+  $('transport-confirm-save').disabled = transportSaving || !bindingReachable;
+  $('transport-confirm-save').textContent = transportSaving ? '正在更换…' : '更换并断开';
+  feedback($('transport-draft'), 'warning', transportEdited ? '有未保存的更改' : '',
+    transportEdited ? `当前连接仍使用${transportLabel(transport)}。保存后应用本次选择。` : '');
+  $('transport-help').textContent = transportMode === 'official'
+    ? '仅更新 KEY 时保留绑定，手机重新连接即可。' : '切换方式或中继地址后，手机需重新扫码。';
+}
+
+function renderTransport() {
+  const transport = bindingState?.transport;
+  if (!transport) return updateTransportControls();
+  if (!transportEdited && !transportSaving) {
+    transportMode = transport.mode;
+    $('vps-url').value = transport.vpsUrl ?? '';
+    $('lan-port').value = String(transport.lanPort);
+  }
+  const hosts = transport.lanHosts;
+  const selected = transportEdited ? $('lan-host').value : transport.lanHost || hosts[0] || '';
+  const hostsKey = JSON.stringify([hosts, selected]);
+  if (hostsKey !== lanHostsKey) {
+    lanHostsKey = hostsKey;
+    const values = selected && !hosts.includes(selected) ? [selected, ...hosts] : hosts;
+    $('lan-host').replaceChildren(...(values.length ? values : ['']).map(host => {
+      const option = element('option', '', host ? `${host}${hosts.includes(host) ? '' : '（已不可用）'}` : '未找到局域网 IPv4');
+      option.value = host;
+      option.disabled = !hosts.includes(host);
+      return option;
+    }));
+    $('lan-host').value = selected;
+  }
+  $('official-key').placeholder = transport.hasOfficialKey ? '已保存 KEY，留空保留现有值' : '填写发布者提供的 KEY';
+  $('official-key-help').textContent = transport.hasOfficialKey
+    ? '已保存 KEY。留空保留，输入新 KEY 后保存可更新。手机无需填写。'
+    : '官方未要求 KEY 时可直接连接。KEY 只保存在这台 Mac，手机无需填写。';
+  $('transport-current').textContent = `当前：${transportLabel(transport)}`;
+  $('transport-current').dataset.tone = bindingState.connected ? 'success' : 'neutral';
+  const quota = transport.mode === 'official' ? transport.quota : undefined;
+  $('official-quota').hidden = !quota;
+  if (quota) {
+    $('official-quota-label').textContent = `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)}`;
+    $('official-quota-remaining').textContent = `余 ${gib(quota.quotaBytes - quota.usedBytes)}`;
+    $('official-quota-progress').max = quota.quotaBytes;
+    $('official-quota-progress').value = Math.min(quota.usedBytes, quota.quotaBytes);
+  }
+  updateTransportControls();
+}
+
+function editTransport() {
+  transportEdited = true;
+  feedback($('transport-feedback'), 'neutral');
+  updateTransportControls();
+}
+
+for (const button of document.querySelectorAll('#transport-mode [data-mode]')) button.addEventListener('click', () => {
+  transportMode = button.dataset.mode;
+  editTransport();
+});
+for (const id of ['official-key', 'vps-url', 'lan-host', 'lan-port']) $(id).addEventListener('input', () => {
+  $(id).removeAttribute('aria-invalid');
+  if (id === 'vps-url') feedback($('vps-feedback'), 'neutral');
+  editTransport();
+});
+$('transport-discard').addEventListener('click', () => {
+  transportEdited = false;
+  $('official-key').value = '';
+  for (const id of ['official-key', 'vps-url', 'lan-host', 'lan-port']) $(id).removeAttribute('aria-invalid');
+  feedback($('transport-feedback'), 'neutral');
+  feedback($('vps-feedback'), 'neutral');
+  renderTransport();
+});
+$('lan-refresh').addEventListener('click', async () => {
+  await refreshBinding();
+  if (!bindingReachable) return;
+  feedback($('transport-feedback'), bindingState?.transport.lanHosts.length ? 'success' : 'warning',
+    bindingState?.transport.lanHosts.length ? '已刷新本机网卡' : '未找到局域网 IPv4',
+    bindingState?.transport.lanHosts.length ? '' : '请连接 Wi-Fi 或有线局域网后再刷新。');
+});
+$('vps-probe').addEventListener('click', async () => {
+  if (transportProbing || transportSaving) return;
+  transportProbing = true;
+  updateTransportControls();
+  feedback($('vps-feedback'), 'neutral', '正在检查自建中继…');
+  try {
+    const result = await api('transport/probe', { url: $('vps-url').value.trim() });
+    feedback($('vps-feedback'), 'success', '中继可用', `${result.relay}，保存后可生成配对二维码。`);
+  } catch (error) {
+    feedback($('vps-feedback'), 'danger', '测活失败', error.message);
+  } finally {
+    transportProbing = false;
+    updateTransportControls();
+  }
+});
+
+async function saveTransport(config, confirmed = false) {
+  if (transportSaving || transportProbing) return;
+  transportSaving = true;
+  updateTransportControls();
+  pairControls($('refresh').textContent);
+  const status = confirmed ? $('transport-confirm-feedback') : $('transport-feedback');
+  feedback(status, 'neutral', '正在保存连接方式…');
+  try {
+    const result = await api('transport', { ...config, ...(confirmed && { confirmed: true }) });
+    if (result.rebindRequired || config.officialKey) {
+      pairRefreshPending = true;
+      clearPair('正在更新连接', '连接就绪后将生成新的配对二维码。');
+      feedback($('pair-feedback'), 'neutral');
+    }
+    transportEdited = false;
+    $('official-key').value = '';
+    pendingTransport = undefined;
+    $('transport-confirm').close();
+    feedback($('transport-feedback'), 'success', '已保存连接方式', result.rebindRequired
+      ? '旧手机授权已清除。连接就绪后，请重新扫描新的二维码。'
+      : config.officialKey ? 'KEY 已更新，原绑定保留。请在手机上重新连接。' : '当前连接设置已保存。');
+    await bindingRequest;
+    await refreshBinding();
+  } catch (error) {
+    if (!confirmed && error.status === 409 && error.code === 'REBIND_REQUIRED') {
+      pendingTransport = config;
+      feedback($('transport-feedback'), 'neutral');
+      feedback($('transport-confirm-feedback'), 'neutral');
+      $('transport-confirm').showModal();
+    } else feedback(status, 'danger', '保存失败', error.message);
+  } finally {
+    transportSaving = false;
+    renderTransport();
+    pairControls(pair ? '刷新配对二维码' : '生成配对二维码');
+  }
+}
+
+$('transport-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const config = readTransport();
+  if (config.mode === 'lan' && (!Number.isInteger(config.lanPort) || config.lanPort < 1024 || config.lanPort > 65535)) {
+    $('lan-port').setAttribute('aria-invalid', 'true');
+    feedback($('transport-feedback'), 'danger', '请检查局域网端口', '请输入 1024–65535 之间的整数。');
+    $('lan-port').focus();
+    return;
+  }
+  void saveTransport(config);
+});
+$('transport-confirm-cancel').addEventListener('click', () => $('transport-confirm').close());
+$('transport-confirm').addEventListener('cancel', event => { if (transportSaving) event.preventDefault(); });
+$('transport-confirm').addEventListener('close', () => { pendingTransport = undefined; });
+$('transport-confirm-save').addEventListener('click', () => { if (pendingTransport) void saveTransport(pendingTransport, true); });
 
 function pairControls(label) {
   $('refresh').textContent = label;
-  $('refresh').disabled = creating || !bindingReachable || !bindingState?.connected;
+  $('refresh').disabled = creating || transportSaving || !bindingReachable || !bindingState?.connected;
 }
 
 function clearPair(title, detail, action = '生成配对二维码') {
+  pairEpoch++;
   pair = undefined;
   $('qr').removeAttribute('src');
   $('qr').hidden = true;
@@ -100,13 +298,14 @@ function updateCountdown() {
 }
 
 async function createPair() {
-  if (creating || !bindingReachable || !bindingState.connected) return;
+  if (creating || transportSaving || !bindingReachable || !bindingState.connected) return;
   creating = true;
   clearPair('正在生成二维码', '请稍候。', '正在生成…');
+  const epoch = pairEpoch;
   feedback($('pair-feedback'), 'neutral');
   try {
     const invitation = await api('pair/create', {});
-    if (!bindingReachable || !bindingState.connected) return;
+    if (epoch !== pairEpoch || !bindingReachable || !bindingState.connected) return;
     pair = invitation;
     $('qr').src = pair.qr;
     $('qr').hidden = false;
@@ -180,17 +379,19 @@ async function loadBinding() {
     bindingState = data;
     $('hostname').hidden = false;
     $('hostname').textContent = data.hostname;
-    $('relay-label').textContent = data.connected ? '加密中继已连接' : '等待中继连接';
+    $('relay-label').textContent = data.connected ? `已连接 · ${transportLabel(data.transport, true)}` : data.issue || `等待连接 · ${transportLabel(data.transport)}`;
     $('relay').dataset.tone = data.connected ? 'success' : 'warning';
     feedback($('binding-status'), data.connected && !data.issue ? 'success' : 'warning',
-      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || data.relay);
+      data.connected ? `已连接加密中继 · ${transportLabel(data.transport, true)}` : '暂时无法连接中继', data.issue || '三种连接方式均使用端到端加密。');
+    renderTransport();
     if (!data.connected) {
       clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。');
       feedback($('pair-feedback'), 'neutral');
     } else if (pair && hasNewDevice) {
       clearPair('手机已绑定', '可在已授权移动设备中查看状态。');
       feedback($('pair-feedback'), 'success', '手机已绑定');
-    } else if (!wasOnline) {
+    } else if ((!wasOnline || pairRefreshPending) && !creating && !transportSaving) {
+      pairRefreshPending = false;
       void createPair();
     }
   } catch {
@@ -202,6 +403,7 @@ async function loadBinding() {
     feedback($('pair-feedback'), 'neutral');
   }
   renderDevices();
+  updateTransportControls();
   $('confirm-remove').disabled = !bindingReachable || unbinding;
 }
 

@@ -33,6 +33,7 @@ export class IdentityStore {
   get current(): Readonly<Identity> { return this.record; }
   add(device: DEVICE) { this.write({ ...this.record, pairedMobiles: [...this.record.pairedMobiles, device] }); }
   remove(mobileId: string) { this.write({ ...this.record, pairedMobiles: this.record.pairedMobiles.filter((device) => device.mobileId !== mobileId) }); }
+  replaceDevices(devices: DEVICE[]) { this.write({ ...this.record, pairedMobiles: devices }); }
   private write(record: Identity) {
     disk.parse(record);
     atomicWrite(this.path, `${JSON.stringify(record)}\n`);

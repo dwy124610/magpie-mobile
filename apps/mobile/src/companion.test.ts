@@ -3,9 +3,9 @@ import { expect, test } from 'bun:test';
 import type { ServerWebSocket } from 'bun';
 import {
   channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, mobileAuthSchema,
-  pairClaimSchema, pairProof, randomId, randomSecret, relayClaimToken, rpcCallSchema, webRandom, xPublicKey,
+  pairClaimSchema, pairProof, parsePairUri, randomId, randomSecret, relayClaimToken, rpcCallSchema, webRandom, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { LiveRouteTraceItem, MagpieStateSnapshot, PairClaim, UsageAggregateBucket } from '@magpie-mobile/protocol';
+import type { LiveRouteTraceItem, MagpieStateSnapshot, PairClaim, TransportStatus, UsageAggregateBucket } from '@magpie-mobile/protocol';
 import { Companion } from './companion';
 import type { Vault } from './companion';
 
@@ -19,6 +19,7 @@ class MemoryVault implements Vault {
 type Mac = {
   macId: string; hostname: string; key: string; otp: string; accessToken: string; claim?: PairClaim;
   welcome?: MagpieStateSnapshot;
+  transport?: TransportStatus;
   peer?: { socket: ServerWebSocket<Mac>; key: Uint8Array; channel: string; sent: number; received: number };
   calls: string[];
 };
@@ -28,6 +29,7 @@ const blank: UsageAggregateBucket = { calls: 0, errors: 0, inputTokens: 0, outpu
 function snapshot(mac: Mac, revision = 1): MagpieStateSnapshot {
   return {
     schemaVersion: 1, revision, capturedAt: instant, macInfo: { macId: mac.macId, hostname: mac.hostname, magpieVersion: '1.0', gatewayPort: 10101 },
+    ...(mac.transport ? { transport: mac.transport } : {}),
     agents: [], profiles: [], recentSessions: [], seatHealth: [], quotas: [], providers: [], routingGroups: [], groupTemplates: [], providerPresets: [],
     usage: { today: blank, '7d': { ...blank, dailyBars: [] }, '30d': { ...blank, dailyBars: [] } },
   };
@@ -129,6 +131,67 @@ const connected = (phone: Companion, mac: Mac) => waitFor(() => {
   return state.status === 'online' && state.snapshot?.macInfo.macId === mac.macId;
 });
 
+test('quota exhaustion stays visible until a manual reconnect reuses the same binding', async () => {
+  const { a, uri, upgrades, stop } = fixture();
+  const vault = new MemoryVault();
+  const relay = parsePairUri(uri(a)).relay;
+  const phone = new Companion(vault, webRandom, decrypt, { officialOrigin: relay });
+  a.transport = { kind: 'official', host: '127.0.0.1', quota: { usedBytes: 20, quotaBytes: 100 } };
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    expect(phone.store.getState().snapshot?.transport?.quota?.usedBytes).toBe(20);
+    const record = vault.values.get(`magpie-mobile.mac.v1.${a.macId}`);
+    const opens = upgrades();
+    a.peer!.socket.close(4008, 'quota_exceeded');
+    await waitFor(() => phone.store.getState().connectionIssue === 'quota_exceeded');
+    expect(phone.store.getState()).toMatchObject({ status: 'offline', snapshot: null });
+    expect(phone.store.getState().error).toContain('流量已用尽');
+    phone.setForeground(false);
+    phone.setForeground(true);
+    await Bun.sleep(300);
+    expect(upgrades()).toBe(opens);
+    expect(phone.store.getState().error).toContain('在 Mac 更新 KEY');
+    a.transport.quota = { usedBytes: 0, quotaBytes: 1000 };
+    phone.reconnect();
+    await connected(phone, a);
+    expect(phone.store.getState().connectionIssue).toBeNull();
+    expect(phone.store.getState().snapshot?.transport?.quota?.quotaBytes).toBe(1000);
+    expect(vault.values.get(`magpie-mobile.mac.v1.${a.macId}`)).toBe(record);
+  } finally { phone.dispose(); await stop(); }
+});
+
+test('transport change keeps the old address until rescanning replaces the same Mac record', async () => {
+  const old = fixture();
+  const next = fixture();
+  next.a.macId = old.a.macId;
+  next.a.key = old.a.key;
+  next.a.hostname = old.a.hostname;
+  const vault = new MemoryVault();
+  const phone = new Companion(vault, webRandom, async (...args: Parameters<typeof decrypt>) => {
+    await Bun.sleep(2);
+    return decrypt(...args);
+  });
+  try {
+    await phone.bind(old.uri(old.a), '手机');
+    await connected(phone, old.a);
+    const recordKey = `magpie-mobile.mac.v1.${old.a.macId}`;
+    const previous = vault.values.get(recordKey);
+    push(old.a, { kind: 'event', method: 'transport.rebindRequired', params: {} });
+    old.a.peer!.socket.close();
+    await waitFor(() => phone.store.getState().connectionIssue === 'rebind_required');
+    expect(phone.store.getState().error).toContain('Mac 已更换连接方式');
+    expect(vault.values.get(recordKey)).toBe(previous);
+    expect(phone.store.getState().macs[0]?.relay).toBe(parsePairUri(old.uri(old.a)).relay);
+    await phone.bind(next.uri(next.a), '手机');
+    await connected(phone, next.a);
+    expect(phone.store.getState().connectionIssue).toBeNull();
+    expect(phone.store.getState().macs).toHaveLength(1);
+    expect(phone.store.getState().macs[0]?.relay).toBe(parsePairUri(next.uri(next.a)).relay);
+    expect(vault.values.get(recordKey)).not.toBe(previous);
+  } finally { phone.dispose(); await old.stop(); await next.stop(); }
+});
+
 test('backgrounding during key agreement prevents opening a stale socket', async () => {
   const { a, uri, upgrades, stop } = fixture();
   const phone = new Companion(new MemoryVault());
@@ -180,8 +243,8 @@ test('persists two bindings and selected Mac, exposing only metadata in Zustand'
     await phone.select(a.macId);
     await connected(phone, a);
     const metadata = [
-      { macId: a.macId, hostname: a.hostname, magpieVersion: '1.0', alias: '工作机' },
-      { macId: b.macId, hostname: b.hostname, magpieVersion: '1.0' },
+      { macId: a.macId, hostname: a.hostname, relay: parsePairUri(uri(a)).relay, magpieVersion: '1.0', alias: '工作机' },
+      { macId: b.macId, hostname: b.hostname, relay: parsePairUri(uri(b)).relay, magpieVersion: '1.0' },
     ];
     expect(phone.store.getState().macs).toEqual(metadata);
     expect(vault.values.size).toBe(3);

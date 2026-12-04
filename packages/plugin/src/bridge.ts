@@ -4,13 +4,14 @@ import {
   isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema,
   rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch } from '@magpie-mobile/protocol';
+import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportStatus } from '@magpie-mobile/protocol';
 import { BotService } from './bot/service';
 import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
 import { HostError } from './hostContract';
 import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
+import { RebindRequired, TransportManager } from './transport';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
@@ -37,9 +38,14 @@ export class MobileBridge {
   private waitingOtp?: { requestId: string; finish: (expiresAt?: string) => void };
   private sampling = false;
   private issue = '';
+  private transportIssue = '';
+  private quota?: TransportStatus['quota'];
+  readonly transport: TransportManager;
 
-  constructor(readonly relay: string, readonly mac: MagpieStateSnapshot['macInfo'],
-    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {
+  constructor(relay: string, readonly mac: MagpieStateSnapshot['macInfo'],
+    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
+    transport?: TransportManager) {
+    this.transport = transport ?? new TransportManager(dirname(disk.path), { relayUrl: relay });
     if (host.bot) try {
       this.bot = new BotService({
         path: join(dirname(disk.path), 'mobile-bot-state.json'),
@@ -64,23 +70,31 @@ export class MobileBridge {
     if (this.running) return;
     this.running = true;
     this.bot?.start();
-    this.connect();
+    try { this.transport.start(); this.connect(); }
+    catch (error) { this.transportIssue = error instanceof HostError ? error.message : '中继暂未连接，请检查连接设置'; }
   }
   stop() {
     this.running = false;
     this.bot?.stop();
     clearTimeout(this.reconnect);
-    this.socket?.close();
+    const socket = this.socket;
+    this.socket = undefined;
+    socket?.close();
     this.disconnected();
+    this.transport.stop();
   }
+  get relay(): string { return this.transport.address.pairRelay; }
   status() {
-    return { connected: this.connected, hostname: this.mac.hostname, relay: new URL(this.relay).hostname, issue: this.issue,
+    const transport = this.transport.summary(this.quota);
+    return { connected: this.connected, hostname: this.mac.hostname, relay: transport.host, transport,
+      issue: this.transportIssue || this.issue,
       devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName,
         ...(this.seen.get(mobileId) ?? { online: false, lastSeenAt: pairedAt }) })) };
   }
   createPairing(): Promise<Pairing> {
     return this.serial.run(async () => {
       if (!this.connected) throw stopped;
+      this.transport.checkPairing();
       const secret = randomSecret();
       const registration = { requestId: randomId(), secret, hash: otpHash(relayClaimToken(secret)), expires: Date.now() + OTP_TTL * 1_000 };
       this.invitation = registration;
@@ -96,6 +110,45 @@ export class MobileBridge {
       });
       return { uri: createPairUri({ v: 1, relay: this.relay, macId: this.mac.macId, otp: secret,
         pub: xPublicKey(this.disk.current.exchangeKey), name: this.mac.hostname }), expiresAt };
+    });
+  }
+  saveTransport(raw: unknown): Promise<{ ok: true; rebindRequired: boolean }> {
+    return this.serial.run(async () => {
+      const draft = this.transport.draft(raw);
+      if (!draft.changed) return { ok: true, rebindRequired: false };
+      const devices = [...this.disk.current.pairedMobiles];
+      if (draft.rebindRequired && devices.length && !draft.confirmed) {
+        throw new RebindRequired();
+      }
+      const restart = draft.rebindRequired || (draft.config.mode === 'official' && draft.config.officialKey !== this.transport.key);
+      const prepared = await this.transport.prepare(draft);
+      let finish: () => void;
+      try {
+        if (draft.rebindRequired) this.disk.replaceDevices([]);
+        finish = this.transport.commit(prepared);
+      } catch (error) {
+        this.transport.discard(prepared);
+        if (draft.rebindRequired) this.disk.replaceDevices(devices);
+        throw error;
+      }
+      if (draft.rebindRequired) {
+        for (const device of devices) {
+          this.event(device.mobileId, { method: 'transport.rebindRequired', params: {} });
+          this.revoke(device.mobileId);
+        }
+      }
+      if (restart) {
+        clearTimeout(this.reconnect);
+        const socket = this.socket;
+        this.socket = undefined;
+        socket?.close();
+        this.disconnected();
+        this.transportIssue = '';
+        this.quota = undefined;
+      }
+      finish();
+      if (restart && this.running) this.connect();
+      return { ok: true, rebindRequired: draft.rebindRequired };
     });
   }
   unbind(macDeviceId: string): Promise<void> {
@@ -127,19 +180,28 @@ export class MobileBridge {
 
   private connect() {
     if (!this.running) return;
-    const endpoint = `${this.relay}/ws/mac/${this.mac.macId}`;
+    const connectRelay = this.transport.address.connectRelay;
+    const endpoint = `${connectRelay}/ws/mac/${this.mac.macId}`;
+    this.quota = undefined;
     // Bun supports CONNECT options beyond the standard WebSocket constructor.
     const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
-    const socket = this.relayProxy ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
+    const socket = this.relayProxy && connectRelay.startsWith('wss:') ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
     this.socket = socket;
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket || typeof data !== 'string') return;
       try { this.receive(JSON.parse(data)); } catch { /* Ignore malformed relay traffic. */ }
     };
-    socket.onclose = () => {
+    socket.onclose = ({ code }) => {
       if (this.socket !== socket) return;
       this.disconnected();
-      if (this.running) this.reconnect = setTimeout(() => this.connect(), 750);
+      const issues: Record<number, string> = {
+        4008: '流量已用尽，官方中继已停止转发', 4009: '官方中继需要 KEY，请在下方填写',
+        4010: 'KEY 无效，请向发布者重新领取', 4011: 'KEY 无效，请向发布者重新领取',
+      };
+      this.transportIssue = issues[code] ?? (this.transport.mode === 'lan'
+        ? '本机中继不可达，请检查局域网地址和端口' : this.transport.mode === 'vps'
+          ? '自建中继不可达' : '官方中继不可达，请检查网络后重试');
+      if (this.running && !issues[code]) this.reconnect = setTimeout(() => this.connect(), 750);
     };
   }
   private disconnected() {
@@ -171,7 +233,23 @@ export class MobileBridge {
       }
       case 'relay.authenticated':
         this.connected = true;
+        this.transportIssue = '';
         this.send({ type: 'mobile.authorizations', devices: this.disk.current.pairedMobiles.map(({ mobileId, authHash }) => ({ mobileId, authHash })) });
+        break;
+      case 'relay.keyRequired':
+        if (this.transport.mode === 'official' && this.transport.address.connectRelay === this.transport.officialOrigin && this.transport.key) {
+          this.send({ type: 'relay.useKey', key: this.transport.key });
+        } else this.transportIssue = '官方中继需要 KEY，请在下方填写';
+        break;
+      case 'relay.quota':
+        if (this.transport.mode === 'official') {
+          this.quota = { usedBytes: control.usedBytes, quotaBytes: control.quotaBytes };
+          this.publishTransport();
+        }
+        break;
+      case 'relay.quotaExceeded':
+        this.transportIssue = '流量已用尽，官方中继已停止转发';
+        if (this.quota) this.quota = { ...this.quota, usedBytes: Math.max(this.quota.usedBytes, this.quota.quotaBytes) };
         break;
       case 'pair.otpRegistered':
         if (this.waitingOtp?.requestId === control.requestId) this.waitingOtp.finish(control.expiresAt);
@@ -308,7 +386,8 @@ export class MobileBridge {
         const observed = snapshotSchema.parse(await this.host.collect(this.mac, (this.state?.revision ?? 0) + 1));
         this.bot?.observe(observed);
         const revision = (this.state?.revision ?? 0) + 1;
-        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary };
+        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary,
+          transport: this.transport.snapshot(this.quota) };
         const update = snapshotUpdate(this.state, next);
         if (!update) return this.state!;
         this.state = next;
@@ -319,6 +398,14 @@ export class MobileBridge {
         throw error;
       }
     });
+  }
+  private publishTransport() {
+    if (!this.state) return;
+    const transport = this.transport.snapshot(this.quota);
+    if (JSON.stringify(transport) === JSON.stringify(this.state.transport)) return;
+    const revision = this.state.revision + 1;
+    this.state = { ...this.state, transport, revision };
+    for (const mobileId of this.peers.keys()) this.event(mobileId, { method: 'state.sync', params: { patch: { transport }, revision } });
   }
   private async pollState() {
     if (this.sampling) return;

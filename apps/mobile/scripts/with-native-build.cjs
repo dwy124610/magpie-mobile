@@ -23,19 +23,15 @@ module.exports = function withNativeBuild(config) {
     return mod;
   });
   config = withDangerousMod(config, ['android', mod => {
-    // The pairing protocol permits plain HTTP and WS only on loopback.
-    // Keep Expo's debug-only HTTP access to Metro.
+    // Android's domain rules cannot express private IPv4 CIDR ranges. Allow the
+    // network layer to reach LAN HTTP/WS; normalizeRelay validates every pairing
+    // link and saved relay before fetch/WebSocket and still rejects public ws://.
     const write = (variant, policy) => {
       const dir = join(mod.modRequest.platformProjectRoot, 'app', 'src', variant, 'res', 'xml');
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'magpie_network_security.xml'), `<network-security-config>\n${policy}\n</network-security-config>\n`);
     };
-    write('main', `  <base-config cleartextTrafficPermitted="false" />
-  <domain-config cleartextTrafficPermitted="true">
-    <domain includeSubdomains="false">localhost</domain>
-    <domain includeSubdomains="false">127.0.0.1</domain>
-    <domain includeSubdomains="false">::1</domain>
-  </domain-config>`);
+    write('main', '  <base-config cleartextTrafficPermitted="true" />');
     write('debug', '  <base-config cleartextTrafficPermitted="true" />');
     return mod;
   }]);

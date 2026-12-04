@@ -66,6 +66,70 @@
 
     <div class="deck" data-panel="binding">
       <div id="binding-status" class="feedback" role="status" data-tone="neutral">正在连接本机绑定服务…</div>
+      <form id="transport-form" class="card transport" aria-labelledby="transport-title" novalidate>
+        <div class="card-heading">
+          <h2 id="transport-title">连接方式</h2>
+          <span id="transport-current" class="badge" data-tone="neutral">正在读取设置</span>
+        </div>
+        <div id="transport-mode" class="transport-modes" role="group" aria-label="选择连接方式">
+          <button type="button" data-mode="official" aria-pressed="true" disabled>官方服务器</button>
+          <button type="button" data-mode="vps" aria-pressed="false" disabled>自建 VPS</button>
+          <button type="button" data-mode="lan" aria-pressed="false" disabled>局域网</button>
+        </div>
+        <div class="transport-panel" data-transport-panel="official">
+          <div class="field">
+            <label for="official-key">官方 KEY</label>
+            <input id="official-key" type="password" placeholder="填写发布者提供的 KEY" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="official-key-help" disabled>
+            <small id="official-key-help">官方未要求 KEY 时可直接连接。KEY 只保存在这台 Mac，手机无需填写。</small>
+          </div>
+          <div id="official-quota" class="quota" hidden>
+            <div class="field-label"><span id="official-quota-label"></span><strong id="official-quota-remaining"></strong></div>
+            <progress id="official-quota-progress" aria-label="官方流量已用比例"></progress>
+            <small>一次性总量，按中继转发的加密数据计量。</small>
+          </div>
+        </div>
+        <div class="transport-panel" data-transport-panel="vps" hidden>
+          <div class="field">
+            <label for="vps-url">自建中继地址</label>
+            <div class="input-action">
+              <input id="vps-url" type="url" placeholder="wss://relay.example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="vps-help" disabled>
+              <button id="vps-probe" type="button" class="secondary" disabled>测活</button>
+            </div>
+            <small id="vps-help">填写已配置 TLS 的 WSS 地址，不含路径。保存前会检查中继是否可用。</small>
+          </div>
+          <div id="vps-feedback" class="feedback" role="status"></div>
+        </div>
+        <div class="transport-panel" data-transport-panel="lan" hidden>
+          <div class="lan-fields">
+            <div class="field">
+              <div class="field-label"><label for="lan-host">本机局域网地址</label><button id="lan-refresh" type="button" class="link" disabled>刷新网卡</button></div>
+              <select id="lan-host" aria-describedby="lan-address-help" disabled></select>
+              <small id="lan-address-help">选择手机所在 Wi-Fi 对应的 IPv4 地址。</small>
+            </div>
+            <div class="field">
+              <label for="lan-port">端口</label>
+              <input id="lan-port" type="number" min="1024" max="65535" step="1" value="18787" aria-describedby="lan-port-help" disabled>
+              <small id="lan-port-help">1024–65535，默认 18787。</small>
+            </div>
+          </div>
+          <div id="lan-hint" class="transport-hint">
+            <strong>使用前请确认</strong>
+            <ul>
+              <li>手机与 Mac 连接同一 Wi-Fi，关闭路由器的 AP 隔离。</li>
+              <li>手机不要使用蜂窝数据；首次连接时允许本地网络权限。</li>
+              <li>Mac 首次出现防火墙提示时，允许 Magpie 接受传入连接。</li>
+            </ul>
+            <small>加密数据直接经过局域网，不经过官方中继。</small>
+          </div>
+        </div>
+        <div id="transport-draft" class="feedback" data-tone="warning" role="status"></div>
+        <div class="transport-actions">
+          <button id="transport-save" type="submit" disabled>保存连接方式</button>
+          <button id="transport-discard" type="button" class="link" hidden>取消更改</button>
+          <small id="transport-help">切换方式或中继地址后，手机需重新扫码。</small>
+        </div>
+        <div id="transport-feedback" class="feedback" role="status"></div>
+      </form>
       <div class="columns">
         <section class="card pairing" aria-labelledby="pairing-title">
           <h2 id="pairing-title">扫码绑定这台 Mac</h2>
@@ -248,6 +312,16 @@
   <div class="controls">
     <button type="button" id="confirm-cancel" class="secondary" autofocus>取消</button>
     <button type="button" id="confirm-remove" class="danger">确认解绑</button>
+  </div>
+</dialog>
+
+<dialog id="transport-confirm" aria-labelledby="transport-confirm-title" aria-describedby="transport-confirm-impact">
+  <h2 id="transport-confirm-title">更换连接方式？</h2>
+  <p id="transport-confirm-impact">已绑定的手机会离线，需要重新扫描新的二维码。</p>
+  <div id="transport-confirm-feedback" class="feedback" role="status"></div>
+  <div class="controls">
+    <button type="button" id="transport-confirm-cancel" class="secondary" autofocus>取消</button>
+    <button type="button" id="transport-confirm-save">更换并断开</button>
   </div>
 </dialog>
 

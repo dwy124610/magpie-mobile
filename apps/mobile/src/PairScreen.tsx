@@ -6,9 +6,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyIllustration } from './charts';
 import { Icon } from './icons';
 import { PairCamera } from './PairCamera';
+import { pairRelayPreview } from './transport';
 import { BadgePill, Button, Card, Field, Label, usePalette } from './ui';
 
-export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void }) {
+export function PairScreen({ initialLink, onBind, onCancel, officialOrigin }: {
+  initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void; officialOrigin?: string;
+}) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -17,6 +20,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
+  const preview = pairRelayPreview(link, officialOrigin);
   useEffect(() => { if (initialLink) setLink(initialLink); }, [initialLink]);
 
   async function bind(uri: string) {
@@ -37,7 +41,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   async function paste() {
     try {
       const value = (await getStringAsync()).trim();
-      if (value.startsWith('magpie-mobile://pair?')) { setLink(value); setError(''); }
+      if (value.startsWith('magpie-mobile://pair?')) { setLink(value); setScanning(false); setError(''); }
       else setError('剪贴板里没有 Magpie 配对链接');
     } catch { setError('无法读取剪贴板，可以将链接直接贴到输入框。'); }
   }
@@ -46,6 +50,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
       <View style={styles.hero}>
         <EmptyIllustration kind="pair" />
         <BadgePill icon="shield" label="AES-256-GCM 端到端加密" tone="success" style={{ alignSelf: 'center' }} />
+        {preview ? <View testID="pair-relay-kind"><Label tone="primary" size={13} style={styles.center}>{preview}</Label></View> : null}
         <Label size={26} weight="bold" style={styles.center}>连接你的 Mac</Label>
         <Label tone="muted" size={14} style={styles.center}>在电脑的 Magpie 侧边栏打开「移动端绑定」，扫描配对二维码即可实时掌控。</Label>
       </View>
@@ -67,7 +72,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
       <Card>
         {scanning ? <>
           <View style={[styles.camera, { borderColor: p.border }]}>
-            <PairCamera onRead={data => void bind(data)}
+            <PairCamera onRead={data => { setLink(data.trim()); setScanning(false); setError(''); }}
               onError={() => { setScanning(false); setError('无法打开相机，请粘贴配对链接'); }} />
             <View pointerEvents="none" style={styles.scanFrame} />
           </View>

@@ -8,6 +8,7 @@
     "test": "bun test",
     "test:harness": "mvn -B -ntp -f packages/plugin/harness/pom.xml package && bun test scripts/harness-e2e.test.ts",
     "plugin:pack": "bun scripts/package-plugin.ts",
+    "plugin:verify": "bun scripts/verify-plugin-package.ts",
     "relay": "bun run --cwd packages/relay start",
     "mobile": "bun run --cwd apps/mobile start"
   },

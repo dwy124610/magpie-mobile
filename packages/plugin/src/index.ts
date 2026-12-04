@@ -32,7 +32,7 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || gateway.addr || '127.0.0.1:3425');
       const relay = normalizeRelay(options.relayUrl || DEFAULT_RELAY);
       const proxyAddress = process.env.MAGPIE_MOBILE_RELAY_PROXY?.trim();
-      const relayProxy = proxyAddress && relay.startsWith('wss:') ? new URL(proxyAddress) : undefined;
+      const relayProxy = proxyAddress ? new URL(proxyAddress) : undefined;
       if (relayProxy && (!['http:', 'https:'].includes(relayProxy.protocol) || relayProxy.pathname !== '/' ||
         relayProxy.username || relayProxy.password || relayProxy.search || relayProxy.hash)) {
         throw new Error('Invalid relay proxy');

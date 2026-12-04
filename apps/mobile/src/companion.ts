@@ -13,6 +13,8 @@ import { mergeTraces, shareUnchanged } from './reconcile';
 import { mergeBotCursor, mergeBotState, reduceBotEvent } from './bot/session';
 import { CompanionVault, VAULT_ERROR, metadata } from './companionVault';
 import type { MacRecord, Selection, Vault } from './companionVault';
+import { connectionIssueForClose, connectionIssueText, relayUnavailable } from './transport';
+import type { ConnectionIssue } from './transport';
 
 export type { Vault } from './companionVault';
 export type { RandomBytes } from '@magpie-mobile/protocol';
@@ -29,6 +31,7 @@ export type CompanionState = Selection & {
   botChatEvent?: BotChatEvent;
   traces: TraceBatch;
   error: string | null;
+  connectionIssue: ConnectionIssue | null;
 };
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -36,6 +39,7 @@ type Pending = { timer: Timer; method: ActionMethod; resolve(result: RpcResult):
 type Channel = { id: string; inbound: number; outbound: number; snapshot: MagpieStateSnapshot | null };
 type Session = {
   macId: string;
+  relay?: string;
   phase: 'opening' | 'presence' | 'hello' | 'sync' | 'online';
   socket?: WebSocket;
   peer?: { mobileId: string; key: Uint8Array };
@@ -56,7 +60,7 @@ const connectTimeout = 12_000;
 // operations bounded separately by connectTimeout.
 const rpcTimeout = (method: ActionMethod) => method === 'account.checkin' ? 130_000
   : method === 'quota.spendReset' || method === 'quota.refresh' || method === 'bot.confirmAction' ? 60_000 : 35_000;
-const offline = '无法连接 Mac，请确认 Magpie 正在运行后重试。';
+const offline = '无法连接这台 Mac。请检查 Mac；如已更换连接方式，请重新扫码。';
 const sessionEnded = 'Mac 会话已断开，请重试。';
 const actionFailed = 'Mac 未完成操作，请重试。';
 const traceFailed = '无法更新实时请求，请重试。';
@@ -69,7 +73,7 @@ function frameSnapshot(frame: RpcReply | RpcEvent): MagpieStateSnapshot | undefi
 
 export class Companion {
   readonly store: StoreApi<CompanionState> = createStore<CompanionState>(() => ({
-    loaded: false, macs: [], activeMacId: null, status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null,
+    loaded: false, macs: [], activeMacId: null, status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null, connectionIssue: null,
   }));
 
   private readonly records: CompanionVault;
@@ -83,7 +87,8 @@ export class Companion {
   private botMac?: string;
   private disposed = false;
 
-  constructor(vault: Vault, private readonly random: RandomBytes = webRandom, private readonly openFrame: typeof decrypt = decrypt) {
+  constructor(vault: Vault, private readonly random: RandomBytes = webRandom, private readonly openFrame: typeof decrypt = decrypt,
+    private readonly options: { officialOrigin?: string } = {}) {
     this.records = new CompanionVault(vault);
   }
 
@@ -150,8 +155,9 @@ export class Companion {
     if (this.disposed || active === this.foreground) return;
     this.foreground = active;
     this.retryDelay = 250;
-    if (active) this.reconnect();
-    else {
+    if (active) {
+      if (!this.store.getState().connectionIssue) this.reconnect();
+    } else {
       clearTimeout(this.retry);
       if (this.session) {
         this.closeSession();
@@ -191,7 +197,7 @@ export class Companion {
     clearTimeout(this.retry);
     this.pairing?.abort();
     this.closeSession();
-    this.store.setState({ status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null });
+    this.store.setState({ status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null, connectionIssue: null });
   }
 
   private serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -222,6 +228,7 @@ export class Companion {
     this.pairing = abort;
     const timer = setTimeout(() => abort.abort(), connectTimeout);
     let key: Uint8Array | undefined;
+    let networkIssue: string | undefined;
     try {
       const { macId, relay, otp, pub } = link;
       const privateKey = randomSecret(this.random);
@@ -235,6 +242,9 @@ export class Companion {
       const response = await fetch(`${relayHttp(relay)}/pair/claim`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(claim),
         redirect: 'error', signal: abort.signal,
+      }).catch(() => {
+        networkIssue = relayUnavailable(relay, this.options.officialOrigin);
+        throw new Error(networkIssue);
       });
       if (!response.ok) throw new Error();
       const { encryptedWelcome } = pairAcceptedSchema.parse(await response.json());
@@ -245,7 +255,7 @@ export class Companion {
         hostname: snapshot.macInfo.hostname || link.name, magpieVersion: snapshot.macInfo.magpieVersion || undefined,
       };
     } catch {
-      throw new Error('绑定失败，请确认 Mac 在线并刷新配对码后重试。');
+      throw new Error(networkIssue ?? '绑定失败，请确认 Mac 在线并刷新配对码后重试。');
     } finally {
       key?.fill(0);
       clearTimeout(timer);
@@ -262,16 +272,18 @@ export class Companion {
     const sameMac = previous.activeMacId === activeMacId;
     if (!sameMac) { this.botMac = undefined; this.retryDelay = 250; }
     const session: Session | undefined = activeMacId && this.foreground ? {
-      macId: activeMacId, phase: 'opening', pending: new Map(), live: false,
+      macId: activeMacId, relay: selection.macs.find(mac => mac.macId === activeMacId)?.relay,
+      phase: 'opening', pending: new Map(), live: false,
     } : undefined;
     this.session = session;
     this.store.setState({
       ...selection, loaded: true, status: session ? 'connecting' : activeMacId ? 'offline' : 'idle',
       snapshot: sameMac && !record ? previous.snapshot : null, traces: sameMac && !record ? previous.traces : emptyTraces(), error,
-      bot: sameMac ? previous.bot : null, botChatEvent: undefined,
+      bot: sameMac ? previous.bot : null, botChatEvent: undefined, connectionIssue: null,
     });
     if (session && this.session === session) {
-      session.timer = setTimeout(() => this.disconnect(session, offline), connectTimeout);
+      session.timer = setTimeout(() => this.disconnect(session, session.phase === 'opening'
+        ? relayUnavailable(session.relay, this.options.officialOrigin) : offline), connectTimeout);
       void this.open(session, record);
     }
   }
@@ -282,12 +294,13 @@ export class Companion {
       if (this.session !== session) return;
       if (!record) throw new Error(VAULT_ERROR);
       const { macId, mobileId, relay, privateKey, macPublicKey, accessToken } = record;
+      session.relay = relay;
       const key = await deriveSessionKey(privateKey, macPublicKey, macId, mobileId);
       if (this.session !== session) { key.fill(0); return; }
       session.peer = { mobileId, key };
       this.attachSocket(session, `${relay}/ws/mobile/${macId}`, accessToken, mobileId);
     } catch {
-      this.disconnect(session, offline);
+      this.disconnect(session, relayUnavailable(session.relay, this.options.officialOrigin));
     }
   }
 
@@ -312,9 +325,17 @@ export class Companion {
         if (this.session === session) await this.receive(session, data);
       }).catch(() => this.disconnect(session, offline)).finally(() => { queued -= data.length; });
     };
-    socket.onerror = socket.onclose = () => {
-      // The socket can close while native crypto is still opening the revocation receipt.
-      incoming = incoming.then(() => this.disconnect(session, offline));
+    socket.onerror = () => {
+      // Keep the close handler: its code carries KEY/quota reasons after a network error.
+      if (this.session === session) this.store.setState({ error: relayUnavailable(session.relay, this.options.officialOrigin) });
+    };
+    socket.onclose = ({ code }) => {
+      // Finish decrypting already received events before applying a close reason.
+      const issue = connectionIssueForClose(code);
+      const error = issue ? connectionIssueText[issue] : code === 1006 || session.phase === 'opening'
+        ? relayUnavailable(session.relay, this.options.officialOrigin) : offline;
+      incoming = incoming.then(() => this.disconnect(session,
+        error, issue));
     };
   }
 
@@ -358,6 +379,10 @@ export class Companion {
   }
 
   private control(session: Session, control: RelayControl): void {
+    if (control.type === 'relay.quotaExceeded') {
+      this.disconnect(session, connectionIssueText.quota_exceeded, 'quota_exceeded');
+      return;
+    }
     if (control.type === 'device.revoked') {
       // Relay controls can disconnect but can never remove a locally stored binding.
       this.disconnect(session, offline);
@@ -437,6 +462,9 @@ export class Companion {
 
   private receiveEvent(session: Session, channel: Channel, event: RpcEvent): void {
     switch (event.method) {
+      case 'transport.rebindRequired':
+        this.disconnect(session, connectionIssueText.rebind_required, 'rebind_required');
+        break;
       case 'state.sync': {
         const update = event.params;
         if ('full' in update) this.applySnapshot(session, update.full);
@@ -516,11 +544,11 @@ export class Companion {
     }
   }
 
-  private disconnect(session: Session, error: string | null): void {
+  private disconnect(session: Session, error: string | null, connectionIssue: ConnectionIssue | null = null): void {
     if (this.session !== session) return;
     this.closeSession();
-    this.store.setState({ status: 'offline', snapshot: null, traces: emptyTraces(), error });
-    if (error && this.foreground && !this.disposed && !this.session) {
+    this.store.setState({ status: 'offline', snapshot: null, traces: emptyTraces(), error, connectionIssue });
+    if (error && !connectionIssue && this.foreground && !this.disposed && !this.session) {
       this.retry = setTimeout(() => this.reconnect(), this.retryDelay);
       this.retryDelay = Math.min(this.retryDelay * 2, 4_000);
     }

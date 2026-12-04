@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import * as os from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parsePairUri } from '@magpie-mobile/protocol';
+import pluginManifest from '../packages/plugin/package.json';
+
+// The package runs as shipped. Only interface discovery/hostname are supplied by the
+// fixture because cloud runners cannot enumerate a Mac's Wi-Fi adapters.
+async function child() {
+  const { mock } = await import('bun:test');
+  const nativeOs = { ...os };
+  mock.module('node:os', () => ({ ...nativeOs,
+    hostname: () => 'Packaged plugin fixture',
+    networkInterfaces: () => ({ en0: [{ address: '192.168.20.4', family: 'IPv4', internal: false,
+      netmask: '255.255.255.0', mac: '00:00:00:00:00:00', cidr: '192.168.20.4/24' }] }),
+  }));
+  const [, , , packageRoot, configDir, pagePort, relayPort] = process.argv;
+  assert(packageRoot && configDir && pagePort && relayPort);
+  mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(configDir, 'gateway.json'), JSON.stringify({ pid: process.ppid, addr: '127.0.0.1:9', version: 'package-fixture' }));
+  writeFileSync(join(configDir, 'mobile-transport.json'), JSON.stringify({ v: 1, mode: 'lan', lanHost: '192.168.20.4', lanPort: Number(relayPort) }), { mode: 0o600 });
+  const { default: plugin } = await import(pathToFileURL(join(packageRoot, 'src', 'index.js')).href);
+  assert.equal(plugin.id, 'magpie-plugin-mobile');
+  const keepAlive = setInterval(() => {}, 1_000);
+  process.once('SIGTERM', () => { clearInterval(keepAlive); process.exit(0); });
+  await plugin.server({ directory: configDir }, { port: Number(pagePort) });
+}
+
+async function verify() {
+  const archive = resolve(process.argv[2] ?? join(import.meta.dir, '..', 'dist', 'npm', `${pluginManifest.name}-${pluginManifest.version}.tgz`));
+  const temporary = mkdtempSync(join(os.tmpdir(), 'magpie-package-verify-'));
+  const reservations = [0, 1].map(() => Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() }));
+  const [pagePort, relayPort] = reservations.map(server => server.port!);
+  assert(pagePort && relayPort);
+  await Promise.all(reservations.map(server => server.stop(true)));
+  let processChild: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
+  try {
+    const unpack = Bun.spawnSync(['tar', '-xzf', archive, '-C', temporary]);
+    assert.equal(unpack.exitCode, 0, 'Could not unpack the built plugin archive');
+    const packageRoot = join(temporary, 'package');
+    const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+    assert.equal(manifest.version, pluginManifest.version);
+    for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js',
+      'harness/worker.jar', 'harness/darwin-arm64/bin/java', 'harness/darwin-x64/bin/java']) {
+      assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
+    }
+    const pluginRoot = join(import.meta.dir, '..', 'packages', 'plugin');
+    for (const file of ['page.html', 'page.css', 'page.js']) {
+      assert.equal(await Bun.file(join(packageRoot, 'src', 'page', file)).text(),
+        await Bun.file(join(pluginRoot, 'page', file)).text(), `Packaged ${file} must match the current source`);
+    }
+    const bundle = await Bun.build({ entrypoints: [join(pluginRoot, 'src', 'index.ts')],
+      target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [], metafile: true });
+    assert(bundle.success && bundle.outputs.length === 1);
+    assert.equal(await Bun.file(join(packageRoot, 'src', 'host', 'index.js')).text(),
+      await bundle.outputs[0]!.text(), 'The package bundle must match the current plugin and embedded relay');
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of ['MAGPIE_ADDR', 'MAGPIE_EXE', 'MAGPIE_MOBILE_RELAY_PROXY', 'MAGPIE_MOBILE_ONLY_PROVIDER',
+      'MAGPIE_MOBILE_ADMIN_KEY', 'MAGPIE_MOBILE_WEB_URL', 'MAGPIE_WEB_KEY']) delete env[key];
+    processChild = Bun.spawn([process.execPath, import.meta.path, '--child', packageRoot, join(temporary, 'config'), String(pagePort), String(relayPort)],
+      { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+    const origin = `http://127.0.0.1:${pagePort}`;
+    let csrf = '';
+    let status: { connected: boolean; transport: { mode: string; host: string } } | undefined;
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      if (processChild.exitCode !== null) throw new Error(`Packaged plugin exited: ${await new Response(processChild.stderr).text()}`);
+      try {
+        const html = await fetch(origin).then(response => response.text());
+        assert(html.includes('id="transport-mode"'));
+        assert(html.includes('id="bot-tab"'));
+        csrf = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1] ?? '';
+        status = await fetch(`${origin}/api/status`, { headers: { 'x-magpie-bridge': csrf } }).then(response => response.json()) as typeof status;
+        if (status?.connected) break;
+      } catch { /* Wait for the packaged plugin's deferred server startup. */ }
+      await Bun.sleep(30);
+    }
+    assert(status?.connected, 'Packaged plugin did not authenticate with its embedded LAN relay');
+    assert.equal(status.transport.mode, 'lan');
+    assert.equal(status.transport.host, '192.168.20.4');
+    const health = await fetch(`http://127.0.0.1:${relayPort}/health`).then(response => response.json());
+    assert.deepEqual(health, { ok: true, service: 'magpie-mobile-relay' });
+    const pairResponse = await fetch(`${origin}/api/pair/create`, {
+      method: 'POST', headers: { 'x-magpie-bridge': csrf, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    assert.equal(pairResponse.status, 200);
+    const pair = await pairResponse.json() as { uri: string; qr: string };
+    assert.equal(parsePairUri(pair.uri).relay, `ws://192.168.20.4:${relayPort}`);
+    assert(pair.qr.startsWith('data:image/png;base64,'));
+    console.log(JSON.stringify({ package: `${pluginManifest.name}@${manifest.version}`, unpacked: true,
+      bindingPage: true, embeddedLanRelay: true, pairingUsesLanAddress: true, botEntry: true,
+      interfaceSource: 'test fixture; physical Mac/phone not exercised' }));
+  } finally {
+    if (processChild && processChild.exitCode === null) { processChild.kill('SIGTERM'); await processChild.exited; }
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  if (process.argv[2] === '--child') await child();
+  else await verify();
+}

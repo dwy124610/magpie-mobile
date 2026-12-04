@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { equalSecret, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
+import { probeRelay, RebindRequired } from './transport';
 
 export function serveBindingPage(port: number, bridge: MobileBridge) {
   const origin = `http://127.0.0.1:${port}`;
@@ -58,11 +59,29 @@ export function serveBindingPage(port: number, bridge: MobileBridge) {
       }
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
+    if (request.method === 'POST' && (url.pathname === '/api/transport' || url.pathname === '/api/transport/probe')) {
+      let raw: unknown;
+      try { raw = await request.json(); } catch { return json({ error: '连接设置格式不正确' }, 400); }
+      try {
+        if (url.pathname.endsWith('/probe')) {
+          if (!raw || typeof raw !== 'object' || !('url' in raw) || typeof raw.url !== 'string') {
+            return json({ error: '请输入自建中继地址' }, 400);
+          }
+          return json(await probeRelay(raw.url));
+        }
+        return json(await bridge.saveTransport(raw));
+      } catch (error) {
+        if (error instanceof RebindRequired) return json({ error: error.message, code: 'REBIND_REQUIRED' }, 409);
+        const code = error instanceof HostError ? error.code : 'HOST_ERROR';
+        return json({ error: error instanceof HostError ? error.message : '没有保存连接设置，请检查本机配置文件后重试', code },
+          code === 'BAD_REQUEST' ? 400 : code === 'CONFLICT' ? 409 : 503);
+      }
+    }
     if (url.pathname === '/api/pair/create' && request.method === 'POST') {
       try {
         const pair = await bridge.createPairing();
         return json({ ...pair, qr: await QRCode.toDataURL(pair.uri, { width: 240, margin: 3, errorCorrectionLevel: 'M' }) });
-      } catch { return json({ error: '暂时无法生成配对二维码，请确认中继已连接' }, 503); }
+      } catch (error) { return json({ error: error instanceof HostError ? error.message : '暂时无法生成配对二维码，请确认中继已连接' }, 503); }
     }
     if (url.pathname === '/api/device/unbind' && request.method === 'POST') {
       let body: { mobileId?: string };
