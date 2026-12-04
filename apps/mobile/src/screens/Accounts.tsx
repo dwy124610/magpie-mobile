@@ -67,11 +67,9 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
           <View style={[styles.statusMiniDot, { backgroundColor: statusColor, borderColor: p.surface }]} />
         </View>
         <View style={styles.copy}>
-          <Label weight="bold" size={14} numberOfLines={1}>{identity.primary}</Label>
-          {!!identity.secondary && <Label size={11} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
+          <Label weight="bold" size={14.5} numberOfLines={1}>{identity.primary}</Label>
           <View style={[styles.inlineRow, styles.wrap]}>
             {!!identity.planBadge && <BadgePill label={identity.planBadge} tone="primary" />}
-            {!identity.secondary && <BadgePill label={identity.kindLabel} />}
             {weightMode && <BadgePill icon="scale" label={`权重 ${account.weight ?? 1}`} tone="primary" />}
             {account.signInStatus === 'expired' && <BadgePill icon="alert" label="登录失效" tone="danger" />}
             {seat && <BadgePill icon="clock" label={seat.state === 'resting' ? '冷却中' : '繁忙'} tone="warning" />}
@@ -109,15 +107,18 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
             disabled={pending} onPress={onWeight} testID={`accounts-weight-${testID}`} />}
         </View>
       )}
+      {!!identity.secondary && (
+        <Label size={12} tone="muted" numberOfLines={1}>{identity.kindLabel} · {identity.secondary}</Label>
+      )}
       {!probing && probe && 'failure' in probe && (
-        <Label size={12} tone="danger">{probe.failure}</Label>
+        <Label size={12.5} tone="danger">{probe.failure}</Label>
       )}
       {account.windows.length > 0 && (
         <View style={styles.drawerQuotas}>
           {account.windows.slice(0, 3).map((w, idx) => (
             <View key={`${w.name}-${idx}`} style={styles.drawerQuotaRow}>
-              <Label size={11} tone="muted">{w.name || '额度'}</Label>
-              <Label size={11} weight="medium" tone={w.usedPercent !== undefined ? quotaTone(w.usedPercent) : 'muted'}>
+              <Label size={12} tone="muted">{w.name || '额度'}</Label>
+              <Label size={12} weight="medium" tone={w.usedPercent !== undefined ? quotaTone(w.usedPercent) : 'muted'}>
                 {w.usedPercent !== undefined ? `${Math.round(w.usedPercent)}% 已用` : w.displayText || '—'}
               </Label>
             </View>
@@ -125,7 +126,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
         </View>
       )}
       {seat && (
-        <Label size={11} tone="warning">
+        <Label size={12} tone="warning">
           席位状态：{seat.state === 'resting' ? '冷却中' : '高负载繁忙'}{seat.reason ? `（${seat.reason}）` : ''}
         </Label>
       )}
@@ -146,30 +147,22 @@ function ProviderPolicies({ provider, index, pending, execute }: { provider: Poo
       style={({ pressed }) => [styles.policyToggle, { backgroundColor: p.soft, opacity: pressed ? 0.75 : 1 }]}>
       <View style={styles.inlineRow}>
         <Icon name="shield" size={14} color={activeLabels.length ? p.warning : p.muted} />
-        <Label size={13} weight="medium">限流与容错策略</Label>
-        {activeLabels.length > 0
-          ? <BadgePill label={activeLabels.join(' · ')} tone="warning" />
-          : <BadgePill label="默认保护" />}
+        <Label size={13.5} weight="medium">限流与容错策略</Label>
+        {activeLabels.length > 0 && <BadgePill label={activeLabels.join(' · ')} tone="warning" />}
       </View>
       <AnimatedChevron expanded={open} size={15} color={p.muted} />
     </Pressable>
 
     <CollapsibleSection expanded={open} style={styles.policiesBody}>
       <View style={styles.row}>
-        <View style={styles.copy}>
-          <Label size={13} weight="medium">遇 429 限流立即重试（不进冷却）</Label>
-          <Label tone="muted" size={11}>触发限流后不锁定席位冷却，后续请求仍会尝试该号池。</Label>
-        </View>
+        <Label size={13.5} weight="medium" style={styles.copy}>429 限流立即重试（不冷却）</Label>
         <AccountSwitch label={`${provider.providerName}，遇 429 限流立即重试`} testID={`accounts-limit-rest-off-${index}`}
           disabled={pending} value={provider.limitRestOff} onChange={limitRestOff => void execute('更新 429 限流策略失败', 'provider.setPoolAndPolicy', {
             providerId: provider.providerId, limitRestOff,
           })} />
       </View>
       <View style={[styles.row, styles.policyDivider, { borderColor: p.border }]}>
-        <View style={styles.copy}>
-          <Label size={13} weight="medium">遇 5xx 服务异常不冷却</Label>
-          <Label tone="muted" size={11}>上游偶发 5xx 报错时直接重试而不休眠账号。</Label>
-        </View>
+        <Label size={13.5} weight="medium" style={styles.copy}>5xx 异常不冷却</Label>
         <AccountSwitch label={`${provider.providerName}，遇 5xx 不冷却`} testID={`accounts-rest-cap-off-${index}`}
           disabled={pending} value={provider.restCapOff} onChange={restCapOff => void execute('更新 5xx 容错策略失败', 'provider.setPoolAndPolicy', {
             providerId: provider.providerId, restCapOff,
@@ -387,10 +380,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
         <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
           <Icon name="layers" size={18} color={p.primary} />
         </View>
-        <View>
-          <Label size={21} weight="bold">号池管理</Label>
-          <Label size={12} tone="muted">点击供应商展开账号、测速与策略</Label>
-        </View>
+        <Label size={21} weight="bold">号池管理</Label>
       </View>
       {!allowedProvider && <Chip icon="plus" label="添加供应商" tone="primary" disabled={pending} onPress={() => setDialog({ kind: 'add' })} testID="accounts-add" />}
     </View>
@@ -411,12 +401,12 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
     {summary.accountCount > 0 && (
       <Card style={styles.overviewCard}>
         <View style={styles.overviewRow}>
-          <RingGauge percent={summary.activeRate} size={58} strokeWidth={5.5}
+          <RingGauge percent={summary.activeRate} size={52} strokeWidth={5}
             color={summary.issueCount > 0 ? p.warning : p.success}
-            label={`${Math.round(summary.activeRate)}%`} sublabel="可用" />
+            label={`${Math.round(summary.activeRate)}%`} />
           <View style={styles.overviewCopy}>
             <View style={[styles.inlineRow, styles.wrap]}>
-              <BadgePill icon="layers" label={`${summary.providerCount} 个供应商`} tone="primary" />
+              <BadgePill icon="layers" label={`${summary.providerCount} 供应商`} tone="primary" />
               <BadgePill icon="check-circle" label={`${summary.enabledCount}/${summary.accountCount} 可用`} tone="success" />
               {summary.issueCount > 0 && <BadgePill icon="alert" label={`${summary.issueCount} 需关注`} tone="warning" />}
             </View>
@@ -424,15 +414,12 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
               { key: 'sub', value: summary.subscriptionCount, color: p.primary },
               { key: 'key', value: summary.keyCount, color: p.warning },
             ]} />
-            <Label size={11} tone="muted">
-              订阅账号 {summary.subscriptionCount} · API Key {summary.keyCount}
-            </Label>
           </View>
         </View>
       </Card>
     )}
 
-    <Section title="供应商号池" icon="layers" subtitle={`共 ${visibleGroups.length} 个供应商`}
+    <Section title="供应商号池" icon="layers"
       action={visibleGroups.length > 0 ? (
         <Chip icon="chevron-down" label={allExpanded ? '收起全部' : '展开全部'} testID="accounts-toggle-all" onPress={toggleAllProviders} />
       ) : undefined} />
@@ -487,12 +474,9 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
                     const dotColor = !acc.enabled ? p.muted : acc.signInStatus === 'expired' ? p.danger : seat ? p.warning : p.success;
                     return <View key={acc.accountPin} style={[styles.healthDot, { backgroundColor: dotColor }]} />;
                   })}
-                  {accounts.length > 8 && <Label size={10} tone="muted">+{accounts.length - 8}</Label>}
                 </View>
               )}
               {provider && <BadgePill icon="sliders" label={strat.shortTitle} tone="primary" />}
-              {provider?.limitRestOff && <BadgePill icon="shield" label="429不冷却" tone="warning" />}
-              {provider?.restCapOff && <BadgePill icon="shield" label="5xx不冷却" tone="warning" />}
             </View>
           </View>
           <View style={[styles.chevronCircle, { backgroundColor: expanded ? p.primarySoft : p.soft }]}>
@@ -512,7 +496,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
 
           {weightShares.length > 1 && (
             <PoolItem index={1} style={[styles.weightBox, { backgroundColor: p.soft }]}>
-              <Label size={11} weight="medium" tone="muted">流量权重占比</Label>
+              <Label size={12} weight="medium" tone="muted">流量权重占比</Label>
               <ProportionBar height={7} segments={weightShares.map((s, idx) => ({
                 key: s.accountPin, value: s.sharePercent, color: p.chart[idx % p.chart.length]!,
               }))} />
@@ -520,7 +504,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
                 {weightShares.map((s, idx) => (
                   <View key={s.accountPin} style={styles.weightLegend}>
                     <View style={[styles.healthDot, { backgroundColor: p.chart[idx % p.chart.length]! }]} />
-                    <Label size={11} tone="muted" numberOfLines={1}>{s.label} {Math.round(s.sharePercent)}%</Label>
+                    <Label size={12} tone="muted" numberOfLines={1}>{s.label} {Math.round(s.sharePercent)}%</Label>
                   </View>
                 ))}
               </View>

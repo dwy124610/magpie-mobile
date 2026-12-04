@@ -201,8 +201,10 @@ function Shell() {
             </View>
           </Pressable>
           <View style={styles.topActions}>
-            <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status} style={styles.connectionBadge}
-              tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
+            {state.status !== 'online' && (
+              <BadgePill icon="shield" label={status} style={styles.connectionBadge}
+                tone={state.status === 'connecting' ? 'warning' : 'neutral'} />
+            )}
             <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
           </View>
         </View>
@@ -230,7 +232,11 @@ function Shell() {
         </View>}
       </View>
       <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
-        style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
+        style={[
+          styles.tabWrapper,
+          { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 12) },
+          p.bg !== '#0D1523' && styles.tabShadow,
+        ]}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map((item) => {
             const activeTab = tab === item;
@@ -241,11 +247,13 @@ function Shell() {
               <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
                 testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
                 style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.72 : 1 }]}>
-                <View style={[styles.tabIconPill, activeTab && { backgroundColor: p.primarySoft }]}>
-                  <Icon name={meta.icon} size={20} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.15 : 1.75} />
-                  {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: p.surface }]} />}
+                <View style={[styles.tabPill, activeTab && { backgroundColor: p.primarySoft }]}>
+                  <View style={styles.tabIconBox}>
+                    <Icon name={meta.icon} size={23} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.25 : 1.8} />
+                    {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: activeTab ? p.primarySoft : p.surface }]} />}
+                  </View>
+                  <Label size={12} weight={activeTab ? 'bold' : 'medium'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
                 </View>
-                <Label size={11} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
               </Pressable>
             );
           })}
@@ -312,11 +320,32 @@ const styles = StyleSheet.create({
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
   macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 16, paddingVertical: 4 },
-  tabWrapper: { borderTopWidth: 1, paddingTop: 6 },
-  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row' },
-  tab: { flex: 1, minHeight: 50, justifyContent: 'center', gap: 3, alignItems: 'center' },
-  tabIconPill: { width: 46, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', position: 'relative' },
-  tabBadgeDot: { position: 'absolute', top: 3, right: 9, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
+  tabWrapper: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 10,
+    paddingHorizontal: 10,
+  },
+  tabShadow: Platform.select({
+    ios: { shadowColor: '#121B2D', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.07, shadowRadius: 12 },
+    android: { elevation: 8 },
+    default: {},
+  }),
+  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', gap: 6 },
+  tab: { flex: 1, minHeight: 58, justifyContent: 'center', alignItems: 'center' },
+  tabPill: {
+    width: '100%',
+    minHeight: 54,
+    borderRadius: 16,
+    paddingVertical: 7,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  tabIconBox: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  tabBadgeDot: { position: 'absolute', top: -1, right: -5, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center', maxWidth: 300 },
   machine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   machineAvatar: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

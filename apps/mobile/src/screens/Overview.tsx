@@ -1,7 +1,7 @@
 import type { AgentModelSlot, ServiceTier } from '@magpie-mobile/protocol';
 import { memo, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { EmptyIllustration, RingGauge } from '../charts';
+import { EmptyIllustration } from '../charts';
 import { BrandBadge, Icon, brandColor } from '../icons';
 import { AnimatedChevron, CollapsibleSection, PulseDot, StaggeredItem, animateExpand, useReduceMotion } from '../motion';
 import type { ScreenProps } from '../screenProps';
@@ -49,7 +49,6 @@ export function Overview({ snapshot, run }: ScreenProps) {
     [snapshot.recentSessions],
   );
   const runningSessions = useMemo(() => sessions.filter(s => s.activeState === 'running').length, [sessions]);
-  const managedPercent = counts.installed > 0 ? (counts.connected / counts.installed) * 100 : 0;
   const allVisibleExpanded = visibleAgents.length > 0 && visibleAgents.every(a => expandedAgents.has(a.id));
 
   const pickerAgent = snapshot.agents.find(agent => agent.id === picker?.agentId);
@@ -140,22 +139,18 @@ export function Overview({ snapshot, run }: ScreenProps) {
           <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
             <Icon name="dashboard" size={18} color={p.primary} />
           </View>
-          <View>
-            <Label size={21} weight="bold">控制台</Label>
-            <Label size={12} tone="muted">CLI 模型调度与会话监控</Label>
-          </View>
+          <Label size={21} weight="bold">控制台</Label>
         </View>
         {pending && <ActivityIndicator accessibilityLabel="正在同步到 Mac" color={p.primary} />}
       </View>
 
       <View renderToHardwareTextureAndroid style={styles.kpiRow}>
         <StatTile icon="terminal" label="接管 CLI" value={`${counts.connected}/${counts.installed}`}
-          sub={counts.unconnected > 0 ? `${counts.unconnected} 未接管` : '全部已接管'} tone="primary"
-          right={<RingGauge percent={managedPercent} size={42} strokeWidth={4.5} color={p.primary} label={`${Math.round(managedPercent)}%`} />} />
+          sub={counts.unconnected > 0 ? `${counts.unconnected} 未接管` : undefined} tone="primary" />
         <StatTile icon="activity" label="活跃会话" value={String(runningSessions)}
-          sub={`近期共 ${sessions.length} 项`} tone={runningSessions > 0 ? 'success' : 'neutral'} />
+          tone={runningSessions > 0 ? 'success' : 'neutral'} />
         <StatTile icon="coins" label="今日用量" value={todayCost !== undefined ? costLabel(todayCost) : `${compactCount(today.inputTokens + today.outputTokens)}`}
-          sub={`${compactCount(today.calls)} 次请求`} tone="warning" />
+          sub={today.calls > 0 ? `${compactCount(today.calls)} 次` : undefined} tone="warning" />
       </View>
 
       {readOnly && <Card style={{ backgroundColor: p.soft }}>
@@ -163,7 +158,7 @@ export function Overview({ snapshot, run }: ScreenProps) {
       </Card>}
 
       <View style={styles.block}>
-        <Section title="整机配置预设" icon="bookmark" subtitle={!readOnly && snapshot.profiles.length > 0 ? '点按切换 · 长按删除' : undefined} />
+        <Section title="配置预设" icon="bookmark" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.profileBar}>
           {snapshot.profiles.map((profile, index) => <ProfilePill key={profile.name} label={profile.name} selected={profile.active}
             disabled={pending || readOnly} testID={`overview-profile-${index}`}
@@ -175,7 +170,7 @@ export function Overview({ snapshot, run }: ScreenProps) {
       </View>
 
       <View style={styles.block}>
-        <Section title="CLI 工具控制" icon="cpu" subtitle="点击卡片按模型渐进展开配置"
+        <Section title="CLI 工具" icon="cpu"
           action={visibleAgents.length > 0 ? (
             <Chip icon="chevron-down" label={allVisibleExpanded ? '收起全部' : '展开全部'}
               testID="overview-toggle-all" onPress={toggleAllVisible} />
@@ -219,7 +214,7 @@ export function Overview({ snapshot, run }: ScreenProps) {
         )}
       </View>
 
-      <Section title="最近活跃会话" icon="folder" subtitle={`最近 ${sessions.length} 项工作区会话`} />
+      <Section title="最近会话" icon="folder" />
     </View>
   );
 
@@ -261,26 +256,19 @@ const SessionRow = memo(function SessionRow({ session, index, last }: {
       <BrandBadge id={session.agentId} label={session.agentName} kind="agent" size={32} />
       <View style={styles.sessionBody}>
         <View style={styles.sessionTitleRow}>
-          <PulseDot color={running ? p.success : p.muted} active={running} size={7} />
-          <Label weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+          {running && <PulseDot color={p.success} active size={7} />}
+          <Label size={14.5} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
             {shortProjectPath(session.projectFolder) || '未命名项目'}
           </Label>
-          <BadgePill label={running ? '进行中' : '空闲'} tone={running ? 'success' : 'neutral'} />
+          {running && <BadgePill label="进行中" tone="success" />}
         </View>
-        <View style={styles.sessionMetaRow}>
-          <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {session.agentName} · {shortModelName(session.model) || '模型未知'}
-          </Label>
-        </View>
-        <View style={styles.sessionMetaRow}>
-          <Label size={11} tone="muted">{compactCount(session.totalTokens)} tok</Label>
-          <Label size={11} tone="muted">·</Label>
-          <Label size={11} tone="muted">{relativeTimeLabel(session.updatedAt) || dateTimeLabel(session.updatedAt)}</Label>
-        </View>
+        <Label size={12} tone="muted" numberOfLines={1}>
+          {[session.agentName, shortModelName(session.model) || '未知模型', relativeTimeLabel(session.updatedAt) || dateTimeLabel(session.updatedAt)].filter(Boolean).join(' · ')}
+        </Label>
       </View>
       <View style={styles.sessionCost}>
         <Label size={13} weight="bold" tone={running && session.costComplete ? 'primary' : 'muted'}>
-          {costLabel(completeCost(session))}
+          {completeCost(session) !== undefined ? costLabel(completeCost(session)) : `${compactCount(session.totalTokens)} tok`}
         </Label>
       </View>
     </View>
@@ -362,13 +350,9 @@ function AgentCard({ agent, expanded, onToggle, pending, openModel, changeEffort
         <View style={styles.summaryPills}>
           <View style={[styles.modelMiniPill, { backgroundColor: p.soft }]}>
             {!!mainProvider && <View style={[styles.providerDot, { backgroundColor: brandColor(mainProvider) }]} />}
-            <Label size={12} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{mainShort}</Label>
+            <Label size={12.5} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{mainShort}</Label>
           </View>
-          {!!agent.effort && <BadgePill icon="brain" label={agent.effort} tone="primary" />}
           {fast && <BadgePill icon="zap" label={agent.serviceTier === 'ultrafast' ? 'Ultrafast' : 'Fast'} tone="warning" />}
-          {slotStats.total > 0 && (
-            <BadgePill icon="layers" label={slotStats.customCount > 0 ? `${slotStats.total} 副槽 · ${slotStats.customCount} 自定义` : `${slotStats.total} 副槽`} />
-          )}
         </View>
       </View>
       <View style={[styles.chevronCircle, { backgroundColor: expanded ? p.primarySoft : p.soft }]}>
@@ -378,15 +362,11 @@ function AgentCard({ agent, expanded, onToggle, pending, openModel, changeEffort
 
     <CollapsibleSection expanded={expanded} style={[styles.agentBody, { borderTopColor: p.border }]}>
       <StaggeredItem index={0} style={styles.stageBlock}>
-        <View style={styles.stageLabelRow}>
-          <Icon name="cpu" size={13} color={p.primary} />
-          <Label size={12} weight="medium" tone="muted">主模型</Label>
-        </View>
         <ChoiceRow
           leading={mainProvider ? <BrandBadge id={mainProvider} label={mainProvider} size={28} /> : undefined}
           icon={mainProvider ? undefined : 'cpu'}
           label={mainShort}
-          caption={agent.currentModel && agent.currentModel !== mainShort ? agent.currentModel : '点击切换主模型'}
+          caption="主模型"
           disclosure disabled={disabled} onPress={() => openModel()}
           testID={`overview-model-${agent.id}`}
           accessibilityLabel={`${agent.name} 主模型：${agent.currentModel || 'Agent 原生默认'}`}
@@ -478,7 +458,7 @@ function AgentCard({ agent, expanded, onToggle, pending, openModel, changeEffort
                             opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
                           }]}>
                           <Icon name="brain" size={12} color={effortOpen || slot.effort ? p.primary : p.muted} />
-                          <Label size={11} weight="medium" tone={effortOpen || slot.effort ? 'primary' : 'muted'}>
+                          <Label size={12} weight="medium" tone={effortOpen || slot.effort ? 'primary' : 'muted'}>
                             {slot.effort || '推理档'}
                           </Label>
                           <AnimatedChevron expanded={effortOpen} size={12} color={effortOpen ? p.primary : p.muted} />

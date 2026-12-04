@@ -24,10 +24,10 @@ export function RingGauge({ percent, size = 56, strokeWidth = 5.5, color, trackC
         </G>
       </Svg>
       <View style={styles.ringCenter} pointerEvents="none">
-        <Text numberOfLines={1} style={[styles.ringLabel, { color: p.text, fontSize: size >= 58 ? 13 : 11 }]}>
+        <Text numberOfLines={1} style={[styles.ringLabel, { color: p.text, fontSize: size >= 56 ? 13.5 : 12 }]}>
           {label ?? `${Math.round(clamped)}%`}
         </Text>
-        {!!sublabel && <Text numberOfLines={1} style={[styles.ringSub, { color: p.muted, fontSize: size >= 58 ? 9.5 : 8.5 }]}>{sublabel}</Text>}
+        {!!sublabel && <Text numberOfLines={1} style={[styles.ringSub, { color: p.muted, fontSize: 10.5 }]}>{sublabel}</Text>}
       </View>
     </View>
   );
@@ -88,8 +88,8 @@ export function DonutChart({ segments, size = 76, strokeWidth = 10, centerValue,
       </Svg>
       {(centerValue || centerLabel) && (
         <View style={styles.ringCenter} pointerEvents="none">
-          {!!centerValue && <Text numberOfLines={1} style={[styles.ringLabel, { color: p.text, fontSize: 13 }]}>{centerValue}</Text>}
-          {!!centerLabel && <Text numberOfLines={1} style={[styles.ringSub, { color: p.muted, fontSize: 9.5 }]}>{centerLabel}</Text>}
+          {!!centerValue && <Text numberOfLines={1} style={[styles.ringLabel, { color: p.text, fontSize: 13.5 }]}>{centerValue}</Text>}
+          {!!centerLabel && <Text numberOfLines={1} style={[styles.ringSub, { color: p.muted, fontSize: 11 }]}>{centerLabel}</Text>}
         </View>
       )}
     </View>
@@ -148,8 +148,8 @@ export function TrendBarChart({ items, selectedKey, onSelect, peakLabel, avgValu
     <View style={styles.trendRoot}>
       {(peakLabel || avgLabel) && (
         <View style={styles.trendAxisHints}>
-          {peakLabel ? <Label size={11} tone="muted">峰值 {peakLabel}</Label> : <View />}
-          {avgLabel ? <Label size={11} tone="primary">日均 {avgLabel}</Label> : null}
+          {peakLabel ? <Label size={12} tone="muted">峰值 {peakLabel}</Label> : <View />}
+          {avgLabel ? <Label size={12} tone="primary">日均 {avgLabel}</Label> : null}
         </View>
       )}
       <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={styles.trendContainer}>
@@ -182,7 +182,7 @@ export function TrendBarChart({ items, selectedKey, onSelect, peakLabel, avgValu
                     <View style={[styles.zeroDot, { borderColor: active ? p.primary : p.muted }]} />
                   )}
                 </View>
-                <Label size={11} tone={active ? 'primary' : 'muted'} weight={active ? 'bold' : 'normal'}>{item.label}</Label>
+                <Label size={11.5} tone={active ? 'primary' : 'muted'} weight={active ? 'bold' : 'normal'}>{item.label}</Label>
               </Pressable>
             );
           })}
@@ -204,7 +204,7 @@ export function LatencySignal({ ms, compact }: { ms: number; compact?: boolean }
           <View key={barH} style={[styles.signalBar, { height: barH, backgroundColor: idx < level ? color : p.track }]} />
         ))}
       </View>
-      <Label size={compact ? 11 : 12} weight="medium" tone={tone}>{Math.round(ms)}ms</Label>
+      <Label size={12} weight="medium" tone={tone}>{Math.round(ms)}ms</Label>
     </View>
   );
 }
@@ -217,17 +217,17 @@ export function PipelineDiagram({ rulesCount, strategyLabel, membersCount }: {
     <View style={styles.pipeline}>
       <View style={[styles.pipeNode, { backgroundColor: p.soft, borderColor: p.border }]}>
         <Icon name="filter" size={12} color={p.primary} />
-        <Label size={11} weight="medium">{rulesCount} 条规则</Label>
+        <Label size={12} weight="medium">{rulesCount} 条规则</Label>
       </View>
       <Icon name="arrow-right" size={13} color={p.muted} />
       <View style={[styles.pipeNode, { backgroundColor: p.primarySoft, borderColor: p.primarySoft }]}>
         <Icon name="sliders" size={12} color={p.primary} />
-        <Label size={11} weight="medium" tone="primary" numberOfLines={1}>{strategyLabel}</Label>
+        <Label size={12} weight="medium" tone="primary" numberOfLines={1}>{strategyLabel}</Label>
       </View>
       <Icon name="arrow-right" size={13} color={p.muted} />
       <View style={[styles.pipeNode, { backgroundColor: p.soft, borderColor: p.border }]}>
         <Icon name="layers" size={12} color={p.success} />
-        <Label size={11} weight="medium">{membersCount} 成员</Label>
+        <Label size={12} weight="medium">{membersCount} 成员</Label>
       </View>
     </View>
   );
