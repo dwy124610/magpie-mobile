@@ -88,7 +88,7 @@ function Shell() {
 
   useEffect(() => {
     const macId = state.activeMacId;
-    if (Platform.OS !== 'android' || !state.hasSnapshot || !macId) return;
+    if (!state.hasSnapshot || !macId) return;
     const id = requestIdleCallback(() => startTransition(() => setPreparedTabMacId(macId)));
     return () => cancelIdleCallback(id);
   }, [state.activeMacId, state.hasSnapshot]);
@@ -136,7 +136,7 @@ function Shell() {
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
-  const renderedTabs = Platform.OS === 'android' && active && preparedTabMacId === active.macId
+  const renderedTabs = active && preparedTabMacId === active.macId
     ? tabs.filter(item => item !== '实时路由' || item === tab) : [tab];
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
   const { hasExpiredAccount, hasInFlight } = state;
