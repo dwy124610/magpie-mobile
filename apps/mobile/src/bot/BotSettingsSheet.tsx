@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { BotConfig, BotConfigPatch, BotSlot, BotState } from '@magpie-mobile/protocol';
 import type { RunAction } from '../screenProps';
 import { ChoiceRow, ModelChoices } from '../screens/ScreenModelPicker';
+import { CollapsibleSection, animateExpand, useReduceMotion } from '../motion';
 import { Button, Card, Field, Label, Sheet, usePalette } from '../ui';
 import { shortModelName } from '../screens/accountDisplay';
 
@@ -41,6 +42,7 @@ function Toggle({ label, value, disabled, testID, save }: { label: string; value
 }
 
 function ModelSlot({ state, slot, run, online }: { state: BotState; slot: BotSlot; run: RunAction; online: boolean }) {
+  const reduced = useReduceMotion();
   const title = slot === 'primary' ? '主模型' : '备用模型';
   const saved = state.config[`${slot}Model`] ?? '';
   const savedPin = state.config[`${slot}AccountPin`] ?? '';
@@ -81,24 +83,29 @@ function ModelSlot({ state, slot, run, online }: { state: BotState; slot: BotSlo
   return <Card>
     <Label size={16} weight="bold">{title}</Label>
     <ChoiceRow label={model ? shortModelName(model) : `选择${title}`} caption={selection?.providerName ?? (model ? '当前模型暂不可用' : undefined)}
-      icon="brain" disclosure disabled={disabled} testID={`bot-${slot}-model`} onPress={() => setSelecting(value => !value)} />
-    {selecting && <ModelChoices models={state.models.map(item => item.id)}
-      providers={state.models.map(item => ({ providerId: item.id.split('/')[0]!, providerName: item.providerName }))}
-      selected={model} disabled={disabled} testID={`bot-${slot}-pick`} special={{ model: '', label: `清除${title}` }}
-      onSelect={value => {
-        if (value !== model) { dirty.current = true; setModel(value); setPin(''); setFeedback(undefined); }
-        setSelecting(false); setSelectSeat(false);
-      }} />}
+      icon="brain" disclosure disabled={disabled} testID={`bot-${slot}-model`} onPress={() => { animateExpand(reduced); setSelecting(value => !value); }} />
+    <CollapsibleSection expanded={selecting}>
+      <ModelChoices models={state.models.map(item => item.id)}
+        providers={state.models.map(item => ({ providerId: item.id.split('/')[0]!, providerName: item.providerName }))}
+        selected={model} disabled={disabled} testID={`bot-${slot}-pick`} special={{ model: '', label: `清除${title}` }}
+        onSelect={value => {
+          animateExpand(reduced);
+          if (value !== model) { dirty.current = true; setModel(value); setPin(''); setFeedback(undefined); }
+          setSelecting(false); setSelectSeat(false);
+        }} />
+    </CollapsibleSection>
     {model ? <ChoiceRow label={seat?.displayLabel ?? (pin ? '原账号暂不可用' : '由供应商号池选择')} caption="固定账号"
-      icon="user" disclosure disabled={disabled || !selection} testID={`bot-${slot}-seat`} onPress={() => setSelectSeat(value => !value)} /> : null}
-    {selectSeat && selection ? <View style={styles.stack}>
-      <ChoiceRow label="由供应商号池选择" selected={!pin} disabled={disabled} onPress={() => {
-        dirty.current = true; setPin(''); setSelectSeat(false); setFeedback(undefined);
-      }} />
-      {selection.accounts.map(account => <ChoiceRow key={account.accountPin} label={account.displayLabel} selected={pin === account.accountPin} disabled={disabled}
-        onPress={() => { dirty.current = true; setPin(account.accountPin); setSelectSeat(false); setFeedback(undefined); }}
-        testID={`bot-${slot}-seat-option-${account.accountPin}`} />)}
-    </View> : null}
+      icon="user" disclosure disabled={disabled || !selection} testID={`bot-${slot}-seat`} onPress={() => { animateExpand(reduced); setSelectSeat(value => !value); }} /> : null}
+    <CollapsibleSection expanded={Boolean(selectSeat && selection)} style={styles.stack}>
+      {selection && <>
+        <ChoiceRow label="由供应商号池选择" selected={!pin} disabled={disabled} onPress={() => {
+          animateExpand(reduced); dirty.current = true; setPin(''); setSelectSeat(false); setFeedback(undefined);
+        }} />
+        {selection.accounts.map(account => <ChoiceRow key={account.accountPin} label={account.displayLabel} selected={pin === account.accountPin} disabled={disabled}
+          onPress={() => { animateExpand(reduced); dirty.current = true; setPin(account.accountPin); setSelectSeat(false); setFeedback(undefined); }}
+          testID={`bot-${slot}-seat-option-${account.accountPin}`} />)}
+      </>}
+    </CollapsibleSection>
     <View style={styles.row}>
       <Button label={pending === 'test' ? '正在测试…' : '测试连接'} variant="secondary" disabled={disabled || !model} testID={slot === 'primary' ? 'bot-self-test' : 'bot-fallback-self-test'} onPress={() => void submit('test')} />
       <Button label={pending === 'save' ? '正在保存…' : `保存${title}`} disabled={disabled || (saved === model && savedPin === pin)}
@@ -141,6 +148,7 @@ function Thresholds({ config, run, online }: { config: BotConfig; run: RunAction
 }
 
 export function BotSettingsSheet({ state, run, online, onClose }: { state: BotState; run: RunAction; online: boolean; onClose: () => void }) {
+  const reduced = useReduceMotion();
   const [fallback, setFallback] = useState(false);
   const [custom, setCustom] = useState(false);
   return <Sheet title="管家设置" onClose={onClose}>
@@ -150,8 +158,8 @@ export function BotSettingsSheet({ state, run, online, onClose }: { state: BotSt
     </Card>
     <ModelSlot slot="primary" state={state} run={run} online={online} />
     <ChoiceRow label="备用模型" caption={state.config.fallbackModel ? shortModelName(state.config.fallbackModel) : undefined}
-      onPress={() => setFallback(value => !value)} disclosure testID="bot-fallback-expand" />
-    {fallback && <ModelSlot slot="fallback" state={state} run={run} online={online} />}
+      onPress={() => { animateExpand(reduced); setFallback(value => !value); }} disclosure testID="bot-fallback-expand" />
+    <CollapsibleSection expanded={fallback}><ModelSlot slot="fallback" state={state} run={run} online={online} /></CollapsibleSection>
     <Card>
       <Label size={16} weight="bold">提醒</Label>
       {rules.map(([key, label]) => <Toggle key={key} label={label} value={state.config.rules[key]} disabled={!online}
@@ -159,8 +167,8 @@ export function BotSettingsSheet({ state, run, online, onClose }: { state: BotSt
       <Toggle label="Mac 系统通知" value={state.config.macSystemNotify} disabled={!online} testID="bot-mac-notify"
         save={() => run('bot.configure', { macSystemNotify: !state.config.macSystemNotify })} />
     </Card>
-    <ChoiceRow label="自定义阈值" onPress={() => setCustom(value => !value)} disclosure testID="bot-thresholds-expand" />
-    {custom && <Thresholds config={state.config} run={run} online={online} />}
+    <ChoiceRow label="自定义阈值" onPress={() => { animateExpand(reduced); setCustom(value => !value); }} disclosure testID="bot-thresholds-expand" />
+    <CollapsibleSection expanded={custom}><Thresholds config={state.config} run={run} online={online} /></CollapsibleSection>
   </Sheet>;
 }
 

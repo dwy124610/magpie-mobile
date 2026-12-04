@@ -14,15 +14,18 @@ const disable = /停用|关闭|禁用|\bdisable\b|\bturn off\b/i;
 export const explicitSpeed = (ask: string) => !noWrite.test(ask) && /现在(?:就)?测|实测|立即测速|马上(?:测|测速)|测一下|开始测速|重新测速|\b(?:benchmark now|test now)\b/i.test(ask);
 export const explicitRefresh = (ask: string) => !noWrite.test(ask) && /(?:刷新|更新).{0,12}(?:额度|配额)|\brefresh (?:the )?quota\b/i.test(ask);
 
-export function modelSafeText(value: string, max = 1600): string {
+export function replySafeText(value: string, max = 4000): string {
   return value
-    .replace(/```[\s\S]*?(?:```|$)/g, '[代码已省略]')
     .replace(/(?:access.?token|api.?key|password|secret|口令|密钥)\s*[:=：]\s*["']?[^\s"',;，。]+/giu, '[凭据已省略]')
     .replace(/\bbearer\s+[A-Za-z0-9_.-]+/gi, '[凭据已省略]')
     .replace(/\b(?:sk[-_]|gh[pousr]_|xox[baprs]-|AIza|eyJ|AKIA)[A-Za-z0-9_.-]+\b/g, '[凭据已省略]')
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, '[邮箱已省略]')
     .replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}\b/g, '[长标识已省略]')
     .slice(0, max);
+}
+
+export function modelSafeText(value: string, max = 1600): string {
+  return replySafeText(value.replace(/```[\s\S]*?(?:```|$)/g, '[代码已省略]'), max);
 }
 const alias = (label: string) => !isMaskedKey(label) && modelSafeText(label) === label ? safeText(label, 80) : undefined;
 

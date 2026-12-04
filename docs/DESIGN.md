@@ -76,7 +76,7 @@ sequenceDiagram
     participant App as 手机 App (Expo)
 
     Page->>Host: POST /api/pair/create (经 _magpie/service/ 本地代理)
-    Host->>Relay: WSS { type: "pair.registerOtp", otpHash, ttlSec: 60 }
+    Host->>Relay: WSS { type: "pair.registerOtp", otpHash, ttlSec: 300 }
     Relay-->>Host: { ok: true, expiresAt }
     Host-->>Page: 返回配对 URI 渲染二维码
 
@@ -339,7 +339,7 @@ export interface LiveRouteTraceItem {
 | :--- | :--- | :--- |
 | `/health` | `GET (HTTPS)` | 返回 `{ ok: true, service: "magpie-mobile-relay" }` 供部署健康检查 |
 | `/ws/mac/:macId` | `WSS Upgrade` | 校验 Mac 的 `Ed25519` 签名接入或创建内存房间 `RelayRoom`，向房间内手机同步在线状态 |
-| `/pair/claim` | `POST (HTTPS)` | 核销房间内注册的 60 秒有效 `otp`，将手机公钥转交在线 Mac 并原样返回加密 `Welcome` |
+| `/pair/claim` | `POST (HTTPS)` | 核销房间内注册的 `otp`，常规有效期为 5 分钟，旧中继为 60 秒，将手机公钥转交在线 Mac 并原样返回加密 `Welcome` |
 | `/ws/mobile/:macId` | `WSS Upgrade` | 校验 `mobileId` 在该房间授权列表内后接入连接，纯内存双向转发 `EncryptedEnvelope` 密文帧 |
 
 - **部署与常驻方式**：服务端监听本机回环端口（如 `127.0.0.1:<port>`），通过 `systemd`（或 `pm2` / Docker `restart: always`）常驻守护；Nginx / Caddy 将 `magpie.dwy520ryj.xin` 的 `/` 与 `/ws/*` 反向代理至该端口并配置 `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_read_timeout 3600s;`。

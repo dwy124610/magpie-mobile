@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSlideProgress } from '../motion';
 import { useStore } from 'zustand';
 import { botReadOrder, boundBotMessage, configCard, isBotSnapshotPreset, quotaCard, randomId, timeLabel } from '@magpie-mobile/protocol';
@@ -10,6 +10,7 @@ import { Icon } from '../icons';
 import type { IconName } from '../icons';
 import { nativeRandom } from '../nativeRandom';
 import { Button, Chip, Label, Sheet, usePalette } from '../ui';
+import { BotAvatar } from './BotAvatar';
 import { BotMessageView } from './BotCards';
 import { BotSettingsSheet } from './BotSettingsSheet';
 
@@ -25,10 +26,10 @@ type WindowChoice = { id: string; action: BotQuickAction; windows: BotWindow[] }
 export function BotTopPill({ unread, onPress }: { unread: number; onPress: () => void }) {
   const p = usePalette();
   return <Pressable accessibilityRole="button" accessibilityLabel={unread ? `Bot 管家，${unread} 条未读提醒` : 'Bot 管家'}
-    testID="bot-entry" onPress={onPress} style={({ pressed }) => [styles.topPill, { opacity: pressed ? 0.7 : 1 }]}>
-    <View style={[styles.pill, { backgroundColor: p.primarySoft }]}>
-      <Icon name="sparkles" size={14} color={p.primary} />
-      <Label size={12} tone="primary" weight="bold" numberOfLines={1}>管家</Label>
+    testID="bot-entry" onPress={onPress} style={({ pressed }) => [styles.topPill, { opacity: pressed ? 0.72 : 1 }]}>
+    <View style={[styles.pill, { backgroundColor: p.primarySoft, borderColor: p.border }]}>
+      <BotAvatar size={22} />
+      <Label size={13} tone="primary" weight="bold" numberOfLines={1}>管家</Label>
       {unread > 0 && <View style={[styles.count, { backgroundColor: p.primary }]}>
         <Label size={11} weight="bold" style={{ color: p.onPrimary }}>{unread}</Label>
       </View>}
@@ -50,14 +51,14 @@ export function BotAlertBanner({ alert, open, dismiss }: { alert: Alert; open: (
   </View>;
 }
 
-const AnimatedSafeAreaView = Animated.createAnimatedComponent(SafeAreaView);
-
-export function BotSheet({ companion, visible, anchor, onClose, onNavigate, alertsOnly, onAsk }: {
+export function BotSheet({ companion, visible, anchor, onClose, onNavigate, alertsOnly, onAsk, upgradeHint }: {
   companion: Companion; visible: boolean; anchor?: { id: string; order: number };
   onClose: () => void; onNavigate: (accountPin: string) => void;
-  alertsOnly?: boolean; onAsk?: (text: string, sourceId: string) => void;
+  alertsOnly?: boolean; onAsk?: (text: string, sourceId: string) => void; upgradeHint?: boolean;
 }) {
   const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const isDark = p.bg === '#0D1523';
   const progress = useSlideProgress(visible);
   const state = useStore(companion.store, value => value.bot);
   const online = useStore(companion.store, value => value.status === 'online');
@@ -70,6 +71,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
   const [choice, setChoice] = useState<WindowChoice>();
   const [preview, setPreview] = useState<BotMessage>();
   const [unseen, setUnseen] = useState(false);
+  const unseenProgress = useSlideProgress(unseen);
   const busy = useRef(new Set<string>());
   const viewport = useRef<FlatList<BotMessage>>(null);
   const atLatest = useRef(true);
@@ -196,27 +198,44 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
     });
   }
 
-  return <AnimatedSafeAreaView edges={['top', 'left', 'right', 'bottom']}
+  return <Animated.View
     pointerEvents={visible ? 'auto' : 'none'} accessibilityElementsHidden={!visible}
     importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     style={[styles.overlay, { backgroundColor: p.bg, opacity: progress,
       transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }]}>
-    <KeyboardAvoidingView style={styles.main} behavior="padding" accessibilityViewIsModal={visible}>
-      <View style={[styles.header, { backgroundColor: p.surface, borderColor: p.border }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={alertsOnly ? '返回管家对话' : '返回业务页'} testID="bot-close" onPress={() => { Keyboard.dismiss(); onClose(); }} style={styles.iconButton}>
-          <View style={styles.backIcon}><Icon name="chevron-right" size={20} color={p.primary} /></View>
+    <View style={[
+      styles.headerBar,
+      {
+        backgroundColor: p.surface,
+        borderBottomColor: p.border,
+        paddingTop: insets.top + 2,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      },
+      !isDark && styles.headerShadow,
+    ]}>
+      <View style={styles.headerInner}>
+        <Pressable accessibilityRole="button" accessibilityLabel={alertsOnly ? '返回管家对话' : '返回业务页'} testID="bot-close" hitSlop={6}
+          onPress={() => { Keyboard.dismiss(); onClose(); }}
+          style={({ pressed }) => [styles.headBtn, { backgroundColor: p.soft, opacity: pressed ? 0.72 : 1 }]}>
+          <View style={styles.backIcon}><Icon name="chevron-right" size={18} color={p.text} strokeWidth={2.05} /></View>
         </Pressable>
-        <View style={styles.flex}><Label size={19} weight="bold" numberOfLines={2}>{alertsOnly ? '管家提醒' : 'Bot 管家'}</Label></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="管家设置" testID="bot-open-settings"
-          disabled={!state} onPress={() => { Keyboard.dismiss(); setSettings(true); }} style={styles.iconButton}>
-          <Icon name="sliders" size={20} color={state ? p.primary : p.muted} />
+        <View style={styles.flex}><Label size={17} weight="bold" numberOfLines={1}>{alertsOnly ? '管家提醒' : 'Magpie 管家'}</Label></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="管家设置" testID="bot-open-settings" hitSlop={6}
+          disabled={!state} onPress={() => { Keyboard.dismiss(); setSettings(true); }}
+          style={({ pressed }) => [styles.headBtn, { backgroundColor: p.soft, opacity: !state ? 0.5 : pressed ? 0.72 : 1 }]}>
+          <Icon name="sliders" size={18} color={state ? p.text : p.muted} strokeWidth={2.05} />
         </Pressable>
-        {!alertsOnly && <Pressable accessibilityRole="button" accessibilityLabel="更多操作" testID="bot-more"
-          disabled={!state} onPress={() => { Keyboard.dismiss(); setMenu(true); }} style={styles.iconButton}>
-          <Icon name="list" size={20} color={state ? p.primary : p.muted} />
+        {!alertsOnly && <Pressable accessibilityRole="button" accessibilityLabel="更多操作" testID="bot-more" hitSlop={6}
+          disabled={!state} onPress={() => { Keyboard.dismiss(); setMenu(true); }}
+          style={({ pressed }) => [styles.headBtn, { backgroundColor: p.soft, opacity: !state ? 0.5 : pressed ? 0.72 : 1 }]}>
+          <Icon name="list" size={18} color={state ? p.text : p.muted} strokeWidth={2.05} />
         </Pressable>}
       </View>
+    </View>
+    <KeyboardAvoidingView style={[styles.main, { paddingLeft: insets.left, paddingRight: insets.right }]} behavior="padding" accessibilityViewIsModal={visible}>
       {!online ? <Label tone="warning" style={styles.status}>Mac 暂未连接</Label> : null}
+      {upgradeHint ? <Label tone="muted" style={styles.status}>更新 Mac 上的移动端操控插件以使用会话搜索和附件。</Label> : null}
       {issues.load ? <View style={styles.status}>
         <Label tone="danger">{issues.load}</Label>
         <Button label="重新读取管家" variant="secondary" disabled={!online} onPress={load} />
@@ -246,9 +265,20 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
             choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
             confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />}
         />
-        {unseen ? <View pointerEvents="box-none" style={styles.newMessages}><Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} /></View> : null}
+        <Animated.View
+          pointerEvents={unseen ? 'auto' : 'none'}
+          style={[
+            styles.newMessages,
+            {
+              opacity: unseenProgress,
+              transform: [{ translateY: unseenProgress.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
+            },
+          ]}
+        >
+          <Chip label="回到最新消息" icon="chevron-down" testID="bot-latest" onPress={() => latest()} />
+        </Animated.View>
       </View>
-      {!alertsOnly && <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border }]}>
+      {!alertsOnly ? <View style={[styles.composer, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
         <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quick}>
           {presets.map(preset => <Chip key={preset.id} label={preset.label} icon={preset.icon} testID={`bot-preset-${preset.id}`}
             disabled={!online || !state || pending.has('input')} onPress={() => send(preset.label, preset.id)} />)}
@@ -259,7 +289,7 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
           <Button label="发送" icon="arrow-right" testID="bot-send" disabled={!online || !draft.trim() || pending.has('input')} onPress={() => send(draft)} />
         </View> : state ? <Button label="选择模型" icon="brain" variant="secondary" testID="bot-pick-model" onPress={() => setSettings(true)} /> : null}
         {issues.input ? <Label tone="danger">{issues.input}</Label> : null}
-      </View>}
+      </View> : <View style={{ height: insets.bottom }} />}
     </KeyboardAvoidingView>
     {visible && state && settings ? <BotSettingsSheet state={state} run={run} online={online} onClose={() => setSettings(false)} /> : null}
     {visible && menu ? <Sheet title="更多操作" onClose={() => setMenu(false)}>
@@ -267,28 +297,35 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
         onPress={() => call('clear', () => run('bot.clear', {}), () => setMenu(false))} />
       {issues.clear ? <Label tone="danger">{issues.clear}</Label> : null}
     </Sheet> : null}
-  </AnimatedSafeAreaView>;
+  </Animated.View>;
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   topPill: { minHeight: tap, minWidth: tap, justifyContent: 'center' },
-  pill: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 16, flexDirection: 'row', gap: 4, alignItems: 'center' },
+  pill: { paddingLeft: 5, paddingRight: 10, paddingVertical: 4, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: 6, alignItems: 'center' },
   count: { minWidth: 18, paddingHorizontal: 4, borderRadius: 10, alignItems: 'center' },
   banner: { marginHorizontal: 16, marginBottom: 5, borderRadius: 12, flexDirection: 'row', alignItems: 'center' },
   bannerBody: { flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10 },
   overlay: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, zIndex: 20 },
   main: { flex: 1, width: '100%', maxWidth: 650, alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth },
+  headerBar: { borderBottomWidth: StyleSheet.hairlineWidth },
+  headerShadow: Platform.select({
+    ios: { shadowColor: '#121B2D', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 6 },
+    android: { elevation: 2 },
+    default: {},
+  }),
+  headerInner: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8, minHeight: 54 },
+  headBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   iconButton: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
   backIcon: { transform: [{ rotate: '180deg' }] },
   status: { paddingHorizontal: 16, paddingVertical: 6, gap: 4 },
   list: { flex: 1 },
   messages: { gap: 9, paddingHorizontal: 14, paddingVertical: 12 },
   empty: { padding: 20, textAlign: 'center' },
-  newMessages: { position: 'absolute', left: 0, right: 0, bottom: 6, alignItems: 'center' },
-  composer: { gap: 5, paddingHorizontal: 12, paddingBottom: 7, borderTopWidth: StyleSheet.hairlineWidth },
-  quick: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  newMessages: { position: 'absolute', left: 0, right: 0, bottom: 10, alignItems: 'center' },
+  composer: { gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 7, borderTopWidth: StyleSheet.hairlineWidth },
+  quick: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
   input: { flex: 1, minHeight: tap, maxHeight: 104, borderWidth: 1, borderRadius: 11, fontSize: 16, paddingHorizontal: 11, paddingVertical: 10 },
 });

@@ -6,6 +6,7 @@ import type { BotHost, MagpieHost } from '../hostContract';
 import { assistantResult, BOT_UPSTREAM_TIMEOUT_MS, BotUpstreamError, runAgent, targetFor } from './agent';
 import { advise, availableCard, coolingSeats, selectableModels, speedCard, speedTargets, traceCard } from './advisor';
 import { BotChat } from './chat';
+import { BotAttachments } from './attachments';
 import type { Harness } from './harness';
 import { applyInspection } from './monitor';
 import { addMessage, amendMessage, approvalCard, BOT_APPROVAL_MS, BotStore } from './store';
@@ -37,6 +38,8 @@ type BotServiceOptions = {
 export class BotService {
   readonly store: BotStore;
   readonly chat: BotChat;
+  private readonly attachments: BotAttachments;
+  private attachmentCleanup?: ReturnType<typeof setInterval>;
   private readonly now: () => number;
   private readonly bot: BotHost;
   private readonly writes = new Serial();
@@ -52,7 +55,9 @@ export class BotService {
     this.now = options.now ?? Date.now;
     this.bot = options.host.bot;
     this.store = new BotStore(options.path, this.now);
-    this.chat = new BotChat({ store: this.store, host: this.bot, now: this.now, snapshot: async () => this.snapshot(),
+    this.attachments = new BotAttachments(options.path, ref =>
+      this.store.current.turns.some(turn => turn.chatId === ref.chatId && turn.userId === ref.messageId), this.now);
+    this.chat = new BotChat({ store: this.store, attachments: this.attachments, host: this.bot, now: this.now, snapshot: async () => this.snapshot(),
       event: event => options.chatEvent?.(event), report: options.report, harness: options.harness,
       validate: (target, snapshot) => this.validateTarget(target, snapshot),
       write: (id, action, signal, waiting) => this.writeChat(id, action, signal, waiting),
@@ -81,12 +86,17 @@ export class BotService {
   }
 
   start() {
+    if (this.running) return;
     this.running = true;
+    const cleanup = () => void this.attachments.collect().catch(() => this.options.report?.('未能完成附件回收'));
+    cleanup();
+    this.attachmentCleanup = setInterval(cleanup, 5 * 60_000);
     this.timers();
     this.scheduleExpiration();
   }
   stop() {
     this.running = false;
+    clearInterval(this.attachmentCleanup);
     this.chat.stop();
     this.timers();
     clearTimeout(this.expiration);
@@ -155,7 +165,15 @@ export class BotService {
       case 'bot.markRead': return { botCursor: this.store.markRead(action.params.upToMessageId) };
       case 'bot.clear': return { botCursor: this.store.clear() };
       case 'bot.chat': return { botChat: await this.chat.request(action.params, requestId, owner) };
+      case 'bot.attachment': return { botAttachment: await this.attachments.request(action.params, owner ?? 'local') };
     }
+  }
+
+  async quotaDetail(accountPin: string) {
+    const snapshot = await this.snapshot();
+    const account = allowedQuotas(snapshot).find(item => item.accountPin === accountPin);
+    if (!account) throw new HostError('NOT_FOUND', '这条额度记录已不可用，请刷新后再试。');
+    return { account, capturedAt: snapshot.capturedAt };
   }
 
   private validateTarget(target: BotTarget, snapshot: Snapshot) {
@@ -175,7 +193,7 @@ export class BotService {
   }
   private async configure(patch: BotConfigPatch): Promise<BotState> {
     const targetsChanged = ['primaryModel', 'fallbackModel', 'primaryAccountPin', 'fallbackAccountPin'].some(key => Object.hasOwn(patch, key));
-    const snapshot = targetsChanged ? await this.snapshot() : this.options.current();
+    const snapshot = await this.snapshot();
     this.store.edit(data => {
       const { rules, ...fields } = patch;
       const merged = { ...data.config, ...fields, rules: { ...data.config.rules, ...rules } };

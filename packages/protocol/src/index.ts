@@ -4,4 +4,7 @@ export * from './rpc';
 export * from './crypto';
 export * from './bot';
 export * from './botChat';
+export * from './botAttachment';
+export * from './botAttachmentTransfer';
+export * from './botMarkdown';
 export * from './botSnapshot';

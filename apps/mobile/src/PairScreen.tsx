@@ -64,7 +64,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
       <View style={styles.stepsRow}>
         {[
           { icon: 'laptop' as const, title: '打开侧边栏', desc: '移动端绑定' },
-          { icon: 'qr' as const, title: '扫一次性码', desc: '60 秒安全有效' },
+          { icon: 'qr' as const, title: '扫一次性码', desc: '有效期以电脑为准' },
           { icon: 'shield' as const, title: '加密同步', desc: '仅本人可见' },
         ].map(step => (
           <View key={step.title} style={[styles.stepItem, { backgroundColor: p.surface, borderColor: p.border }]}>

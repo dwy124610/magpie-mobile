@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { base64urlnopad } from '@scure/base';
 import { gcm } from '@noble/ciphers/aes.js';
 import {
-  DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macControlSchema, macIdForKey, normalizeRelay, pairProof, parseAction, parsePairUri,
+  DEFAULT_RELAY, OTP_TTL, createPairUri, decrypt, deriveSessionKey, encrypt, macControlSchema, macIdForKey, normalizeRelay, otpHash, pairProof, parseAction, parsePairUri,
   randomId, randomSecret, relayControlSchema, relayHttp, relayTransport, rpcEventSchema, signRelayChallenge, signingPublicKey,
   snapshotPatchSchema, verifyRelayChallenge, xPublicKey,
 } from './index';
@@ -106,5 +106,15 @@ describe('cross-platform protocol', () => {
     expect(parseAction('provider.setPoolAndPolicy', changes)).toEqual({ method: 'provider.setPoolAndPolicy', params: changes });
     expect(parseAction('group.update', { groupId: 'g', strategy: 'order', intentSureThreshold: 2, rules: [], members: [] })).toBeUndefined();
     expect(parseAction('state.getNow', { raw: 'not a field' })).toBeUndefined();
+  });
+
+  test('uses a 5-minute OTP TTL while keeping legacy 60s registration valid', () => {
+    expect(OTP_TTL).toBe(300);
+    const base = { type: 'pair.registerOtp' as const, otpHash: otpHash(randomSecret()), requestId: randomId() };
+    expect(macControlSchema.safeParse({ ...base, ttlSec: OTP_TTL }).success).toBe(true);
+    expect(macControlSchema.safeParse({ ...base, ttlSec: 60 }).success).toBe(true);
+    for (const ttlSec of [0, -1, OTP_TTL + 1, 60.5]) {
+      expect(macControlSchema.safeParse({ ...base, ttlSec }).success).toBe(false);
+    }
   });
 });

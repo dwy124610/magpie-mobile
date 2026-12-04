@@ -3,7 +3,7 @@ import { bytes32, snapshotSchema, timestamp, transportId, transportQuotaSchema }
 import type { TransportInfo } from './state';
 
 export const DEFAULT_RELAY = 'wss://magpie.dwy520ryj.xin';
-export const OTP_TTL = 60;
+export const OTP_TTL = 300;
 export const MAX_ENVELOPE_BYTES = 2 * 1024 * 1024;
 export const RELAY_KEY_CLOSE = { quota_exceeded: 4008, key_required: 4009, key_invalid: 4010, key_revoked: 4011 } as const;
 export const relayKeySchema = z.string().min(8).max(128).regex(/^[!-~]+$/);
@@ -80,7 +80,7 @@ export const macControlSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: type('relay.useKey'), key: relayKeySchema }),
   z.strictObject({ type: type('mobile.authorizations'), devices: z.array(deviceAuthorization).max(100) }),
   z.strictObject({ type: type('mobile.revoke'), mobileId: transportId }),
-  z.strictObject({ type: type('pair.registerOtp'), otpHash: bytes32, ttlSec: type(OTP_TTL), requestId: transportId }),
+  z.strictObject({ type: type('pair.registerOtp'), otpHash: bytes32, ttlSec: z.number().int().min(1).max(OTP_TTL), requestId: transportId }),
   z.strictObject({ type: type('pair.accept'), mobileId: transportId, claimId: transportId, authHash: bytes32, encryptedWelcome: envelopeSchema }),
   z.strictObject({ type: type('pair.reject'), claimId: transportId }),
 ]);

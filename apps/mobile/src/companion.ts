@@ -88,9 +88,15 @@ export class Companion {
   private botMac?: string;
   private disposed = false;
   private readonly blocked = new Map<string, TransportFailure>();
+  private readonly chatEventListeners = new Set<(event: BotChatEvent) => void>();
 
   constructor(vault: Vault, private readonly random: RandomBytes = webRandom, private readonly openFrame: typeof decrypt = decrypt) {
     this.records = new CompanionVault(vault);
+  }
+
+  onBotChatEvent(listener: (event: BotChatEvent) => void): () => void {
+    this.chatEventListeners.add(listener);
+    return () => { this.chatEventListeners.delete(listener); };
   }
 
   load(): Promise<void> {
@@ -476,6 +482,9 @@ export class Companion {
         break;
       case 'bot.chat.event':
         this.store.setState({ botChatEvent: event.params });
+        for (const listener of this.chatEventListeners) {
+          try { listener(event.params); } catch { /* Isolate subscriber errors from wire processing. */ }
+        }
         break;
       case 'transport.rebindRequired':
         this.disconnect(session, null, 'rebind');

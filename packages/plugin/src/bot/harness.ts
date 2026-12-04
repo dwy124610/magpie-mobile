@@ -8,10 +8,12 @@ import { modelSafeText } from './tools';
 
 const wireId = z.string().min(1).max(100);
 const frameSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('model'), id: wireId, body: z.record(z.string(), z.unknown()) }),
+  z.strictObject({ kind: z.literal('model'), id: wireId, body: z.record(z.string(), z.unknown()), attachmentIndex: z.number().int().nonnegative().optional() }),
   z.strictObject({ kind: z.literal('tool'), id: wireId, name: z.string().max(80), input: z.unknown(), child: z.boolean() }),
   z.strictObject({ kind: z.literal('plan'), input: z.unknown() }),
   z.strictObject({ kind: z.literal('delegate'), name: z.string().max(80) }),
+  z.strictObject({ kind: z.literal('thinking'), text: z.string().max(16_000) }),
+  z.strictObject({ kind: z.literal('preamble') }),
   z.strictObject({ kind: z.literal('text'), text: z.string().max(16_000) }),
   z.strictObject({ kind: z.literal('done') }),
   z.strictObject({ kind: z.literal('failed') }),
@@ -25,13 +27,16 @@ export type HarnessInput = {
   text: string;
   tools: Tool[];
   readOnly: boolean;
+  hasAttachments?: true;
 };
 export type HarnessCallbacks = {
   signal: AbortSignal;
-  model(body: object, chunk: (frame: unknown) => void): Promise<void>;
+  model(body: object, chunk: (frame: unknown) => void, attachmentIndex?: number): Promise<void>;
   tool(name: string, input: unknown, child: boolean): Promise<unknown>;
   plan(input: unknown): void;
   delegate(name: string): void;
+  thinking?(text: string): void;
+  preamble?(): void;
   text(text: string): void;
 };
 export type Harness = (input: HarnessInput, callbacks: HarnessCallbacks) => Promise<void>;
@@ -82,7 +87,7 @@ export const runHarness: Harness = async (input, callbacks) => {
           buffer = buffer.slice(end + 1);
           switch (frame.kind) {
             case 'model':
-              void callbacks.model(frame.body, value => send({ kind: 'modelPart', id: frame.id, value }))
+              void callbacks.model(frame.body, value => send({ kind: 'modelPart', id: frame.id, value }), frame.attachmentIndex)
                 .then(() => send({ kind: 'modelEnd', id: frame.id }), error => send({ kind: 'modelError', id: frame.id,
                   error: error instanceof HostError ? modelSafeText(error.message, 280) : '模型未返回可读取的答复' }));
               break;
@@ -93,6 +98,8 @@ export const runHarness: Harness = async (input, callbacks) => {
               break;
             case 'plan': callbacks.plan(frame.input); break;
             case 'delegate': callbacks.delegate(frame.name); break;
+            case 'thinking': callbacks.thinking?.(frame.text); break;
+            case 'preamble': callbacks.preamble?.(); break;
             case 'text': callbacks.text(frame.text); break;
             case 'failed': failed = true; finished = true; break;
             case 'done': finished = true; break;

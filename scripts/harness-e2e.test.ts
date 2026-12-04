@@ -246,3 +246,76 @@ test('v1 history opens in the original conversation and a submitted write is rea
     expect(qa.fixture.actions).toHaveLength(0);
   } finally { qa.close(); }
 });
+
+test.skipIf(!existsSync(harnessPaths().jar))('streams reasoning_content, inline think tags and final markdown without requiring finish_answer', async () => {
+  const qa = newFixture();
+  qa.fixture.host.bot.complete = async (_target, payload, _timeout, stream) => {
+    const { messages } = payload as ModelInput;
+    const hasToolResult = messages.some(m => m.role === 'tool');
+    if (!hasToolResult) {
+      stream?.chunk({ choices: [{ delta: { reasoning_content: '先核对今日费用与缓存。' } }] });
+      await Bun.sleep(60);
+      stream?.chunk({ choices: [{ delta: { content: '我先查看一下今日用量数据。' } }] });
+      await Bun.sleep(60);
+      stream?.chunk({ choices: [{ delta: { tool_calls: [{ index: 0, ...call('usage-1', 'read_usage', { period: 'today' }) }] }, finish_reason: 'tool_calls' }] });
+      return;
+    }
+    stream?.chunk({ choices: [{ delta: { content: '<think>核对结果：$0.20，直接输出 Markdown。</think>### 今日用量\n- **费用**：' } }] });
+    await Bun.sleep(70);
+    stream?.chunk({ choices: [{ delta: { content: '`$0.20`\n\n```sh\nmagpie quota status\n```' }, finish_reason: 'stop' }] });
+  };
+  try {
+    const sent = await qa.request({ kind: 'send', text: '今天用了多少钱？' });
+    if (sent.kind !== 'sent') throw new Error('expected receipt');
+    await until(() => qa.service.chat.activeCount === 0, 'direct streaming reply timed out');
+    const run = qa.service.store.current.chatRuns[sent.messageId];
+    const message = qa.service.store.current.messages.find(item => item.id === sent.messageId);
+    expect(run?.state).toBe('done');
+    expect(run?.thinking).toContain('先核对今日费用与缓存');
+    expect(run?.thinking).toContain('我先查看一下今日用量数据');
+    expect(run?.thinking).toContain('核对结果：$0.20');
+    expect(run?.thinkingMs).toBeGreaterThanOrEqual(0);
+    expect(message?.text).toBe('### 今日用量\n- **费用**：`$0.20`\n\n```sh\nmagpie quota status\n```');
+    expect(message?.text).not.toContain('<think>');
+    expect(qa.events.some(event => event.kind === 'thinking' && event.thinking.includes('先核对今日费用与缓存'))).toBe(true);
+    expect(qa.events.some(event => event.kind === 'text' && event.text.includes('### 今日用量'))).toBe(true);
+  } finally { qa.close(); }
+}, 20_000);
+
+test('runs multiple chats concurrently and interrupts a stalled or same-chat task cleanly', async () => {
+  const blockers = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+  const harness: Harness = async (input, callbacks) => {
+    callbacks.thinking?.(`分析：${input.text}`);
+    const gate = Promise.withResolvers<void>();
+    blockers.set(input.id, gate);
+    await Promise.race([
+      gate.promise,
+      new Promise<never>((_, reject) => callbacks.signal.addEventListener('abort', () => reject(callbacks.signal.reason), { once: true })),
+    ]);
+    callbacks.text(`完成：${input.text}`);
+  };
+  const qa = newFixture(harness);
+  try {
+    const first = await qa.request({ kind: 'send', text: '会话一的问题' });
+    const second = await qa.request({ kind: 'send', text: '会话二的问题' });
+    if (first.kind !== 'sent' || second.kind !== 'sent') throw new Error('expected concurrent receipts');
+    expect(first.chatId).not.toBe(second.chatId);
+    await until(() => blockers.has(first.messageId) && blockers.has(second.messageId), 'both concurrent chats did not start');
+    expect(qa.service.chat.activeCount).toBe(2);
+
+    // Same-chat send with interrupt replaces the running turn cleanly without throwing CONFLICT.
+    const replaced = await qa.request({ kind: 'send', chatId: first.chatId, text: '打断后的新问题', interrupt: true });
+    if (replaced.kind !== 'sent') throw new Error('expected interrupted receipt');
+    await until(() => blockers.has(replaced.messageId), 'replacement turn did not start');
+    expect(qa.service.store.current.chatRuns[first.messageId]?.state).toBe('stopped');
+
+    blockers.get(second.messageId)?.resolve();
+    blockers.get(replaced.messageId)?.resolve();
+    await until(() => qa.service.chat.activeCount === 0, 'concurrent jobs did not settle');
+    expect(qa.service.store.current.messages.find(m => m.id === second.messageId)?.text).toBe('完成：会话二的问题');
+    expect(qa.service.store.current.messages.find(m => m.id === replaced.messageId)?.text).toBe('完成：打断后的新问题');
+  } finally {
+    for (const gate of blockers.values()) gate.resolve();
+    qa.close();
+  }
+});
