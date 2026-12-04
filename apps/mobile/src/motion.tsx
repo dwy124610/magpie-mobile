@@ -56,7 +56,8 @@ export function useSlideProgress(visible: boolean) {
 export function PageTransition({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const progress = useSlideProgress(true);
   useEffect(() => () => { if (!cachedReduced) progress.setValue(0); }, [progress]);
-  return <Animated.View style={[style, {
+  // A prepared iOS page can become visible before its native animation reconnects.
+  return <Animated.View style={[style, Platform.OS === 'ios' && cachedReduced ? { opacity: 1, transform: [{ translateY: 0 }] } : {
     opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1] }),
     transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }],
   }]}>{children}</Animated.View>;
