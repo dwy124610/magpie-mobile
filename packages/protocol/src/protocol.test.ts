@@ -2,11 +2,42 @@ import { describe, expect, test } from 'bun:test';
 import { base64urlnopad } from '@scure/base';
 import { gcm } from '@noble/ciphers/aes.js';
 import {
-  DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macIdForKey, pairProof, parseAction, parsePairUri,
-  randomId, randomSecret, signRelayChallenge, signingPublicKey, snapshotPatchSchema, verifyRelayChallenge, xPublicKey,
+  DEFAULT_RELAY, createPairUri, decrypt, deriveSessionKey, encrypt, macControlSchema, macIdForKey, normalizeRelay, pairProof, parseAction, parsePairUri,
+  randomId, randomSecret, relayControlSchema, relayHttp, relayTransport, rpcEventSchema, signRelayChallenge, signingPublicKey,
+  snapshotPatchSchema, verifyRelayChallenge, xPublicKey,
 } from './index';
 
 describe('cross-platform protocol', () => {
+  test('uses the intended relay for HTTP claim, WebSocket and pairing URI', () => {
+    const pair = { v: 1 as const, macId: randomId(), otp: randomSecret(), pub: xPublicKey(randomSecret()), name: '测试' };
+    const relays = [DEFAULT_RELAY, 'wss://relay.example.com:8443', 'ws://127.0.0.1:18787', 'ws://10.1.2.3',
+      'ws://172.31.2.3', 'ws://192.168.1.2:18787', 'ws://169.254.2.3'];
+    for (const relay of relays) {
+      const uri = createPairUri({ ...pair, relay });
+      expect(parsePairUri(uri)).toEqual({ ...pair, relay });
+      expect(new URL(uri).searchParams.has('key')).toBe(false);
+      expect(relayHttp(relay)).toBe(relay.replace(/^ws/, 'http'));
+    }
+    expect(relayTransport(DEFAULT_RELAY).kind).toBe('official');
+    expect(relayTransport(relays[1]!).kind).toBe('vps');
+    expect(relayTransport(relays[5]!).kind).toBe('lan');
+    for (const relay of ['ws://8.8.8.8', 'ws://172.32.0.1', 'ws://relay.example.com', 'ws://192.168.1.2/health',
+      'wss://relay.example.com?key=test', 'wss://user@relay.example.com']) expect(() => normalizeRelay(relay)).toThrow();
+  });
+
+  test('parses transport controls and a backward compatible snapshot patch', () => {
+    const transport = { kind: 'official' as const, host: 'magpie.dwy520ryj.xin', quota: { usedBytes: 1, quotaBytes: 2 } };
+    expect(snapshotPatchSchema.parse({ transport }).transport).toEqual(transport);
+    expect(snapshotPatchSchema.omit({ transport: true }).parse({ transport })).toEqual({});
+    expect(snapshotPatchSchema.parse({})).toEqual({});
+    const request = { type: 'relay.useKey', key: `mmk_${randomSecret()}` };
+    expect(macControlSchema.safeParse(request).success).toBe(true);
+    for (const control of [{ type: 'relay.keyRequired' }, { type: 'relay.quota', ...transport.quota }, { type: 'relay.quotaExceeded' }] as const) {
+      expect(relayControlSchema.parse(JSON.parse(JSON.stringify(control)))).toEqual(control);
+    }
+    const event = { kind: 'event', channel: randomId(), seq: 1, method: 'transport.rebindRequired', params: {} } as const;
+    expect(rpcEventSchema.parse(event)).toEqual(event);
+  });
   test('exchanges the same ciphertext as v1, including full-size snapshot payloads', () => {
     const key = crypto.getRandomValues(new Uint8Array(32));
     const sender = randomId(), target = randomId(), utf8 = new TextEncoder();

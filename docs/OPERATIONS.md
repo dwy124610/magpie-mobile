@@ -65,6 +65,26 @@ bun scripts/relay-probe.ts
 
 探针使用随机合成身份验证健康检查、Mac 和手机认证、HTTPS 配对、加密 RPC、trace 订阅和解绑。不会读本机 Magpie，不会访问模型供应商。
 
+### 自建中继
+
+使用上面的中继构建命令，按服务器架构选择 Bun 目标。将服务绑定在服务器回环地址，由 Nginx 等反向代理终止公网 TLS，并转发 `/health`、`/pair/claim` 和 `/ws/`。可参考 `packages/relay/deploy/`，将示例域名、证书和监听端口换成自己的配置。自建中继保留免 KEY 默认值。确认 `https://域名/health` 返回 `ok: true` 和 `service: "magpie-mobile-relay"` 后，在 Mac 录入对应 `wss://` origin 并测活。
+
+局域网由 Mac 插件启动内嵌中继，默认监听 18787。绑定页服务继续只监听回环地址。iOS 为私网 IPv4 配置 ATS 例外并声明本地网络用途。Android 的网络安全配置允许明文 HTTP 和 WebSocket，应用通过配对协议只接受 loopback 和约定的私网 IPv4 明文地址。当前 Android 构建的 target SDK 为 36。 [Apple ATS 例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains) · [Android 本地网络权限](https://developer.android.com/privacy-and-security/local-network-permission)
+
+### 官方 KEY 和流量
+
+`MAGPIE_RELAY_REQUIRE_KEY=1` 或 `true` 启用官方 KEY 校验及计量。默认关闭。使用 `MAGPIE_RELAY_QUOTA_DB` 指定 CLI 和服务共用的 SQLite 文件，默认是 `/var/lib/magpie-mobile-relay/quota.sqlite`。systemd 模板提供 `0700` 的持久化目录。CLI 以服务数据库及目录的授权身份执行，并给 SQLite 附属文件保留写权限。使用 `DynamicUser` 的系统上，确认 `StateDirectory` 实际挂载与属主后再运行维护命令。
+
+```sh
+magpie-mobile-relay key create --quota 10GiB --label core-testers
+magpie-mobile-relay key list
+magpie-mobile-relay key revoke <key_id>
+```
+
+`create` 在标准输出一次性返回 `keyId` 和明文 `key`。通过安全渠道将 KEY 交给对应的 Mac 用户。SQLite 只存哈希、配额、计数、状态、标签和签发时间。CLI 接受整数字节或 `KiB`、`MiB`、`GiB`。吊销后，运行中的中继在下一次状态轮询关闭该 KEY 的连接。正常重启保留已落盘的用量。
+
+用量按成功发送或入队的加密业务帧计算。配对 HTTP、认证等控制消息不计。达到配额后，该 KEY 的所有会话随即关闭。单次总量用尽后，由维护者签发新 KEY。
+
 ### 配对与会话
 
 二维码的 `otp` 是只交给配对设备的随机秘密。`/pair/claim` 的 `otp` 字段传域分离后的核销令牌，另带绑定随机移动端 ID、公钥和设备标签的证明；中继不能利用令牌替换手机公钥。Ed25519 绑定房间 ID 与中继挑战；X25519 + HKDF 和 AES-GCM 认证两端业务帧。每次连接的加密问候协商随机会话标识，RPC 采用单调序号，防止旧帧再次触发宿主操作。线上中继可以转发或拒绝数据包，但没有业务会话密钥。手机只在 SecureStore 留存配对凭证，不保存快照。

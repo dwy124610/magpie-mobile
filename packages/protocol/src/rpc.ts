@@ -115,6 +115,7 @@ export const rpcEventSchema = z.discriminatedUnion('method', [
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('state.sync'), params: stateSyncSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('transport.rebindRequired'), params: none }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.event'), params: botEventSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.chat.event'), params: botChatEventSchema }),
 ]);

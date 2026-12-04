@@ -1,9 +1,11 @@
 import type { ServerWebSocket } from 'bun';
+import { setInterval } from 'node:timers';
 import {
-  MAX_ENVELOPE_BYTES, OTP_TTL, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
+  MAX_ENVELOPE_BYTES, OTP_TTL, RELAY_KEY_CLOSE, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
   mobileAuthSchema, otpHash, pairClaimSchema, randomId, relayAccessHash, transportId, verifyRelayChallenge,
 } from '@magpie-mobile/protocol';
 import type { EncryptedEnvelope, RelayControl } from '@magpie-mobile/protocol';
+import type { QuotaDatabase } from './quota';
 
 type Socket = ServerWebSocket<Connection>;
 type Connection = {
@@ -11,6 +13,7 @@ type Connection = {
   role: 'mac' | 'mobile';
   nonce: string;
   authTimer?: ReturnType<typeof setTimeout>;
+  waitingForKey?: boolean;
   room?: Room;
   mobileId?: string;
 };
@@ -21,7 +24,20 @@ type Room = {
   mobiles: Map<string, Socket>;
   pending: Map<string, Pending>;
   otp?: { hash: string; expires: number };
+  usage?: KeyUsage;
 };
+type KeyEnd = 'quota_exceeded' | 'key_revoked';
+type KeyUsage = {
+  keyId: string;
+  usedBytes: number;
+  quotaBytes: number;
+  flushed: number;
+  reported: number;
+  reportAt: number;
+  rooms: Set<Room>;
+  ended?: KeyEnd;
+};
+const mib = 1024 ** 2;
 
 const response = (body: object, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const failed = (status: number, error: string) => response({ ok: false, error }, status);
@@ -29,8 +45,66 @@ const send = (socket: Socket, packet: RelayControl | EncryptedEnvelope) => {
   if (socket.readyState === 1) socket.send(JSON.stringify(packet));
 };
 
-export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
+export function startRelay({ hostname = '127.0.0.1', port = 8787, quota }: {
+  hostname?: string; port?: number; quota?: QuotaDatabase;
+} = {}) {
   const rooms = new Map<string, Room>();
+  const usageById = new Map<string, KeyUsage>();
+
+  function flush(usage: KeyUsage) {
+    if (usage.usedBytes === usage.flushed) return;
+    quota!.flush(usage.keyId, usage.usedBytes);
+    usage.flushed = usage.usedBytes;
+  }
+
+  function closeForKey(socket: Socket, reason: keyof typeof RELAY_KEY_CLOSE) {
+    socket.close(RELAY_KEY_CLOSE[reason], reason);
+  }
+
+  function endKey(usage: KeyUsage, reason: KeyEnd) {
+    usage.ended = reason;
+    flush(usage);
+    for (const { mac, mobiles } of usage.rooms) {
+      if (mac) {
+        if (reason === 'quota_exceeded') send(mac, { type: 'relay.quotaExceeded' });
+        closeForKey(mac, reason);
+      }
+      for (const mobile of mobiles.values()) closeForKey(mobile, reason);
+    }
+  }
+
+  function quotaFrame({ usedBytes, quotaBytes }: KeyUsage): RelayControl {
+    return { type: 'relay.quota', usedBytes, quotaBytes };
+  }
+
+  function report(usage: KeyUsage) {
+    usage.reported = usage.usedBytes;
+    usage.reportAt = Date.now() + 30_000;
+    for (const { mac } of usage.rooms) if (mac) send(mac, quotaFrame(usage));
+  }
+
+  function updateUsage(room: Room, next?: KeyUsage) {
+    const previous = room.usage;
+    if (previous === next) return;
+    if (previous) {
+      flush(previous);
+      previous.rooms.delete(room);
+      if (!previous.rooms.size) usageById.delete(previous.keyId);
+    }
+    room.usage = next;
+    next?.rooms.add(room);
+  }
+
+  function forward(room: Room, socket: Socket, envelope: EncryptedEnvelope) {
+    const usage = room.usage;
+    if (usage?.ended || socket.readyState !== 1) return;
+    const message = JSON.stringify(envelope);
+    if (socket.send(message) === 0 || !usage) return;
+    usage.usedBytes += Buffer.byteLength(message);
+    if (usage.usedBytes >= usage.quotaBytes) return endKey(usage, 'quota_exceeded');
+    if (usage.usedBytes - usage.flushed >= mib) flush(usage);
+    if (usage.usedBytes - usage.reported >= mib) report(usage);
+  }
 
   function revoke(room: Room, mobileId: string) {
     room.devices.delete(mobileId);
@@ -41,26 +115,58 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
     socket.close(1000, 'unbound');
   }
 
+  function acceptMac(socket: Socket, usage?: KeyUsage) {
+    const { macId } = socket.data;
+    const room: Room = rooms.get(macId) ?? { devices: new Map(), mobiles: new Map(), pending: new Map() };
+    const previous = room.mac;
+    updateUsage(room, usage);
+    room.mac = socket;
+    room.otp = undefined;
+    for (const pending of room.pending.values()) pending.finish();
+    socket.data.room = room;
+    rooms.set(macId, room);
+    clearTimeout(socket.data.authTimer);
+    previous?.close(1000, 'replaced');
+    send(socket, { type: 'relay.authenticated' });
+    if (usage) send(socket, quotaFrame(usage));
+    for (const [mobileId, mobile] of room.mobiles) {
+      send(mobile, { type: 'mac.presence', online: true });
+      send(socket, { type: 'mobile.presence', mobileId, online: true });
+    }
+  }
+
+  function acceptKey(socket: Socket, msg: unknown) {
+    const control = macControlSchema.safeParse(msg);
+    if (!control.success) {
+      if (msg && typeof msg === 'object' && 'type' in msg && msg.type === 'relay.useKey') closeForKey(socket, 'key_invalid');
+      return;
+    }
+    if (control.data.type !== 'relay.useKey') return;
+    const key = quota!.lookup(control.data.key);
+    if (!key || key.status === 'revoked') return closeForKey(socket, 'key_invalid');
+    if (key.usedBytes >= key.quotaBytes) return closeForKey(socket, 'quota_exceeded');
+    const usage = usageById.get(key.keyId) ?? {
+      ...key, flushed: key.usedBytes, reported: key.usedBytes, reportAt: Date.now() + 30_000, rooms: new Set<Room>(),
+    };
+    if (usage.ended) return closeForKey(socket, usage.ended);
+    usageById.set(key.keyId, usage);
+    acceptMac(socket, usage);
+  }
+
   function authenticate(socket: Socket, msg: unknown) {
     const { macId, role, nonce } = socket.data;
     if (role === 'mac') {
+      if (socket.data.waitingForKey) return acceptKey(socket, msg);
       const parsed = macAuthSchema.safeParse(msg);
       if (!parsed.success || !verifyRelayChallenge(parsed.data.publicKey, macId, nonce, parsed.data.signature)) {
         socket.close(1008, 'authentication required');
         return;
       }
-      const room: Room = rooms.get(macId) ?? { devices: new Map(), mobiles: new Map(), pending: new Map() };
-      const previous = room.mac;
-      room.mac = socket;
-      socket.data.room = room;
-      rooms.set(macId, room);
+      if (!quota) return acceptMac(socket);
+      socket.data.waitingForKey = true;
       clearTimeout(socket.data.authTimer);
-      previous?.close(1000, 'replaced');
-      send(socket, { type: 'relay.authenticated' });
-      for (const [mobileId, mobile] of room.mobiles) {
-        send(mobile, { type: 'mac.presence', online: true });
-        send(socket, { type: 'mobile.presence', mobileId, online: true });
-      }
+      socket.data.authTimer = setTimeout(() => closeForKey(socket, 'key_required'), 8_000);
+      send(socket, { type: 'relay.keyRequired' });
       return;
     }
     const parsed = mobileAuthSchema.safeParse(msg);
@@ -72,6 +178,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
       socket.close(1008, 'authentication required');
       return;
     }
+    if (room.usage?.ended) return closeForKey(socket, room.usage.ended);
     const previous = room.mobiles.get(mobileId);
     room.mobiles.set(mobileId, socket);
     socket.data.room = room;
@@ -90,7 +197,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
     if (!parsed.success) return failed(400, 'INVALID_CLAIM');
     const { macId, otp, mobileId, deviceName, mobilePubKey, proof } = parsed.data;
     const room = rooms.get(macId);
-    if (!room?.mac || room.mac.readyState !== 1) return failed(503, 'MAC_OFFLINE');
+    if (!room?.mac || room.mac.readyState !== 1 || room.usage?.ended) return failed(503, 'MAC_OFFLINE');
     const current = room.otp;
     if (!current || current.expires <= Date.now() || !equalSecret(current.hash, otpHash(otp))) return failed(409, 'INVALID_OTP');
     if (room.devices.has(mobileId) || room.devices.size >= 100) return failed(409, 'PAIR_CONFLICT');
@@ -110,7 +217,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
     return welcome ? response({ accepted: true, encryptedWelcome: welcome }) : failed(409, 'PAIR_NOT_ACCEPTED');
   }
 
-  return Bun.serve<Connection>({
+  const server = Bun.serve<Connection>({
     hostname, port, maxRequestBodySize: 4096,
     fetch(request, server) {
       const path = new URL(request.url).pathname;
@@ -143,11 +250,11 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
           const { senderId, targetId } = frame.data;
           if (role === 'mac') {
             const target = senderId === macId ? room.mobiles.get(targetId) : undefined;
-            if (target) send(target, frame.data);
-          } else if (senderId === mobileId && targetId === macId && room.mac) send(room.mac, frame.data);
+            if (target) forward(room, target, frame.data);
+          } else if (senderId === mobileId && targetId === macId && room.mac) forward(room, room.mac, frame.data);
           return;
         }
-        if (role !== 'mac') return;
+        if (role !== 'mac' || room.usage?.ended) return;
         const parsed = macControlSchema.safeParse(msg);
         if (!parsed.success) return;
         const control = parsed.data;
@@ -184,13 +291,39 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
           room.mac = undefined;
           room.otp = undefined;
           for (const pending of room.pending.values()) pending.finish();
-          for (const mobile of room.mobiles.values()) send(mobile, { type: 'mac.presence', online: false });
+          if (!room.usage?.ended) for (const mobile of room.mobiles.values()) send(mobile, { type: 'mac.presence', online: false });
         } else if (role === 'mobile' && mobileId && room.mobiles.get(mobileId) === socket) {
           room.mobiles.delete(mobileId);
           if (room.mac) send(room.mac, { type: 'mobile.presence', mobileId, online: false });
         }
-        if (!room.mac && !room.mobiles.size) rooms.delete(macId);
+        if (room.usage) flush(room.usage);
+        if (!room.mac && !room.mobiles.size) {
+          updateUsage(room);
+          rooms.delete(macId);
+        }
       },
     },
   });
+  let nextFlush = Date.now() + 2_000;
+  const quotaTimer = quota && setInterval(() => {
+    const now = Date.now();
+    for (const usage of usageById.values()) {
+      if (usage.ended) continue;
+      if (quota.status(usage.keyId) !== 'active') endKey(usage, 'key_revoked');
+      else {
+        if (now >= nextFlush) flush(usage);
+        if (now >= usage.reportAt) report(usage);
+      }
+    }
+    if (now >= nextFlush) nextFlush = now + 2_000;
+  }, 1_000);
+  return {
+    hostname: server.hostname,
+    port: server.port,
+    async stop(closeActiveConnections?: boolean) {
+      clearInterval(quotaTimer);
+      for (const usage of usageById.values()) flush(usage);
+      await server.stop(closeActiveConnections);
+    },
+  };
 }

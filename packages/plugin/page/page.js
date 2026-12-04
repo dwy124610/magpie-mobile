@@ -19,7 +19,9 @@ async function api(path, data) {
   } catch {
     throw new Error('本机服务返回了无法识别的响应。');
   }
-  if (!response.ok) throw new Error(body?.error || '操作未完成，请稍后重试。');
+  if (!response.ok && !(response.status === 409 && body?.confirm === true)) {
+    throw new Error(body?.error || '操作未完成，请稍后重试。');
+  }
   return body;
 }
 
@@ -61,9 +63,128 @@ let bindingRequest;
 let bindingReachable = false;
 let deviceListKey;
 let pair;
+let pairGeneration = 0;
 let creating = false;
 let removing;
 let unbinding = false;
+let mode = 'official';
+let draftEdited = false;
+let transportBusy = false;
+let confirmDraft;
+const modeButtons = [...$('transport-mode').querySelectorAll('button')];
+const transportFields = [...document.querySelectorAll('[data-transport]')];
+const transportInputs = ['official-key', 'vps-url', 'lan-host', 'lan-port'].map($);
+const gib = bytes => (bytes / 1024 ** 3).toFixed(1);
+
+function relayLabel(data) {
+  const { mode, host, quota } = data.transport;
+  const label = mode === 'official' ? '官方' : mode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
+  return data.connected && quota ? `${label} · 余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB` : label;
+}
+
+function routeKey({ mode, host, vpsUrl, lanPort }) {
+  return mode === 'vps' ? vpsUrl : mode === 'lan' ? `lan:${host}:${lanPort}` : 'official';
+}
+
+function renderTransport() {
+  const config = bindingState?.transport;
+  if (config) {
+    if (!draftEdited) {
+      mode = config.mode;
+      $('vps-url').value = config.vpsUrl || '';
+      $('lan-port').value = config.lanPort;
+    }
+    const select = $('lan-host');
+    const selected = draftEdited ? select.value : config.lanHost;
+    const options = config.lanHosts.length ? config.lanHosts : [''];
+    if (JSON.stringify(Array.from(select.options, option => option.value)) !== JSON.stringify(options)) {
+      select.replaceChildren(...options.map(host => new Option(host || '未发现局域网 IPv4', host)));
+    }
+    select.value = options.includes(selected) ? selected : options[0];
+    $('official-key').placeholder = config.hasOfficialKey ? '已保存 · 留空保留当前 KEY' : '输入官方 KEY';
+    const quota = config.quota;
+    $('official-quota').hidden = !bindingReachable || !bindingState.connected || !quota;
+    if (quota) {
+      $('official-usage').textContent = `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)} GiB`;
+      $('official-progress').max = quota.quotaBytes;
+      $('official-progress').value = quota.usedBytes;
+    }
+  }
+  for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  for (const field of transportFields) field.hidden = field.dataset.transport !== mode;
+  const disabled = transportBusy || !bindingReachable;
+  for (const input of [...modeButtons, ...transportInputs, $('vps-probe'), $('transport-save')]) input.disabled = disabled;
+}
+
+function editTransport() {
+  draftEdited = true;
+  feedback($('message'), 'neutral');
+  renderTransport();
+}
+
+function transportDraft() {
+  if (mode === 'official') return { mode, officialKey: $('official-key').value.trim() };
+  if (mode === 'vps') return { mode, vpsUrl: $('vps-url').value.trim() };
+  return { mode, lanHost: $('lan-host').value || undefined, lanPort: $('lan-port').valueAsNumber };
+}
+
+async function saveTransport(draft) {
+  if (!bindingReachable || transportBusy) return;
+  transportBusy = true;
+  feedback($('message'), 'neutral', '正在保存…');
+  renderTransport();
+  try {
+    const result = await api('transport', draft);
+    if (result.confirm) {
+      confirmDraft = draft;
+      feedback($('message'), 'neutral');
+      $('transport-confirm').showModal();
+      return;
+    }
+    await bindingRequest;
+    bindingState = result.status;
+    draftEdited = false;
+    $('official-key').value = '';
+    if (result.reconnected) {
+      pairGeneration++;
+      clearPair('正在等待中继连接', '连接后可生成新的二维码。');
+    }
+    feedback($('message'), 'success', '连接方式已保存', result.switched ? '请在手机上重新扫码绑定。' : '');
+    await refreshBinding();
+  } catch (error) {
+    feedback($('message'), 'danger', '保存失败', error.message);
+  } finally {
+    transportBusy = false;
+    renderTransport();
+  }
+}
+
+for (const button of modeButtons) button.addEventListener('click', () => { mode = button.dataset.mode; editTransport(); });
+for (const input of transportInputs) input.addEventListener('input', editTransport);
+$('transport-save').addEventListener('click', () => void saveTransport(transportDraft()));
+$('transport-cancel').addEventListener('click', () => $('transport-confirm').close());
+$('transport-confirm').addEventListener('close', () => { confirmDraft = undefined; $('transport-save').focus(); });
+$('transport-disconnect').addEventListener('click', () => {
+  const draft = confirmDraft;
+  $('transport-confirm').close();
+  if (draft) void saveTransport({ ...draft, confirmed: true });
+});
+$('vps-probe').addEventListener('click', async () => {
+  if (transportBusy || !bindingReachable) return;
+  transportBusy = true;
+  feedback($('message'), 'neutral', '正在测活…');
+  const draft = transportDraft();
+  renderTransport();
+  try {
+    await api('transport/probe', draft);
+    feedback($('message'), 'success', '中继测活通过');
+  } catch (error) {
+    feedback($('message'), 'danger', '测活失败', error.message);
+  } finally {
+    transportBusy = false;
+    renderTransport();
+  }
+});
 
 function pairControls(label) {
   $('refresh').textContent = label;
@@ -102,11 +223,12 @@ function updateCountdown() {
 async function createPair() {
   if (creating || !bindingReachable || !bindingState.connected) return;
   creating = true;
+  const generation = pairGeneration;
   clearPair('正在生成二维码', '请稍候。', '正在生成…');
   feedback($('pair-feedback'), 'neutral');
   try {
     const invitation = await api('pair/create', {});
-    if (!bindingReachable || !bindingState.connected) return;
+    if (!bindingReachable || !bindingState.connected || generation !== pairGeneration) return;
     pair = invitation;
     $('qr').src = pair.qr;
     $('qr').hidden = false;
@@ -175,22 +297,27 @@ async function loadBinding() {
   try {
     const data = await api('status');
     const wasOnline = bindingReachable && bindingState?.connected;
+    const routeChanged = bindingState && routeKey(data.transport) !== routeKey(bindingState.transport);
     const hasNewDevice = bindingState && data.devices.some(device => !bindingState.devices.some(prior => prior.mobileId === device.mobileId));
     bindingReachable = true;
     bindingState = data;
     $('hostname').hidden = false;
     $('hostname').textContent = data.hostname;
-    $('relay-label').textContent = data.connected ? '加密中继已连接' : '等待中继连接';
+    $('relay-label').textContent = data.connected ? `已连接 · ${relayLabel(data)}` : `等待连接 · ${relayLabel(data)}`;
     $('relay').dataset.tone = data.connected ? 'success' : 'warning';
     feedback($('binding-status'), data.connected && !data.issue ? 'success' : 'warning',
-      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || data.relay);
+      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || relayLabel(data));
+    if (routeChanged) {
+      pairGeneration++;
+      clearPair('连接方式已更新', '请使用当前中继的二维码。');
+    }
     if (!data.connected) {
       clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。');
       feedback($('pair-feedback'), 'neutral');
     } else if (pair && hasNewDevice) {
       clearPair('手机已绑定', '可在已授权移动设备中查看状态。');
       feedback($('pair-feedback'), 'success', '手机已绑定');
-    } else if (!wasOnline) {
+    } else if (!wasOnline || routeChanged) {
       void createPair();
     }
   } catch {
@@ -202,6 +329,7 @@ async function loadBinding() {
     feedback($('pair-feedback'), 'neutral');
   }
   renderDevices();
+  renderTransport();
   $('confirm-remove').disabled = !bindingReachable || unbinding;
 }
 

@@ -16,6 +16,7 @@ import { PageTransition, PulseDot } from './src/motion';
 import { nativeRandom } from './src/nativeRandom';
 import { nativeDecrypt } from './src/nativeDecrypt';
 import { PairScreen } from './src/PairScreen';
+import { describeRelay, transportNames } from './src/transportPresentation';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
 import { Quotas } from './src/screens/Quotas';
@@ -64,6 +65,7 @@ function Shell() {
   const state = useStore(companion.store, useShallow(state => ({
     loaded: state.loaded, macs: state.macs, activeMacId: state.activeMacId, status: state.status, error: state.error,
     hasSnapshot: state.snapshot !== null,
+    transport: state.snapshot?.transport, transportFailure: state.transportFailure,
     botSummary: state.snapshot?.botSummary,
     hasExpiredAccount: Boolean(state.snapshot?.quotas.some(q => q.signInStatus === 'expired')),
     hasInFlight: state.traces.inFlightCount > 0,
@@ -140,6 +142,9 @@ function Shell() {
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
+  const activeTransport = active && (online && state.transport ? state.transport : describeRelay(active.relay));
+  const exhausted = state.transportFailure === 'quota_exceeded';
+  const rebind = state.transportFailure === 'rebind';
   const confirmUnbind = async () => {
     if (unbindLock.current || !online || !unbinding || companion.store.getState().activeMacId !== unbinding) return;
     unbindLock.current = true;
@@ -184,7 +189,7 @@ function Shell() {
       }} /> : <>
       <View style={styles.panel} accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}>
         <View style={styles.top}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
+          <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}，${transportNames[activeTransport!.kind]}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
             style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
             <View style={[styles.macPill, { backgroundColor: p.surface, borderColor: p.border }]}>
               <View style={[styles.macIconWrap, { backgroundColor: state.status === 'online' ? p.successSoft : p.soft }]}>
@@ -217,9 +222,11 @@ function Shell() {
           </Activity>)}
         </View> : <View style={styles.center}>
           <EmptyIllustration kind="offline" />
-          <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : 'Mac 暂未连接'}</Label>
+          <Label size={18} weight="bold">{state.status === 'connecting' ? '正在连接 Mac' : exhausted ? '流量已用尽' : 'Mac 暂未连接'}</Label>
           <Label tone="muted" style={styles.centerText}>{state.error || (state.status === 'connecting' ? '正在建立端到端加密通道…' : '请确认 Mac 上的 Magpie 正在运行且联网正常。')}</Label>
-          {state.status !== 'connecting' ? <Button icon="refresh" label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" /> : null}
+          {state.status !== 'connecting' && (rebind
+            ? <Button icon="qr" label="重新扫码绑定" onPress={startPair} testID="mac-rebind" />
+            : <Button icon="refresh" label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" />)}
         </View>}
       </View>
       <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
@@ -264,6 +271,12 @@ function Shell() {
       </> : <>
         {state.macs.map((item, index) => {
           const selected = active.macId === item.macId;
+          const route = selected && activeTransport ? activeTransport : describeRelay(item.relay);
+          const quota = selected && online ? route.quota : undefined;
+          const remaining = quota && (Math.max(0, quota.quotaBytes - quota.usedBytes) / 1024 ** 3).toFixed(1);
+          const detail = route.kind !== 'official' ? route.host : remaining ? `余 ${remaining} GiB`
+            : selected && exhausted ? '流量已用尽' : selected && online ? '已连接' : '';
+          const relayLabel = [transportNames[route.kind], detail].filter(Boolean).join(' · ');
           return <Card key={item.macId} style={selected ? { borderColor: p.primary, backgroundColor: p.primarySoft } : undefined}>
             <View style={styles.machine}>
               <View style={[styles.machineAvatar, { backgroundColor: selected ? p.primary : p.soft }]}>
@@ -271,7 +284,7 @@ function Shell() {
               </View>
               <Pressable testID={`mac-choice-${index}`} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => void select(item.macId)} style={styles.machineChoice}>
                 <Label weight="bold">{selected ? '✓ ' : ''}{item.alias || item.hostname}</Label>
-                <Label size={12} tone="muted">{selected ? status : '已绑定 · 点击切换'}{item.magpieVersion ? ` · Magpie ${item.magpieVersion}` : ''}</Label>
+                <View testID={`mac-relay-${index}`}><Label size={12} tone="muted">{relayLabel}</Label></View>
               </Pressable>
               <Chip icon="pen" label="改备注" testID={`mac-edit-${index}`} onPress={() => { setRenaming(item.macId); setAlias(item.alias || ''); setProblem(''); }} />
             </View>

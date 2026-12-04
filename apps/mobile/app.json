@@ -12,7 +12,17 @@
       "buildNumber": "7",
       "infoPlist": {
         "CFBundleDisplayName": "Magpie",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "用于在同一 Wi-Fi 下直连你的 Mac。",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSExceptionDomains": {
+            "10.0.0.0/8": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "172.16.0.0/12": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "192.168.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true },
+            "169.254.0.0/16": { "NSExceptionAllowsInsecureHTTPLoads": true }
+          }
+        }
       }
     },
     "android": {

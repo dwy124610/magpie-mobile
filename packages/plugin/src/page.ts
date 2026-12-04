@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { equalSecret, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
+import { transportDraftSchema } from './transport';
 
 export function serveBindingPage(port: number, bridge: MobileBridge) {
   const origin = `http://127.0.0.1:${port}`;
@@ -58,6 +59,21 @@ export function serveBindingPage(port: number, bridge: MobileBridge) {
       }
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
+    if (request.method === 'POST' && ['/api/transport', '/api/transport/probe'].includes(url.pathname)) {
+      let body: unknown;
+      try { body = await request.json(); } catch { return json({ error: '连接设置格式不正确' }, 400); }
+      const parsed = transportDraftSchema.safeParse(body);
+      if (!parsed.success) return json({ error: '请检查地址、端口或 KEY 格式' }, 400);
+      try {
+        if (url.pathname === '/api/transport/probe') return json({ relay: await bridge.probeTransport(parsed.data.vpsUrl ?? '') });
+        const result = await bridge.configureTransport(parsed.data);
+        return 'confirm' in result ? json(result, 409) : json(result);
+      } catch (error) {
+        return error instanceof HostError
+          ? json({ error: error.message }, error.code === 'CONFLICT' ? 409 : error.code === 'UNAVAILABLE' ? 503 : 400)
+          : json({ error: '没有完成保存，请检查本机连接设置后重试' }, 503);
+      }
+    }
     if (url.pathname === '/api/pair/create' && request.method === 'POST') {
       try {
         const pair = await bridge.createPairing();
