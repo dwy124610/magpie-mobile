@@ -4,16 +4,18 @@
 | :--- | :--- |
 | **项目模块** | `magpie-mobile` · Bot 管家扩展 |
 | **关联文档** | `docs/bot/PRD.md`（v1.1）· `docs/bot/DESIGN.md`（v1.1）· `docs/ACCEPTANCE.md`（v1.8） |
-| **更新日期** | 2026-12-03 |
+| **更新日期** | 2026-12-04 |
 
-## 1. 验收分层与红线门禁总则
+## 1. 验收范围与基本要求
 
-| 门禁维度 | 强制准出要求 |
+| 维度 | 要求 |
 | :--- | :--- |
-| **NFR-B01　真实供应商范围** | 单供应商隔离宿主只接入获准使用的 `Command Code Plan` 账号。真实绑定、自检、问答、单账号测速与可还原的单项改配通过既定在线加密中继验收，记录前后值并还原。其他真实供应商不参与。`allowedProvider` 限制模式的宿主拒绝能力另测，见 DR-B04。 |
+| **NFR-B01　真实联调范围** | 按[统一联调范围](../INTEGRATION_SCOPE.md)，可操作 `Command Code Plan` 的模型与账号，以及 OpenAI 的 `openai/gpt-6-luna`；其他供应商及 OpenAI 其他模型只读。按任务选择所需目标，通过既定在线加密中继完成绑定、自检、问答、单账号测速及一项可还原改配，记录前后值并还原；无需两类目标各跑一套。 |
 | **NFR-B02　合成业务场景** | 独立临时宿主目录、本地中继和受控上游用于多号选择、冷却/过期、重置卡、漏签、路由组与主备故障切换。沙盒默认拒绝外网。 |
-| **NFR-B03：加密体积与脱敏门禁** | 抓包与日志核查须证明：发往 `magpie.dwy520ryj.xin` 的帧全程为 `AES-256-GCM` 密文且单包不超 `MAX_ENVELOPE_BYTES`；发往指定推理供应商的请求体不含任何明文 API Key、`logins.json` 令牌、完整邮箱或编码会话原始代码正文。 |
-| **NFR-B04　双端验收** | `bun run typecheck`、`bun test` 与 `git diff --check` 通过。iOS Simulator 与 Android Emulator 走实际入口。真实单供应商场景使用既定在线中继，合成场景使用 NFR-B02 环境。模拟器用 `orca emulator` 管理，attach 不加 `--focus`。 |
+| **NFR-B03　加密体积与脱敏** | 抓包与日志核查：发往 `magpie.dwy520ryj.xin` 的帧全程为 `AES-256-GCM` 密文且单包不超 `MAX_ENVELOPE_BYTES`；发往指定推理供应商的请求体不含明文 API Key、`logins.json` 令牌、完整邮箱或编码会话原始代码正文。 |
+| **NFR-B04　双端验收** | `bun run typecheck`、`bun test` 与 `git diff --check` 通过。iOS Simulator 与 Android Emulator 走实际入口。真实联调场景使用既定在线中继，合成场景使用 NFR-B02 环境。模拟器用 `orca emulator` 管理，attach 不加 `--focus`。 |
+
+`allowedProvider` 是可选的单供应商限制模式，只接受一个供应商标识。DR-B04 中的 `commandcode-plan` 保留为该模式的固定测试样本；真实联调授权以 NFR-B01 为准。
 
 ## 2. 单元与协议契约测试矩阵（`bun test`）
 
