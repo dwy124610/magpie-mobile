@@ -5,7 +5,7 @@ Magpie Mobile 由 Mac 插件和手机 App 组成。使用 Bot 管家需将两端
 ## Mac 端 · 安装插件
 
 1. 安装并打开 macOS 版 Magpie。终端运行 `magpie status`，确认网关正在运行。 [Magpie 官网](https://usemagpie.ai/)
-2. npm 版本可用后，在终端运行下面的命令安装或升级插件。
+2. 在终端运行下面的命令，从 npm 安装或更新移动端插件。[npm 发行版 1.1.1](https://www.npmjs.com/package/magpie-plugin-mobile/v/1.1.1)
 
    ```sh
    magpie plugin add npm:magpie-plugin-mobile
@@ -16,19 +16,19 @@ Magpie Mobile 由 Mac 插件和手机 App 组成。使用 Bot 管家需将两端
 
 ### 从本地安装包安装
 
-如果拿到发布者提供的 `magpie-plugin-mobile-1.1.0.tgz`，可把它解压到长期保留的目录，再让 Magpie 加载该目录。在仓库中也可用 `bun run plugin:pack` 生成同名安装包。
+如果拿到发布者提供的 `magpie-plugin-mobile-1.1.1.tgz`，可把它解压到长期保留的目录，再让 Magpie 加载该目录。在仓库中也可用 `bun run plugin:pack` 生成同名安装包。
 
 ```sh
-plugin_dir="$HOME/.local/share/magpie-mobile/plugin-1.1.0"
+plugin_dir="$HOME/.local/share/magpie-mobile/plugin-1.1.1"
 mkdir -p "$plugin_dir"
-tar -xzf magpie-plugin-mobile-1.1.0.tgz --strip-components 1 -C "$plugin_dir"
+tar -xzf magpie-plugin-mobile-1.1.1.tgz --strip-components 1 -C "$plugin_dir"
 magpie plugin add "$plugin_dir"
 ```
 
 ## iPhone · 通过 TestFlight 安装
 
 1. 从 App Store 安装 TestFlight。 [下载 TestFlight](https://apps.apple.com/app/testflight/id899247664)
-2. TestFlight **Core Testers** 内部组可安装 Magpie Mobile `1.1.0 (5)`。首次使用请联系发布者确认内部测试权限。
+2. TestFlight **Core Testers** 内部组可安装 Magpie Mobile `1.1.1 (6)`。首次使用请联系发布者确认内部测试权限。
 3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，点「安装」或「更新」。
 
 ## Android · 通过签名 APK 安装

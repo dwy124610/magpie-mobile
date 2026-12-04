@@ -20,14 +20,14 @@ bun test
 
 公开包名为 `magpie-plugin-mobile`。构建脚本生成独立 npm 包，将运行依赖、绑定页、第三方许可证和[安装说明](INSTALL.md)打入同一个 tarball。版本号取自 `packages/plugin/package.json`，应用版本和 npm 插件版本可以各自发行。
 
-从要发布的代码构建并预检。下面用首次发行的 `1.0.0` 举例。
+从要发布的代码构建并预检。下面以已发行的 `1.1.1` 为例。
 
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
 bun test
 bun run plugin:pack
-npm publish ./dist/npm/magpie-plugin-mobile-1.0.0.tgz --access public --dry-run
+npm publish ./dist/npm/magpie-plugin-mobile-1.1.1.tgz --access public --dry-run
 ```
 
 使用持有该 npm 包的账号登录，完成 npm 要求的浏览器授权或双重验证。后续发布前先提升 `packages/plugin/package.json` 的 `version`，然后把命令中的 tarball 文件名换成新版本。
@@ -35,13 +35,13 @@ npm publish ./dist/npm/magpie-plugin-mobile-1.0.0.tgz --access public --dry-run
 ```sh
 npm login --registry=https://registry.npmjs.org
 npm whoami --registry=https://registry.npmjs.org
-npm publish ./dist/npm/magpie-plugin-mobile-1.0.0.tgz --access public
+npm publish ./dist/npm/magpie-plugin-mobile-1.1.1.tgz --access public
 npm view magpie-plugin-mobile version --registry=https://registry.npmjs.org
 ```
 
 发行后用 `magpie plugin add npm:magpie-plugin-mobile` 验证公开安装入口，打开「移动端绑定」并检查能否生成二维码。给用户转发[安装说明](INSTALL.md)，手机端邀请或安装包由发布者另行提供。
 
-维护者可以在 App Store Connect 的 TestFlight 页面核对构建、测试组和外部审核状态。当前构建 `1.0.0 (2)` 只在 `Core Testers` 内部组开放，外部用户需等外部测试审核及邀请。 [TestFlight 管理页](https://appstoreconnect.apple.com/teams/bf1db16a-5532-469a-b1d8-d67973b82f05/apps/6842041094/testflight)
+维护者可以在 App Store Connect 的 TestFlight 页面核对构建、测试组和外部审核状态。当前构建 `1.1.1 (6)` 已在 `Core Testers` 内部组开放，外部用户需等外部测试审核及邀请。 [TestFlight 管理页](https://appstoreconnect.apple.com/teams/bf1db16a-5532-469a-b1d8-d67973b82f05/apps/6842041094/testflight)
 
 维护者可以从私有交接 Release 下载 `magpie-mobile-release.apk`，核对 SHA-256 为 `a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`，再将 APK 或可访问的链接发给 Android 用户。 [Android 签名包](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)
 
