@@ -43,7 +43,9 @@ npm view magpie-plugin-mobile version --registry=https://registry.npmjs.org
 
 维护者可以在 App Store Connect 的 TestFlight 页面核对构建、测试组和外部审核状态。当前构建 `1.1.1 (6)` 已在 `Core Testers` 内部组开放，外部用户需等外部测试审核及邀请。 [TestFlight 管理页](https://appstoreconnect.apple.com/teams/bf1db16a-5532-469a-b1d8-d67973b82f05/apps/6842041094/testflight)
 
-维护者可以从私有交接 Release 下载 `magpie-mobile-release.apk`，核对 SHA-256 为 `a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`，再将 APK 或可访问的链接发给 Android 用户。 [Android 签名包](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)
+本机与 TestFlight 对齐的 iOS 正式包是 `dist/ios/build-6.NgIJne/export/MagpieMobile.ipa`（也可走稳定链接 `dist/ios/MagpieMobile-1.1.1-6.ipa`），版本 `1.1.1 (6)`，SHA-256 `8a1780d7fdcbaba87f19f3647be47ea0555fce198078b250bf37572216923d72`。Mac 插件发行包是 `dist/npm/magpie-plugin-mobile-1.1.1.tgz`，SHA-256 `a661c3ac6d0c2a8677e3dbfa653eb45f29106192301f338e06d6c73d162db089`，公开注册表版本为 `1.1.1`。Android 签名包仍为 `1.1.0 (3)`，位于 `dist/magpie-mobile-release.apk`。
+
+维护者可以从私有交接 Release 下载较早的 `magpie-mobile-release.apk`，核对 SHA-256 为 `a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`，再将 APK 或可访问的链接发给 Android 用户。 [Android 签名包](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)
 
 ## 线上中继
 
@@ -149,5 +151,8 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 
 ### 本地产物
 
-- Android `1.0.0 (1)`：`dist/magpie-mobile-release.apk`，包含缺价显示修复。通过 `apksigner` v2/v3 和 16 KB 对齐校验，使用同一正式 keystore 更新安装到专用 AVD。SHA-256：`a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`。
-- iOS `1.0.0 (2)`：`dist/ios/build-2.7kJOUn/export/MagpieMobile.ipa`，包含缺价显示修复。沿用既有 Distribution 证书，归档签名和 IPA 完整性校验通过，确认 `ITSAppUsesNonExemptEncryption=false`。SHA-256：`1754605f5b49c379c160e94605a7fa49bae3efe8b9b2457bbc9631b378305b0c`。这是本地构建号，**未上传 TestFlight**；未申请或吊销证书。
+- iOS `1.1.1 (6)`：`dist/ios/build-6.NgIJne/export/MagpieMobile.ipa`（稳定链接 `dist/ios/MagpieMobile-1.1.1-6.ipa`）。SHA-256：`8a1780d7fdcbaba87f19f3647be47ea0555fce198078b250bf37572216923d72`。App Store Connect 回读 `VALID`、未过期，已在 `Core Testers` 内部测试。
+- Mac 插件 `1.1.1`：`dist/npm/magpie-plugin-mobile-1.1.1.tgz`。SHA-256：`a661c3ac6d0c2a8677e3dbfa653eb45f29106192301f338e06d6c73d162db089`。公开 npm `latest` 为 `1.1.1`。
+- Android `1.1.0 (3)`：`dist/magpie-mobile-release.apk`。1.1.1 源码未另发 Android `versionCode`。
+- Android `1.0.0 (1)` 交接包 SHA-256：`a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`。
+- iOS `1.0.0 (2)`：`dist/ios/build-2.7kJOUn/export/MagpieMobile.ipa`，SHA-256：`1754605f5b49c379c160e94605a7fa49bae3efe8b9b2457bbc9631b378305b0c`。这是早期本地构建号，已被 `1.1.1 (6)` 取代。

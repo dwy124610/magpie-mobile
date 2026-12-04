@@ -19,9 +19,10 @@
 - **系统与页面详细设计（DESIGN v1.8）**：[`docs/DESIGN.md`](./docs/DESIGN.md)（四包 Monorepo 架构、`magpie.dwy520ryj.xin` 自托管加密中继、`@noble` X25519 + AES-256-GCM 协议、双向 RPC 契约、逐页布局与数据源映射表及全套 UI 示例图）
 - **验收测试与交付标准（ACCEPTANCE v1.8）**：[`docs/ACCEPTANCE.md`](./docs/ACCEPTANCE.md)（正常主流程双端模拟器验收案例、UI 核查清单、`Command Code Plan` 唯一供应商红线、`magpie.dwy520ryj.xin` 线上部署及 TestFlight / APK 发行标准）
 - **iOS 发布与 TestFlight 配置参数**：[`docs/IOS_RELEASE_CONFIG.md`](./docs/IOS_RELEASE_CONFIG.md)
-- **1.0.0 发行复核与 TestFlight 实际状态**：[`docs/RELEASE_20261203.md`](./docs/RELEASE_20261203.md)
-- **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（当前分支、安装包下载、实测进度与待办）
-- **远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（从 main 接手继续验收与发布）
+- **1.1.1 性能与 TestFlight / npm 发行**：[`docs/PERFORMANCE_1.1.1.md`](./docs/PERFORMANCE_1.1.1.md)（插件 `1.1.1`、iOS `1.1.1 (6)` 已在 Core Testers 开放）
+- **1.0.0 发行复核**：[`docs/RELEASE_20261203.md`](./docs/RELEASE_20261203.md)（首次 TestFlight 上传记录）
+- **Air 接手与交接附件**：[`docs/HANDOFF_AIR.md`](./docs/HANDOFF_AIR.md)（历史交接快照、安装包下载与当时待办）
+- **远端 Agent 启动提示词**：[`docs/REMOTE_AGENT_PROMPT.md`](./docs/REMOTE_AGENT_PROMPT.md)（1.0.0 交接快照；当前发行状态以 1.1.1 文档为准）
 - **连接方式（局域网 / 自建 / 官方 KEY）**：[`docs/transport/PRD.md`](./docs/transport/PRD.md) · [`DESIGN`](./docs/transport/DESIGN.md) · [`ACCEPTANCE`](./docs/transport/ACCEPTANCE.md)
 - **视觉设计示例图集**：[`docs/mockups/`](./docs/mockups/) · 连接方式示意图 [`docs/transport/mockups/`](./docs/transport/mockups/)
 - **iOS / App Store 应用图标**：[`docs/assets/app-icon-1024.png`](./docs/assets/app-icon-1024.png)（1024×1024，无透明通道）
