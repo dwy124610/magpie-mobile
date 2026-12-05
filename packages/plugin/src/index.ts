@@ -13,6 +13,7 @@ import { TransportSettings } from './transport';
 import { createRelayAgentCatalog } from './relayAgents';
 import { createRelayDeployment } from './relayDeploy';
 import { RelaySetup } from './relaySetup';
+import { createArenaCaller } from './arena';
 
 interface Options {
   relayUrl?: string;
@@ -61,7 +62,7 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
-      }, disk, host, relayProxy?.origin);
+      }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider));
       // An open native frame can keep the previous page script after an update.
       const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)

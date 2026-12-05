@@ -10,7 +10,9 @@ import { PairCamera } from './PairCamera';
 import { describeRelay } from './transportPresentation';
 import { BadgePill, Button, Card, Field, Label, usePalette } from './ui';
 
-export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void }) {
+export function PairScreen({ initialLink, onBind, onCancel, onArena }: {
+  initialLink: string; onBind: (uri: string) => Promise<void>; onCancel?: () => void; onArena?: () => void;
+}) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -126,6 +128,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
         </View>
       </Card>
       {onCancel ? <Button label="返回" variant="ghost" onPress={onCancel} disabled={working} /> : null}
+      {onArena ? <Button icon="sparkles" label="打开晋级场" variant="ghost" onPress={onArena} disabled={working} testID="pair-open-arena" /> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
 }

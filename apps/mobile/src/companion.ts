@@ -183,6 +183,12 @@ export class Companion {
     return this.request(session, method, params, requestId);
   };
 
+  async runArena(macId: string, params: ActionParams<'arena.request'>) {
+    const session = this.session;
+    if (session?.phase !== 'online' || session.macId !== macId) throw new Error(sessionEnded);
+    return (await this.request(session, 'arena.request', params)).arena;
+  }
+
   unbind(): Promise<void> {
     const session = this.session;
     return this.serial(async () => {

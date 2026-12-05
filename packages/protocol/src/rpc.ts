@@ -4,6 +4,7 @@ import { botAttachmentRequestSchema, botAttachmentResultSchema } from './botAtta
 import { botChatEventSchema, botChatRequestSchema, botChatResultSchema } from './botChat';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
 import { quotaUsageSchema } from './quota';
+import { arenaReplySchema, arenaRequestSchema } from './arena';
 
 const none = z.strictObject({});
 const name = z.string().trim().min(1).max(80);
@@ -25,6 +26,7 @@ const botActionSchemas = {
 
 export const actionSchemas = {
   ...botActionSchemas,
+  'arena.request': arenaRequestSchema,
   'state.getNow': none,
   'trace.subscribe': none,
   'trace.unsubscribe': none,
@@ -94,6 +96,7 @@ export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
   latencyMs: z.number().min(0).optional(), errorText: z.string().max(300).optional(),
   quotaUsage: quotaUsageSchema.optional(),
+  arena: arenaReplySchema.optional(),
   ...z.object(botResultFields).partial().shape,
 }).refine(result => {
   const fields = Object.keys(result);

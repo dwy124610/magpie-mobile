@@ -13,10 +13,11 @@ import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
 import { lanHosts, lanUnavailable, probeVps, startLanRelay, TransportSettings } from './transport';
 import type { TransportDraft, TransportRoute } from './transport';
+import type { createArenaCaller } from './arena';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 const keyIssues = {
@@ -60,7 +61,8 @@ export class MobileBridge {
   private readonly settings: TransportSettings;
 
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
-    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {
+    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
+    private readonly arena?: ReturnType<typeof createArenaCaller>) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     if (host.bot) try {
@@ -382,6 +384,19 @@ export class MobileBridge {
     const action = parseAction(method, params);
     if (!action) {
       this.reply(mobileId, existing, id, { error: { code: 'BAD_REQUEST', message: '操作参数不正确' } });
+      return;
+    }
+    if (action.method === 'arena.request') {
+      if (!this.arena || (existing.arenaPending ?? 0) >= 4) {
+        this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '竞技场连接暂不可用，请稍后重试。' } });
+        return;
+      }
+      existing.arenaPending = (existing.arenaPending ?? 0) + 1;
+      void this.arena(mobileId, action.params).then(arena => {
+        this.reply(mobileId, existing, id, { result: { arena } });
+      }).catch(() => this.reply(mobileId, existing, id, { error: fallback })).finally(() => {
+        existing.arenaPending = (existing.arenaPending ?? 1) - 1;
+      });
       return;
     }
     if (isBotAction(action)) {

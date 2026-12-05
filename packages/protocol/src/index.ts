@@ -9,3 +9,4 @@ export * from './botAttachment';
 export * from './botAttachmentTransfer';
 export * from './botMarkdown';
 export * from './botSnapshot';
+export * from './arena';

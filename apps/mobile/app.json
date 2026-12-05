@@ -9,7 +9,7 @@
     "ios": {
       "bundleIdentifier": "xin.dwy520ryj.magpiemobile",
       "appleTeamId": "UUH2XCRF4Y",
-      "buildNumber": "17",
+      "buildNumber": "18",
       "infoPlist": {
         "CFBundleDisplayName": "Magpie",
         "ITSAppUsesNonExemptEncryption": false,
@@ -27,7 +27,7 @@
     },
     "android": {
       "package": "xin.dwy520ryj.magpiemobile",
-      "versionCode": 6,
+      "versionCode": 8,
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [

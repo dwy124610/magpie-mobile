@@ -17,6 +17,7 @@ import { PageTransition, PulseDot } from './src/motion';
 import { nativeRandom } from './src/nativeRandom';
 import { nativeDecrypt } from './src/nativeDecrypt';
 import { PairScreen } from './src/PairScreen';
+import { ArenaSurface } from './src/ArenaSurface';
 import { describeRelay, transportNames } from './src/transportPresentation';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
@@ -26,13 +27,15 @@ import type { ScreenProps } from './src/screenProps';
 import { BadgePill, Button, Card, Chip, Field, Label, Sheet, usePalette } from './src/ui';
 
 const options: SecureStore.SecureStoreOptions = { keychainService: 'magpie-mobile', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
-const tabs = ['控制台', '实时路由', '额度用量', '号池管理'] as const;
+const controlTabs = ['控制台', '实时路由', '额度用量', '号池管理'] as const;
+const tabs = [...controlTabs, '晋级场'] as const;
 type Tab = typeof tabs[number];
 const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
   控制台: { icon: 'dashboard', testID: 'tab-overview' },
   实时路由: { icon: 'git-branch', testID: 'tab-routing' },
   额度用量: { icon: 'pie-chart', testID: 'tab-quotas' },
   号池管理: { icon: 'users', testID: 'tab-accounts' },
+  晋级场: { icon: 'sparkles', testID: 'tab-arena' },
 };
 
 function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
@@ -44,7 +47,7 @@ const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'q
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
 const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange, routingHeader }: {
-  companion: Companion; tab: Tab; onLiveChange: (active: boolean) => void; quotaFocus?: string; onQuotaNestedChange?: (nested: boolean) => void;
+  companion: Companion; tab: typeof controlTabs[number]; onLiveChange: (active: boolean) => void; quotaFocus?: string; onQuotaNestedChange?: (nested: boolean) => void;
   routingHeader?: ReactNode;
 }) {
   const snapshot = useStore(companion.store, state => state.snapshot);
@@ -75,6 +78,9 @@ function Shell() {
   })));
   const active = state.macs.find(({ macId }) => macId === state.activeMacId);
   const [tab, setTab] = useState<Tab>('控制台');
+  const [arenaMounted, setArenaMounted] = useState(false);
+  const openArena = useCallback(() => { setArenaMounted(true); setTab('晋级场'); }, []);
+  const closeArena = useCallback(() => setTab('控制台'), []);
   const [preparedTabMacId, setPreparedTabMacId] = useState<string>();
   const [visible, setVisible] = useState(AppState.currentState !== 'background');
   const [routeLive, setRouteLive] = useState(true);
@@ -168,8 +174,9 @@ function Shell() {
       setRemoving(false);
     }
   };
+  const arenaVisible = state.loaded && !pairing && tab === '晋级场';
   const renderedTabs = active && preparedTabMacId === active.macId
-    ? tabs.filter(item => item !== '实时路由' || item === tab) : [tab];
+    ? controlTabs.filter(item => item !== '实时路由' || item === tab) : tab === '晋级场' ? [] : [tab];
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
   const { hasExpiredAccount, hasInFlight } = state;
   const alert = state.botSummary?.latestUnreadAlert;
@@ -207,17 +214,23 @@ function Shell() {
 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: p.bg }]}>
     <StatusBar style={p.bg === '#0D1523' ? 'light' : 'dark'} />
+    {arenaMounted && <View style={arenaVisible ? [styles.panel, !active && { paddingBottom: insets.bottom }] : styles.hidden}>
+      <ArenaSurface key={active?.macId || 'standalone'} companion={companion} macId={active?.macId}
+        visible={arenaVisible && visible} standalone={!active} onBack={closeArena} />
+    </View>}
     {!state.loaded ? <View style={styles.center}>
       <EmptyIllustration kind="pair" />
       <Label tone={problem ? 'danger' : 'muted'}>{problem || '正在打开 Magpie…'}</Label>
       {problem ? <Button icon="refresh" label="重试" onPress={() => { setProblem(''); void companion.load().catch(() => setProblem('无法打开本机绑定记录，请重试')); }} /> : null}
-    </View> : pairing || !active ? <PairScreen key={pairing ? `pair:${initialLink.length}` : 'first-pair'} initialLink={initialLink}
+    </View> : pairing || !active ? !arenaVisible && <PairScreen key={pairing ? `pair:${initialLink.length}` : 'first-pair'} initialLink={initialLink}
       onCancel={active ? () => { setPairing(false); setInitialLink(''); } : undefined}
+      onArena={!pairing && !active ? openArena : undefined}
       onBind={async (uri) => {
         await companion.bind(uri, modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android'));
         setPairing(false); setInitialLink(''); setTab('控制台'); setProblem('');
       }} /> : <>
-      <View style={styles.panel} accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}>
+      <View style={arenaVisible ? styles.hidden : styles.panel} accessibilityElementsHidden={botOpen || arenaVisible}
+        importantForAccessibility={botOpen || arenaVisible ? 'no-hide-descendants' : 'auto'}>
         {showShellChrome && (!online || tab !== '实时路由') && shellHeader}
         {quotaTrip && tab === '额度用量' ? <View style={styles.quotaReturn}>
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
@@ -251,7 +264,12 @@ function Shell() {
             const dotColor = item === '实时路由' ? p.primary : p.warning;
             return (
               <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
-                testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
+                testID={meta.testID} onPress={() => {
+                  setProblem(''); setQuotaTrip(undefined);
+                  if (item === '晋级场') { openArena(); return; }
+                  if (item === '实时路由' && tab !== item) setRouteLive(true);
+                  setTab(item);
+                }}
                 style={({ pressed }) => [styles.tab, activeTab && { backgroundColor: p.primarySoft }, { opacity: pressed ? 0.72 : 1 }]}>
                 <View style={styles.tabIconBox}>
                   <Icon name={meta.icon} size={22} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.1 : 1.9} />
@@ -316,6 +334,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 }, panel: { flex: 1, width: '100%', maxWidth: 650, alignSelf: 'center' }, content: { flex: 1 },
+  hidden: { display: 'none' },
   top: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   connectionBadge: { alignSelf: 'center' },
