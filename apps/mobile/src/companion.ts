@@ -195,6 +195,13 @@ export class Companion {
     });
   }
 
+  forget(macId: string): Promise<void> {
+    return this.serial(async () => {
+      await this.ensureLoaded();
+      await this.removeBinding(macId);
+    });
+  }
+
   setLive(active: boolean): void {
     if (this.disposed) return;
     this.live = active;
@@ -523,13 +530,13 @@ export class Companion {
     void request.then((result) => settle(result.ok === false || Boolean(result.errorText)), () => settle(true));
   }
 
-  private async removeBinding(macId: string, mobileId: string): Promise<void> {
+  private async removeBinding(macId: string, mobileId?: string): Promise<void> {
     const { macs, activeMacId } = this.store.getState();
     if (!macs.some((mac) => mac.macId === macId)) return;
     try {
       const record = await this.records.get(macId);
       // A queued notification must not remove credentials from a subsequent QR bind.
-      if (record && record.mobileId !== mobileId) return;
+      if (mobileId && record && record.mobileId !== mobileId) return;
       if (this.session?.macId === macId) this.disconnect(this.session, null);
       if (record) await this.records.remove(macId);
       this.blocked.delete(macId);

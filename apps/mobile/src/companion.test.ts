@@ -208,6 +208,36 @@ test('persists two bindings and selected Mac, exposing only metadata in Zustand'
   }
 });
 
+test('forgets an offline Mac locally and restores only the remaining binding', async () => {
+  const { a, b, uri, stop } = fixture();
+  const vault = new MemoryVault();
+  const phone = new Companion(vault);
+  const restored = new Companion(vault);
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    await phone.bind(uri(b), '手机');
+    await connected(phone, b);
+    phone.setForeground(false);
+    await phone.forget(b.macId);
+    expect(phone.store.getState()).toMatchObject({ status: 'offline', activeMacId: a.macId });
+    expect(b.calls).not.toContain('device.unbindSelf');
+    expect(vault.values.size).toBe(2);
+
+    await restored.load();
+    await connected(restored, a);
+    expect(restored.store.getState().macs.map(mac => mac.macId)).toEqual([a.macId]);
+    restored.setForeground(false);
+    await restored.forget(a.macId);
+    expect(restored.store.getState()).toMatchObject({ status: 'idle', activeMacId: null, macs: [] });
+    expect(vault.values.size).toBe(1);
+  } finally {
+    phone.dispose();
+    restored.dispose();
+    await stop();
+  }
+});
+
 test('requires authenticated unbind, rejects stale pending calls and selects the other Mac', async () => {
   const { a, b, uri, stop } = fixture();
   const vault = new MemoryVault();

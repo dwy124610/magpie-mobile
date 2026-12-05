@@ -19,6 +19,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const busy = useRef(false);
+  const readingCode = useRef(false);
   useEffect(() => { if (initialLink) setLink(initialLink); }, [initialLink]);
   const relayKind = useMemo(() => {
     try { return describeRelay(parsePairUri(link).relay).kind; }
@@ -28,7 +29,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   async function bind(uri: string) {
     if (busy.current || !uri.trim()) return;
     busy.current = true;
-    setScanning(false);
+    closeScanner();
     setWorking(true);
     setError('');
     try { await onBind(uri); setLink(''); }
@@ -37,8 +38,24 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
   }
   async function scan() {
     if (permission?.granted || (permission?.canAskAgain !== false && (await requestPermission()).granted)) {
+      readingCode.current = true;
       setError(''); setScanning(true);
     } else setError('相机尚未授权。你也可以粘贴配对链接完成绑定。');
+  }
+  function closeScanner() {
+    readingCode.current = false;
+    setScanning(false);
+  }
+  function acceptScannedLink(data: string) {
+    if (!readingCode.current) return;
+    try { parsePairUri(data); }
+    catch {
+      setError('请扫描 Mac「扫码绑定这台 Mac」中的配对码。');
+      return;
+    }
+    closeScanner();
+    setLink(data.trim());
+    setError('');
   }
   function acceptPastedLink(text: string) {
     if (busy.current) return;
@@ -79,11 +96,12 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
       <Card>
         {scanning ? <>
           <View style={[styles.camera, { borderColor: p.border }]}>
-            <PairCamera onRead={data => { setScanning(false); setLink(data); setError(''); }}
-              onError={() => { setScanning(false); setError('无法打开相机，请粘贴配对链接'); }} />
+            <PairCamera onRead={acceptScannedLink}
+              onError={() => { closeScanner(); setError('无法打开相机，请粘贴配对链接'); }} />
             <View pointerEvents="none" style={styles.scanFrame} />
           </View>
-          <Button label="关闭相机" variant="ghost" onPress={() => setScanning(false)} />
+          {error ? <Label tone="danger" style={styles.message}>{error}</Label> : null}
+          <Button label="关闭相机" variant="ghost" onPress={() => { closeScanner(); setError(''); }} />
         </> : <Button icon="qr" label="扫描配对二维码" disabled={working} onPress={() => void scan().catch(() => setError('无法打开相机，请粘贴配对链接'))} testID="pair-camera" />}
         {permission?.canAskAgain === false && !permission.granted ? <Button label="打开相机权限设置" variant="ghost" onPress={() => void Linking.openSettings()} /> : null}
       </Card>
@@ -95,7 +113,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
           <Label size={15} weight="bold">粘贴配对链接</Label>
         </View>
         <Field label="配对链接" value={link} onChangeText={setLink} placeholder="magpie-mobile://pair?…" secureTextEntry testID="pair-link" />
-        {error ? <Label tone="danger" style={styles.message}>{error}</Label> : null}
+        {error && !scanning ? <Label tone="danger" style={styles.message}>{error}</Label> : null}
         <View style={styles.actions}>
           <View style={{ flex: 1 }} pointerEvents={working ? 'none' : 'auto'}>
             {isPasteButtonAvailable

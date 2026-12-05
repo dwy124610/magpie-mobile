@@ -62,9 +62,17 @@ test('two phones use separate one-time codes and stay connected to the same Mac'
 
     ios.phone.reconnect();
     await until(() => android.online() && ios.online(), 'iPhone did not reconnect alongside Android');
+    const oldDevice = disk.current.pairedMobiles[0]!;
+    android.phone.setForeground(false);
+    await until(() => bridge.status().devices.some(device => device.mobileId === oldDevice.mobileId && !device.online), 'Mac did not observe Android going offline');
+    await bridge.unbind(oldDevice.mobileId);
+    expect(bridge.status().devices.map(device => device.deviceName)).toEqual(['iPhone']);
+    android.phone.setForeground(true);
+    await until(() => android.state().status === 'offline' && Boolean(android.state().error), 'The revoked Android binding could still authenticate');
+    expect((await ios.phone.run('state.getNow', {})).snapshot?.macInfo.macId).toBe(disk.current.macId);
+
     await ios.phone.unbind();
-    expect(bridge.status().devices.map(device => device.deviceName)).toEqual(['Android']);
-    expect((await android.phone.run('state.getNow', {})).snapshot?.macInfo.macId).toBe(disk.current.macId);
+    expect(bridge.status().devices).toHaveLength(0);
   } finally {
     android.phone.dispose();
     ios.phone.dispose();

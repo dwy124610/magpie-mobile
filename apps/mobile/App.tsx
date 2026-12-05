@@ -151,17 +151,18 @@ function Shell() {
   const exhausted = state.transportFailure === 'quota_exceeded';
   const rebind = state.transportFailure === 'rebind';
   const confirmUnbind = async () => {
-    if (unbindLock.current || !online || !unbinding || companion.store.getState().activeMacId !== unbinding) return;
+    if (unbindLock.current || !unbinding || companion.store.getState().activeMacId !== unbinding) return;
     unbindLock.current = true;
     setRemoving(true);
     setProblem('');
     try {
-      await companion.unbind();
+      if (online) await companion.unbind();
+      else await companion.forget(unbinding);
       setUnbinding(undefined);
       setSwitching(false);
       setTab('控制台');
     } catch {
-      setProblem('未能确认解绑。请恢复 Mac 连接后重试。');
+      setProblem(online ? '未能确认双方解绑，请重试。' : '未能移除本机的配对记录，请重试。');
     } finally {
       unbindLock.current = false;
       setRemoving(false);
@@ -265,13 +266,13 @@ function Shell() {
     </>}
     {active && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
-    {switching && active ? <Sheet title={unbinding ? '解绑此 Mac？' : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
+    {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
       onClose={() => { if (!unbindLock.current) { setSwitching(false); setRenaming(undefined); setUnbinding(undefined); setProblem(''); } }}>
       {problem ? <View accessibilityLiveRegion="polite"><Label tone="danger">{problem}</Label></View> : null}
       {unbinding === active.macId ? <>
-        <Label tone="muted">解绑「{active.alias || active.hostname}」后，再次连接需要重新扫码。</Label>
-        {!online && <Label tone="warning">请先恢复这台 Mac 的连接，再在这里解绑。</Label>}
-        <Button icon="unlink" label={removing ? '正在解绑…' : '确认解绑'} variant="danger" disabled={removing || !online}
+        <Label tone="muted">移除「{active.alias || active.hostname}」后，再次连接需要重新扫码。</Label>
+        {!online && <Label tone="warning">此操作只移除这部手机上的配对记录。要撤销 Mac 上的授权，请在 Mac 的设备绑定页解绑这部手机。</Label>}
+        <Button icon="unlink" label={removing ? '正在处理…' : online ? '确认解绑' : '从本机移除'} variant="danger" disabled={removing}
           testID="mac-unbind-confirm" onPress={() => void confirmUnbind()} />
         <Button label="取消" variant="secondary" disabled={removing} testID="mac-unbind-cancel"
           onPress={() => { setUnbinding(undefined); setProblem(''); }} />
