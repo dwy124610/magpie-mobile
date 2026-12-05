@@ -20,8 +20,11 @@ export function atomicWrite(path: string, data: string, mode = 0o600): void {
     } finally { closeSync(fd); }
     renameSync(temporary, path);
     renamed = true;
-    const dir = openSync(folder, 'r');
-    try { fsyncSync(dir); } finally { closeSync(dir); }
+    // Windows cannot fsync a directory through a Node file descriptor.
+    if (process.platform !== 'win32') {
+      const dir = openSync(folder, 'r');
+      try { fsyncSync(dir); } finally { closeSync(dir); }
+    }
   } finally {
     if (!renamed) unlinkSync(temporary);
   }

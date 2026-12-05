@@ -33,7 +33,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
     setWorking(true);
     setError('');
     try { await onBind(uri); setLink(''); }
-    catch (err) { setError(err instanceof Error ? err.message : '没有完成绑定，请刷新 Mac 上的二维码再试'); }
+    catch (err) { setError(err instanceof Error ? err.message : '没有完成绑定，请刷新电脑上的二维码再试'); }
     finally { setWorking(false); busy.current = false; }
   }
   async function scan() {
@@ -50,7 +50,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
     if (!readingCode.current) return;
     try { parsePairUri(data); }
     catch {
-      setError('请扫描 Mac「扫码绑定这台 Mac」中的配对码。');
+      setError('请扫描电脑上「移动端操控」中的配对码。');
       return;
     }
     closeScanner();
@@ -75,12 +75,12 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
         {relayKind && <View testID="pair-relay-kind" accessibilityLiveRegion="polite">
           <Label tone="primary">{relayKind === 'official' ? '将通过官方中继连接' : relayKind === 'lan' ? '将通过局域网连接' : '将通过自建中继连接'}</Label>
         </View>}
-        <Label size={26} weight="bold" style={styles.center}>连接你的 Mac</Label>
-        <Label tone="muted" size={14} style={styles.center}>在电脑的 Magpie 侧边栏打开「移动端绑定」，扫描配对二维码即可实时掌控。</Label>
+        <Label size={26} weight="bold" style={styles.center}>连接你的电脑</Label>
+        <Label tone="muted" size={14} style={styles.center}>在电脑的 Magpie 侧边栏打开「移动端操控」，扫描配对二维码即可实时掌控。</Label>
       </View>
       <View style={styles.stepsRow}>
         {[
-          { icon: 'laptop' as const, title: '打开侧边栏', desc: '移动端绑定' },
+          { icon: 'laptop' as const, title: '打开侧边栏', desc: '移动端操控' },
           { icon: 'qr' as const, title: '扫一次性码', desc: '有效期以电脑为准' },
           { icon: 'shield' as const, title: '加密同步', desc: '仅本人可见' },
         ].map(step => (
@@ -122,7 +122,7 @@ export function PairScreen({ initialLink, onBind, onCancel }: { initialLink: str
                 onPress={data => { if (data.type === 'text') acceptPastedLink(data.text); }} />
               : <Button label="从剪贴板粘贴" variant="secondary" onPress={() => void paste()} disabled={working} testID="pair-paste" />}
           </View>
-          <View style={{ flex: 1 }}><Button icon="check" label={working ? '正在绑定…' : '绑定 Mac'} onPress={() => void bind(link)} disabled={!link.trim() || working} testID="pair-submit" /></View>
+          <View style={{ flex: 1 }}><Button icon="check" label={working ? '正在绑定…' : '确认绑定'} onPress={() => void bind(link)} disabled={!link.trim() || working} testID="pair-submit" /></View>
         </View>
       </Card>
       {onCancel ? <Button label="返回" variant="ghost" onPress={onCancel} disabled={working} /> : null}

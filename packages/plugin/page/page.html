@@ -48,7 +48,7 @@
       </span>
       <div class="brand-copy">
         <strong>Magpie</strong>
-        <span id="hostname" class="brand-host" title="当前 Mac">本机服务</span>
+        <span id="hostname" class="brand-host" title="当前电脑">本机服务</span>
       </div>
     </div>
 
@@ -92,7 +92,7 @@
         <div class="topbar-title">
           <span class="chat-identity chat-avatar" aria-hidden="true"><svg class="butler-portrait"><use href="#butler-portrait"/></svg></span>
           <h1 id="view-title" tabindex="-1">设备绑定</h1>
-          <p id="view-description">扫码绑定这台 Mac，或获取 iOS / Android 手机端。</p>
+          <p id="view-description">扫码绑定这台电脑，或获取 iOS / Android 手机端。</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -122,12 +122,12 @@
       <div class="form-stack" data-panel="binding">
         <div id="binding-status" class="status-strip" role="status" data-tone="neutral">正在连接本机绑定服务…</div>
 
-        <!-- 卡片 1：扫码绑定这台 Mac -->
+        <!-- 卡片 1：扫码绑定这台电脑 -->
         <section class="card pair-card" aria-labelledby="pairing-title">
           <div class="card-head">
             <div class="card-head-title">
               <span class="kicker-pill" data-tone="primary">第 2 步 · 一次性配对码</span>
-              <h2 id="pairing-title">扫码绑定这台 Mac</h2>
+              <h2 id="pairing-title">扫码绑定这台电脑</h2>
             </div>
             <span class="card-head-hint">iOS 和 Android 可同时连接，每台手机使用一个新配对码</span>
           </div>
@@ -184,7 +184,7 @@
               <div class="inline-copy-field" id="pair-link-field" hidden>
                 <label for="pair-link">一次性配对链接</label>
                 <input id="pair-link" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="pair-link-help">
-                <small id="pair-link-help">按 ⌘C 复制，随后在手机上选择「粘贴配对链接」。</small>
+                <small id="pair-link-help">复制链接，随后在手机上选择「粘贴配对链接」。</small>
               </div>
               <div id="pair-feedback" class="banner" role="status"></div>
             </div>
@@ -232,7 +232,7 @@
                 <div class="inline-copy-field" id="dl-android-link-field" hidden>
                   <label for="dl-android-link">Android APK 下载地址</label>
                   <input id="dl-android-link" type="text" readonly autocomplete="off" spellcheck="false">
-                  <small>按 ⌘C 复制后在手机浏览器打开下载。</small>
+                  <small>复制链接后在手机浏览器打开下载。</small>
                 </div>
                 <div id="dl-android-feedback" class="banner" role="status"></div>
               </div>
@@ -276,12 +276,12 @@
                   </li>
                   <li>
                     <span class="step-num">3</span>
-                    <div><strong>接受邀请并绑定</strong><small>在邮件或 TestFlight 中接受邀请并安装 Magpie Mobile，随后扫描本页上方「一次性配对码」绑定这台 Mac。</small></div>
+                    <div><strong>接受邀请并绑定</strong><small>在邮件或 TestFlight 中接受邀请并安装 Magpie Mobile，随后扫描本页上方「一次性配对码」绑定这台电脑。</small></div>
                   </li>
                 </ol>
 
                 <div id="dl-ios-public-steps" class="dl-public-copy" hidden>
-                  <p class="dl-hint">用 iPhone 相机扫描左侧二维码即可直接打开安装页面，安装完成后扫描上方「一次性配对码」绑定这台 Mac。</p>
+                  <p class="dl-hint">用 iPhone 相机扫描左侧二维码即可直接打开安装页面，安装完成后扫描上方「一次性配对码」绑定这台电脑。</p>
                 </div>
 
                 <div class="action-row">
@@ -298,7 +298,7 @@
                 <div class="inline-copy-field" id="dl-ios-template-field" hidden>
                   <label for="dl-ios-template-input">TestFlight 邀请申请文案</label>
                   <input id="dl-ios-template-input" type="text" readonly autocomplete="off" spellcheck="false">
-                  <small>已选中申请文案，按 ⌘C 复制后发送给发布者并补充你的 Apple ID 邮箱。</small>
+                  <small>已选中申请文案，复制后发送给发布者并补充你的 Apple ID 邮箱。</small>
                 </div>
                 <div id="dl-ios-feedback" class="banner" role="status"></div>
               </div>
@@ -369,7 +369,7 @@
 
             <div class="form-row" data-transport="lan" hidden>
               <div class="form-label">
-                <label for="lan-host">Mac 局域网 IPv4</label>
+                <label for="lan-host">电脑的局域网 IPv4</label>
                 <small>与手机处于同一局域网 Wi-Fi</small>
               </div>
               <div class="form-control">
@@ -391,7 +391,7 @@
                   </div>
                 </div>
                 <ul id="lan-hint" class="transport-hint">
-                  <li>手机与 Mac 连接同一 Wi-Fi，路由器需关闭 AP 隔离。</li>
+                  <li>手机与电脑连接同一 Wi-Fi，路由器需关闭 AP 隔离。</li>
                   <li>手机绑定时关闭蜂窝，并允许访问本地网络；若防火墙弹窗请允许传入连接。</li>
                 </ul>
               </div>
@@ -651,7 +651,7 @@
       </span>
       <div class="dialog-heading">
         <h2 id="confirm-title">解绑移动设备</h2>
-        <p class="dialog-subtitle">移除该设备对这台 Mac 的远程控制授权</p>
+        <p class="dialog-subtitle">移除该设备对这台电脑 的远程控制授权</p>
       </div>
       <button type="button" id="confirm-close" class="dialog-close" aria-label="关闭">
         <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
@@ -661,10 +661,10 @@
       <div class="dialog-summary">
         <dl class="facts dialog-facts">
           <div><dt>移动设备</dt><dd id="confirm-name"></dd></div>
-          <div><dt>当前 Mac</dt><dd id="confirm-host"></dd></div>
+          <div><dt>当前电脑</dt><dd id="confirm-host"></dd></div>
         </dl>
       </div>
-      <p id="confirm-impact" class="dialog-notice">解绑后，此设备将立即断开连接。再次访问这台 Mac 时需要重新扫码配对。</p>
+      <p id="confirm-impact" class="dialog-notice">解绑后，此设备将立即断开连接。再次访问这台电脑 时需要重新扫码配对。</p>
       <div id="confirm-feedback" class="banner" role="status"></div>
     </div>
     <div class="dialog-footer">

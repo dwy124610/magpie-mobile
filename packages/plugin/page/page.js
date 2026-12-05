@@ -645,7 +645,7 @@ $('copy').addEventListener('click', async () => {
     $('pair-link-field').hidden = false;
     $('copy').querySelector('span').textContent = '选中配对链接';
     selectLink();
-    feedback($('pair-feedback'), 'warning', '无法直接写入剪贴板', '配对链接已选中，按 ⌘C 手动复制。');
+    feedback($('pair-feedback'), 'warning', '无法直接写入剪贴板', '配对链接已选中，请手动复制。');
   }
 });
 
@@ -761,7 +761,7 @@ async function copyWithFallback(text, { field, input, button, feedbackNode, succ
     field.hidden = false;
     if (buttonFallbackLabel) button.querySelector('span').textContent = buttonFallbackLabel;
     selectInput();
-    feedback(feedbackNode, 'warning', '无法直接写入剪贴板', '内容已选中，按 ⌘C 手动复制。');
+    feedback(feedbackNode, 'warning', '无法直接写入剪贴板', '内容已选中，请手动复制。');
   }
 }
 
@@ -957,7 +957,7 @@ $('confirm-remove').addEventListener('click', async () => {
 // Navigation & Deep-Link Compatibility (4 Primary Sidebar Views + Chat)
 // ============================================================================
 const views = {
-  binding: ['设备绑定', '扫码绑定这台 Mac，或获取 iOS / Android 手机端。'],
+  binding: ['设备绑定', '扫码绑定这台电脑，或获取 iOS / Android 手机端。'],
   bot: ['模型与号池', '原地搜索配置主模型、备用模型与固定账号，测连无误后统一保存。'],
   rules: ['巡检与提醒', '管理巡检开关、提醒规则与对应数值阈值。'],
   records: ['巡检记录', '按处理状态筛选检测到的告警事件与恢复记录。'],

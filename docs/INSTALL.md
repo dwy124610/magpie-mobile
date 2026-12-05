@@ -1,6 +1,6 @@
 # 安装 Magpie Mobile
 
-Magpie Mobile 由 Mac 插件和手机 App 组成。本指南适用于 Mac 插件和手机 App 1.3.0。
+Magpie Mobile 由桌面插件和手机 App 组成。本指南适用于 1.3 系列。
 
 ## Mac 端 · 安装插件
 
@@ -14,6 +14,17 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 
 3. 运行 `magpie plugin list`，确认启用的是 1.3.0。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
 4. 要从手机「号池管理」启停账号或修改备注，请在 Mac 的 Magpie 中打开 **设置 → 网络与共享 → 浏览器访问**，选择 **本机**。已为插件配置网关管理密钥的用户可跳过这一步。
+
+## Windows 端 · 安装插件
+
+1. 安装并打开 Windows 原生版 Magpie。 [Magpie 官网](https://usemagpie.ai/)
+2. 在 PowerShell 中运行以下命令。若 `magpie.exe` 未加入 PATH，使用 Windows 版 `magpie.exe` 的完整路径。
+
+```powershell
+magpie.exe plugin add npm:magpie-plugin-mobile
+```
+
+3. 从 Magpie 侧栏打开「插件 → 移动端操控」。在手机 Magpie Mobile 中点「扫描配对二维码」，扫描一次性配对码并确认绑定。手机 App 若仍显示「绑定 Mac」，也可用于绑定 Windows。
 
 ## iPhone · 通过 TestFlight 安装
 
@@ -29,15 +40,15 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 
 ## 配对
 
-在支持连接方式的插件和手机 App 中，先在 Mac 的「设备绑定 → 连接方式」选择并保存，再用手机扫描该页的二维码，或粘贴配对链接。手机会先显示中继类型，确认后点「绑定 Mac」。绑定成功后，Mac 会显示已授权设备。使用时保持 Mac 上的 Magpie 运行。
+在电脑的「设备绑定 → 连接方式」选择并保存，再用手机扫描该页的二维码，或粘贴配对链接。手机会先显示中继类型，确认后提交绑定。绑定成功后，电脑会显示已授权设备。使用时保持电脑上的 Magpie 运行。
 
-| 方式 | Mac 上的设置 |
+| 方式 | 电脑上的设置 |
 | --- | --- |
-| 官方服务器 | 默认使用 `magpie.dwy520ryj.xin`。发布者启用 KEY 校验后，在 Mac 填写发给你的 KEY。已保存的 KEY 留空即可保留。 |
+| 官方服务器 | 默认使用 `magpie.dwy520ryj.xin`。发布者启用 KEY 校验后，在电脑端填写发给你的 KEY。已保存的 KEY 留空即可保留。 |
 | 自建 VPS | 填写带有效 TLS 证书的 `wss://` 地址，点「测活」并保存。参见 [自建中继](OPERATIONS.md#自建中继)。 |
-| 局域网 | 选择 Mac 在同一 Wi-Fi 下的 IPv4，保存后扫码。路由器需关闭 AP 隔离，绑定时让手机使用 Wi-Fi 并允许本地网络访问。若 Mac 防火墙提示，请允许 Magpie 的入站连接。 |
+| 局域网 | 选择电脑在同一 Wi-Fi 下的 IPv4，保存后扫码。路由器需关闭 AP 隔离，绑定时让手机使用 Wi-Fi 并允许本地网络访问。若系统防火墙提示，请允许 Magpie 的入站连接。 |
 
-更换方式或中继地址后，已授权的手机需要重新扫码。官方流量用尽时，在 Mac 更新 KEY 后点手机上的「重新连接」，原绑定可以继续使用。KEY 只在 Mac 填写。一次性二维码只交给要授权的设备。
+更换方式或中继地址后，已授权的手机需要重新扫码。官方流量用尽时，在电脑端更新 KEY 后点手机上的「重新连接」，原绑定可以继续使用。KEY 只在电脑端填写。一次性二维码只交给要授权的设备。
 
 ## 重新绑定验收
 
