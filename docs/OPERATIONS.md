@@ -22,12 +22,14 @@ bun test
 
 ```sh
 bun run plugin:pack
-python3 scripts/install-local-plugin.py dist/npm/magpie-plugin-mobile-1.2.0.tgz
+package="dist/npm/magpie-plugin-mobile-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
+bun scripts/verify-plugin-package.ts "$package"
+python3 scripts/install-local-plugin.py "$package"
 ```
 
 更新脚本适用于已在 `~/.local/share/magpie-mobile/` 安装并启用的本地包。首次把注册迁到 `~/.local/share/magpie-mobile/current`，以后只原子切换该链接指向的发行目录。原有插件选项和配对数据继续使用。脚本等待新进程提供正确的页面资源，验证连接及配对状态，失败时切回之前的包。按实际打包输出替换命令里的安装包文件名。
 
-Magpie 原生侧栏的页面令牌关联注册路径。首次迁移后请打开侧栏「插件」刷新目录，再打开「移动端操控」。如果旧错误提示仍留在窗口，点一次「重试」。本机更新的最后一步是在这个侧栏入口打开设备绑定页，确认已连接和已配对设备可见。
+每次更新都在原生 Magpie 中打开侧栏「插件 → 移动端操控」。Magpie 原生侧栏的页面令牌关联注册路径，切换安装来源时旧页面可能返回 404 或提示「页面没有响应」。先回「插件」刷新目录，再进入「移动端操控」点「重试」。确认设备绑定页显示正确的中继、配对设备与本次更新入口，再切回「插件」并重新打开「移动端操控」。验收以两次打开原生页面的结果为准。
 
 ## npm 发布 Mac 插件
 
@@ -132,6 +134,7 @@ curl -fsS https://relay.example.com/health
 
 | 现象 | 检查命令或处理方式 |
 | --- | --- |
+| 浏览器打开中继域名显示 404 | 示例只开放 `/health`、`/pair/claim` 和 `/ws/`。用 `curl -fsS https://你的域名/health` 核对中继状态。 |
 | 容器未启动 | `sudo docker ps -a --filter name=magpie-manual`，再用 `sudo docker logs magpie-manual-relay` 看启动日志。 |
 | HTTPS 证书未签发 | `sudo docker logs magpie-manual-caddy`。核对 DNS 的 A/AAAA 记录、云安全组、防火墙和 80/443 的监听。 |
 | 服务器已经有 Nginx 或 Caddy | 用已有公网 HTTPS 站点转发 `/health`、`/pair/claim`、`/ws/`。中继可按上面的命令启动，在 `docker run` 里加入 `-p 127.0.0.1:8787:8787` 供宿主反向代理使用，跳过新的 Caddy 容器。Nginx 须转发 WebSocket Upgrade，参考 `packages/relay/deploy/nginx-tls.conf` 的 location。 |
