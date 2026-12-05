@@ -1,6 +1,6 @@
 # 安装 Magpie Mobile
 
-Magpie Mobile 由 Mac 插件和手机 App 组成。本指南适用于 Mac 插件和手机 App 1.2.2。
+Magpie Mobile 由 Mac 插件和手机 App 组成。本指南适用于 Mac 插件和手机 App 1.3.0。
 
 ## Mac 端 · 安装插件
 
@@ -12,18 +12,18 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 "$magpie_cli" plugin add npm:magpie-plugin-mobile
 ```
 
-3. 运行 `magpie plugin list`，确认启用的是 1.2.2。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
+3. 运行 `magpie plugin list`，确认启用的是 1.3.0。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
 4. 要从手机「号池管理」启停账号或修改备注，请在 Mac 的 Magpie 中打开 **设置 → 网络与共享 → 浏览器访问**，选择 **本机**。已为插件配置网关管理密钥的用户可跳过这一步。
 
 ## iPhone · 通过 TestFlight 安装
 
 1. 从 App Store 安装 TestFlight。 [下载 TestFlight](https://apps.apple.com/app/testflight/id899247664)
 2. 首次使用请联系发布者开通 TestFlight **Core Testers** 内部测试权限。
-3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，安装或更新至 1.2.2（15）。
+3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，安装或更新至 1.3.0（16）。
 
 ## Android · 通过签名 APK 安装
 
-1. 在 Mac 插件打开「设备绑定 → 获取手机 App → Android」，扫描下载二维码获取 1.2.2（5）签名 APK。 [直接下载 Android APK](https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk)
+1. 在 Mac 插件打开「设备绑定 → 获取手机 App → Android」，扫描下载二维码获取 1.3.0（6）签名 APK。 [直接下载 Android APK](https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk)
 2. 在 Android 手机下载 APK，从浏览器的下载列表或文件管理器打开并安装。若系统提示需要允许该应用安装来自此来源的应用，只对本次打开 APK 的浏览器或文件管理器开启该权限。
 3. 安装完成后打开 **Magpie Mobile**。已有旧版时，直接安装同一签名的新版本即可更新。
 
