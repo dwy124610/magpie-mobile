@@ -11,8 +11,7 @@ import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
 import { TransportSettings } from './transport';
 import { createRelayAgentCatalog } from './relayAgents';
-import { checkRelayHost, createRelayDeployment } from './relayDeploy';
-import { HostError } from './hostContract';
+import { createRelayDeployment } from './relayDeploy';
 import { RelaySetup } from './relaySetup';
 
 interface Options {
@@ -58,10 +57,7 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
         webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
       const host = createMagpieHost(hostOptions);
       const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),
-        createRelayDeployment(relayProxy?.origin), gatewayUrl, (address, signal) => {
-          if (allowedProvider) throw new HostError('FORBIDDEN', '此 Magpie 宿主不提供 Agent 安装');
-          return checkRelayHost(address, signal);
-        });
+        createRelayDeployment(relayProxy?.origin), gatewayUrl);
       const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),

@@ -321,9 +321,6 @@ const setupDialog = $('relay-setup');
 let setupMode = 'manual';
 let relayCatalog = { providers: [], clis: [] };
 let catalogVersion = 0;
-let reachabilityVersion = 0;
-let reachabilityTimer;
-let reachable = false;
 let relayJob;
 let relayJobTimer;
 let relayRequestBusy = false;
@@ -346,7 +343,7 @@ function renderRelaySetup() {
   $('relay-provider').disabled = !relayCatalog.providers.length || relayRequestBusy;
   $('relay-model').disabled = !provider?.models.length || relayRequestBusy;
   $('relay-cli').disabled = !relayCatalog.clis.length || relayRequestBusy;
-  $('relay-install').disabled = !reachable || !$('relay-model').value || !$('relay-cli').value || relayRequestBusy;
+  $('relay-install').disabled = !relayInput().host || !$('relay-model').value || !$('relay-cli').value || relayRequestBusy;
   $('relay-host').disabled = relayRequestBusy;
   for (const button of $('relay-setup-mode').children) button.setAttribute('aria-pressed', String(button.dataset.setupMode === setupMode));
   if (!relayJob) return;
@@ -355,7 +352,7 @@ function renderRelaySetup() {
     failed: ['danger', '安装失败'], succeeded: ['success', '安装完成'],
   };
   const [tone, label] = labels[relayJob.state];
-  $('relay-job-info').textContent = `${relayJob.cliName} · ${relayJob.providerName} · ${relayJob.modelName} · ${relayJob.host}`;
+  $('relay-job-info').textContent = `${relayJob.cliName} · ${relayJob.providerName} · ${relayJob.modelName}`;
   $('relay-job-state').dataset.tone = tone;
   if ($('relay-job-state').textContent !== label) $('relay-job-state').textContent = label;
   $('relay-install-stop').hidden = !activeRelayJob(relayJob);
@@ -376,33 +373,6 @@ function renderRelaySetup() {
     }));
     log.scrollTop = $('relay-autoscroll').checked ? log.scrollHeight : scroll;
   }
-}
-
-function checkRelayAddress(delay = 400) {
-  clearTimeout(reachabilityTimer);
-  const version = ++reachabilityVersion;
-  const input = relayInput();
-  reachable = false;
-  $('relay-check-retry').hidden = true;
-  $('relay-host').removeAttribute('aria-invalid');
-  feedback($('relay-check-feedback'), 'neutral');
-  renderRelaySetup();
-  if (!input.host || !setupDialog.open || setupMode !== 'agent' || relayJob) return;
-  reachabilityTimer = setTimeout(async () => {
-    feedback($('relay-check-feedback'), 'neutral', '正在检测 SSH 连接…');
-    try {
-      await api('relay-setup/check', input);
-      if (reachabilityVersion !== version) return;
-      reachable = true;
-      feedback($('relay-check-feedback'), 'success', '本机可达');
-    } catch (error) {
-      if (reachabilityVersion !== version) return;
-      $('relay-host').setAttribute('aria-invalid', 'true');
-      $('relay-check-retry').hidden = false;
-      feedback($('relay-check-feedback'), 'danger', '连接未通过', error.message);
-    }
-    renderRelaySetup();
-  }, delay);
 }
 
 function relayOptions(id, entries, placeholder) {
@@ -474,7 +444,7 @@ async function beginRelayInstall(input) {
   try {
     const { job } = await api('relay-setup/install', input);
     relayJob = job;
-    checkRelayAddress();
+    renderRelaySetup();
     $('relay-job-log').focus({ preventScroll: true });
   } catch (error) {
     feedback($('relay-setup-feedback'), 'danger', '无法启动安装', error.message);
@@ -507,16 +477,11 @@ $('relay-setup-open').addEventListener('click', () => {
   renderRelaySetup();
   if (relayJob) pollRelayJob();
   else void resumeRelayJob();
-  if (!relayJob && setupMode === 'agent') {
-    checkRelayAddress();
-    void loadRelayCatalog();
-  }
+  if (!relayJob && setupMode === 'agent') void loadRelayCatalog();
 });
 $('relay-setup-close').addEventListener('click', () => setupDialog.close());
 setupDialog.addEventListener('close', () => {
-  ++reachabilityVersion;
   ++catalogVersion;
-  clearTimeout(reachabilityTimer);
   clearTimeout(relayJobTimer);
 });
 $('relay-setup-mode').addEventListener('click', event => {
@@ -524,11 +489,10 @@ $('relay-setup-mode').addEventListener('click', event => {
   if (!selected || selected === setupMode) return;
   setupMode = selected;
   feedback($('relay-setup-feedback'), 'neutral');
-  checkRelayAddress();
+  renderRelaySetup();
   if (setupMode === 'agent') void loadRelayCatalog();
 });
-$('relay-host').addEventListener('input', () => checkRelayAddress());
-$('relay-check-retry').addEventListener('click', () => checkRelayAddress(0));
+$('relay-host').addEventListener('input', renderRelaySetup);
 $('relay-provider').addEventListener('change', updateRelayModels);
 $('relay-model').addEventListener('change', renderRelaySetup);
 $('relay-cli').addEventListener('change', renderRelaySetup);
@@ -554,7 +518,7 @@ $('relay-install-stop').addEventListener('click', async () => {
 $('relay-job-back').addEventListener('click', () => {
   relayJob = undefined;
   feedback($('relay-setup-feedback'), 'neutral');
-  checkRelayAddress(0);
+  renderRelaySetup();
   void loadRelayCatalog();
   $('relay-provider').focus({ preventScroll: true });
 });
@@ -574,8 +538,22 @@ $('relay-use-address').addEventListener('click', () => {
   focusRelayAddress();
 });
 $('relay-manual-back').addEventListener('click', focusRelayAddress);
-$('relay-manual-doc').addEventListener('click', () => $('relay-deploy-doc').showModal());
-$('relay-deploy-close').addEventListener('click', () => $('relay-deploy-doc').close());
+if (location.hostname === '127.0.0.1' && location.port) {
+  const command = $('relay-upload-command');
+  command.textContent = command.textContent.replace('127.0.0.1:45673', `127.0.0.1:${location.port}`);
+}
+$('relay-manual').addEventListener('click', async event => {
+  const button = event.target.closest('button[data-copy-command]');
+  if (!button) return;
+  try {
+    await navigator.clipboard.writeText($(button.dataset.copyCommand).textContent);
+    button.textContent = '已复制';
+    setTimeout(() => { button.textContent = '复制'; }, 1500);
+    feedback($('relay-setup-feedback'), 'success', '命令已复制');
+  } catch {
+    feedback($('relay-setup-feedback'), 'warning', '请选中命令后手动复制');
+  }
+});
 
 // Pairing QR
 function syncPairActions() {

@@ -7,7 +7,8 @@ import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 import { transportDraftSchema } from './transport';
-import { relayAddressSchema, relayInstallSchema, relayStopSchema, type RelaySetup } from './relaySetup';
+import { relayBundle } from './relayDeploy';
+import { relayInstallSchema, relayStopSchema, type RelaySetup } from './relaySetup';
 
 export interface AppDownloadConfig {
   apkUrl?: string;
@@ -133,6 +134,14 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       try { return new Response(await getChatScript(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } }); }
       catch { chatScript = undefined; return new Response('Unable to open chat', { status: 503, headers }); }
     }
+    if (request.method === 'GET' && url.pathname === '/magpie-mobile-relay.js') {
+      try {
+        return new Response(await relayBundle(), { headers: { ...headers, 'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="magpie-mobile-relay.js"' } });
+      } catch {
+        return new Response('中继文件暂时不可下载', { status: 503, headers });
+      }
+    }
     const suppliedOrigin = request.headers.get('origin');
     if (!url.pathname.startsWith('/api/') || (suppliedOrigin && suppliedOrigin !== 'null' && suppliedOrigin !== origin)) return new Response('Not found', { status: 404 });
     if (request.method === 'OPTIONS' && suppliedOrigin === 'null') return new Response(null, { status: 204, headers: {
@@ -228,10 +237,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
           let body: unknown;
           try { body = await readJson(request); }
           catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '安装请求格式不正确', code: 'BAD_REQUEST' }, 400); }
-          if (action === 'check') {
-            const parsed = relayAddressSchema.safeParse(body);
-            if (parsed.success) return json(await relaySetup.check(parsed.data, request.signal));
-          } else if (action === 'install') {
+          if (action === 'install') {
             const parsed = relayInstallSchema.safeParse(body);
             if (parsed.success) return json({ job: await relaySetup.start(parsed.data) }, 202);
           } else if (action === 'stop') {

@@ -686,11 +686,53 @@
         <button type="button" data-setup-mode="manual" aria-pressed="true">手动配置</button>
         <button type="button" data-setup-mode="agent" aria-pressed="false">Agent 安装</button>
       </div>
-      <ol id="relay-manual" class="relay-manual">
-        <li><strong>安装并启动 Magpie 中继</strong><small>在 VPS 上运行中继服务。</small></li>
-        <li><strong>配置 TLS 证书</strong><small>使用受系统信任且匹配域名或 IP 的证书。</small></li>
-        <li><strong>填入 wss:// 地址并保存</strong><small>插件会自动检测中继并显示延迟。</small></li>
-      </ol>
+      <section id="relay-manual" aria-label="手动部署步骤">
+        <p class="dialog-subtitle">以 Ubuntu VPS 为例。先将中继域名的 DNS 记录指向 VPS，在云安全组和系统防火墙放行 TCP 80、443。此示例使用空闲的 80、443 端口。</p>
+        <ol class="relay-manual">
+          <li>
+            <div class="relay-command-title"><strong>在 Mac 上传中继文件</strong><button type="button" class="btn-secondary" data-copy-command="relay-upload-command" aria-label="复制上传命令">复制</button></div>
+            <p>将 <code>ubuntu@203.0.113.10</code> 换成你的 SSH 用户和服务器地址，也可直接填 SSH 别名。自定义 SSH 端口时给 <code>scp</code> 加 <code>-P 端口</code>，给 <code>ssh</code> 加 <code>-p 端口</code>。</p>
+            <pre id="relay-upload-command" tabindex="0">relay_bundle=$(mktemp) &amp;&amp;
+curl --noproxy '*' -fS http://127.0.0.1:45673/magpie-mobile-relay.js -o "$relay_bundle" &amp;&amp;
+scp "$relay_bundle" ubuntu@203.0.113.10:~/magpie-mobile-relay.js &amp;&amp;
+rm -f "$relay_bundle" &amp;&amp;
+ssh ubuntu@203.0.113.10</pre>
+          </li>
+          <li>
+            <div class="relay-command-title"><strong>在 VPS 启动中继和 HTTPS 代理</strong><button type="button" class="btn-secondary" data-copy-command="relay-server-command" aria-label="复制服务器安装命令">复制</button></div>
+            <p>将 <code>relay.example.com</code> 换成你的域名。中继通过 Docker 私有网络连接 Caddy，Caddy 自动申请和续期证书。</p>
+            <pre id="relay-server-command" tabindex="0">sudo apt-get update
+sudo apt-get install -y docker.io
+sudo systemctl enable --now docker
+sudo install -D -m 0644 ~/magpie-mobile-relay.js /opt/magpie-mobile-manual/relay.js
+sudo tee /opt/magpie-mobile-manual/Caddyfile &gt;/dev/null &lt;&lt;'CADDY'
+relay.example.com {
+  @relay path /health /pair/claim /ws/*
+  handle @relay {
+    reverse_proxy magpie-manual-relay:8787
+  }
+  handle {
+    respond 404
+  }
+}
+CADDY
+sudo docker network create magpie-manual
+sudo docker run -d --name magpie-manual-relay --network magpie-manual --restart unless-stopped \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -v /opt/magpie-mobile-manual/relay.js:/app/relay.js:ro \
+  -e RELAY_HOST=0.0.0.0 oven/bun:1.3.14 bun /app/relay.js
+sudo docker run -d --name magpie-manual-caddy --network magpie-manual --restart unless-stopped \
+  -p 80:80 -p 443:443 -v magpie-manual-caddy-data:/data \
+  -v /opt/magpie-mobile-manual/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2.11-alpine</pre>
+          </li>
+          <li>
+            <div class="relay-command-title"><strong>在 Mac 验证并保存</strong><button type="button" class="btn-secondary" data-copy-command="relay-verify-command" aria-label="复制验证命令">复制</button></div>
+            <pre id="relay-verify-command" tabindex="0">curl -fsS https://relay.example.com/health</pre>
+            <p>换成你的域名。看到 <code>"ok":true</code> 和 <code>"service":"magpie-mobile-relay"</code> 后，返回填入 <code>wss://relay.example.com</code> 并保存。</p>
+            <p>证书或服务启动失败时，在 VPS 上运行 <code>sudo docker logs magpie-manual-caddy</code> 或 <code>sudo docker logs magpie-manual-relay</code>。</p>
+          </li>
+        </ol>
+      </section>
       <div id="relay-agent-form" class="relay-agent-form" hidden>
         <label for="relay-provider">供应商</label>
         <select id="relay-provider" disabled><option value="">选择供应商</option></select>
@@ -700,9 +742,9 @@
         <select id="relay-cli" disabled aria-describedby="relay-cli-help"><option value="">选择本地 CLI</option></select>
         <small id="relay-cli-help" class="dialog-subtitle">此次安装使用以上供应商和模型，通过所选 CLI 运行。</small>
         <label for="relay-host">服务器地址</label>
-        <input id="relay-host" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" placeholder="支持 IP 地址或域名" aria-describedby="relay-host-help relay-check-feedback">
-        <small class="dialog-subtitle" id="relay-host-help">请先让本机能通过已信任的 SSH 密钥登录该 VPS。安装支持 Debian、Ubuntu 和 CentOS，需 root 或免密 sudo 及公网 80/443 端口。</small>
-        <div id="relay-check-feedback" class="banner" role="status"></div>
+        <textarea id="relay-host" rows="2" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="my-vps，或 ssh -p 2222 ubuntu@203.0.113.10" aria-describedby="relay-host-help"></textarea>
+        <small class="dialog-subtitle" id="relay-host-help">可以填写 IP、域名、SSH 别名或连接说明。点安装后，Agent 会使用本机 SSH 配置和密钥尝试连接。SSH 地址与公网中继域名不同时，可以一起写在这里。请勿填写密码或私钥。</small>
+        <small class="dialog-subtitle">安装支持使用 systemd 的 Debian、Ubuntu 和 CentOS，需要 root 或免密 sudo，并开放公网 TCP 80、443。</small>
       </div>
       <section id="relay-terminal" aria-label="安装终端" hidden>
         <div class="relay-address-label">
@@ -715,11 +757,9 @@
       <div id="relay-setup-feedback" class="banner" role="status"></div>
     </div>
     <footer class="dialog-footer" id="relay-manual-actions">
-      <button type="button" class="dialog-btn-cancel" id="relay-manual-doc">查看部署文档</button>
       <button type="button" class="btn-primary" id="relay-manual-back">返回填写</button>
     </footer>
     <footer class="dialog-footer" id="relay-agent-actions" hidden>
-      <button type="button" class="dialog-btn-cancel" id="relay-check-retry" hidden>重新检测</button>
       <button type="button" class="btn-primary" id="relay-install" disabled>安装</button>
     </footer>
     <footer class="dialog-footer" id="relay-terminal-actions" hidden>
@@ -728,23 +768,6 @@
       <button type="button" class="btn-primary" id="relay-install-retry" hidden>重试安装</button>
       <button type="button" class="btn-primary" id="relay-use-address" hidden>填入中继地址</button>
     </footer>
-  </div>
-</dialog>
-
-<dialog id="relay-deploy-doc" aria-labelledby="relay-deploy-title">
-  <div class="dialog-panel">
-    <header class="dialog-header">
-      <div class="dialog-heading"><h2 id="relay-deploy-title">中继部署说明</h2></div>
-      <button type="button" class="dialog-close" id="relay-deploy-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
-    </header>
-    <div class="dialog-body">
-      <ol class="relay-manual">
-        <li>按 Magpie Mobile 的部署说明构建并安装中继。将中继服务绑定在反向代理可达的端口，默认 8787。</li>
-        <li>用 Nginx、Caddy 等反向代理终止 TLS，转发 <code>/health</code>、<code>/pair/claim</code> 和 <code>/ws/</code>。WebSocket 路由需允许协议升级。</li>
-        <li>确认服务器能提供受信任的 HTTPS 证书，再把相同主机和端口的 <code>wss://</code> 地址填回 Magpie。</li>
-      </ol>
-      <a class="btn-secondary" href="https://github.com/dwy124610/magpie-mobile/blob/main/docs/OPERATIONS.md#线上中继" target="_blank" rel="noopener noreferrer">打开仓库部署说明</a>
-    </div>
   </div>
 </dialog>
 

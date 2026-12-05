@@ -340,7 +340,7 @@ test('pairing retries with 60 seconds when an older external relay ignores longe
   }
 });
 
-test('relay setup requires a desktop session, validates input and exposes progress, stop and retry', async () => {
+test('relay setup starts the Agent with free-form SSH details, then connects, stops and retries', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'magpie-relay-setup-'));
   const disk = new IdentityStore(dir);
   const mac = { ...fixtureMac, macId: disk.current.macId };
@@ -349,27 +349,34 @@ test('relay setup requires a desktop session, validates input and exposes progre
   const origin = `http://127.0.0.1:${port}`;
   const { RelaySetup } = await import('./relaySetup');
   const { HostError } = await import('./hostContract');
-  const target = { host: 'EXAMPLE.COM', providerId: 'test', model: 'test/fixture', cliId: 'codex' } as const;
+  const target = { host: 'ssh -p 2222 ubuntu@lab-vps\n公网中继域名 example.com', providerId: 'test', model: 'test/fixture', cliId: 'codex' } as const;
+  const connection = { sshHost: 'lab-vps', sshUser: 'ubuntu', sshPort: 2222, relayHost: 'example.com' };
   const provider = { id: 'test', name: '测试供应商', models: [{ id: target.model, name: '测试模型' }] };
-  const checkedHosts: string[] = [];
+  let connections = 0;
   let deployment = 0;
   const relay = new RelaySetup(async () => ({ agents: [{ id: 'codex', name: '测试 CLI', exe: '/test' }], providers: [provider] }),
-    async (host, signal, log) => {
+    async (chosenTarget, host, signal, log) => {
+      expect(chosenTarget).toEqual(connection);
       expect(host).toBe('example.com');
       log('启动中继');
       deployment++;
       if (deployment === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
       if (deployment === 2) throw new HostError('UNAVAILABLE', 'TLS 校验失败');
       return { relay: 'wss://example.com', latencyMs: 31 };
-    }, 'http://127.0.0.1:3425', async (host) => {
-      checkedHosts.push(host);
-      if (host === '2001:db8::1') throw new HostError('UNAVAILABLE', 'SSH 登录失败');
-    }, async (agent, model, gateway, claim) => {
+    }, 'http://127.0.0.1:3425', async chosenTarget => {
+      connections++;
+      if (chosenTarget.sshUser === undefined) throw new HostError('UNAVAILABLE', 'SSH 登录失败');
+      expect(chosenTarget).toEqual(connection);
+      return 'example.com';
+    }, async (agent, model, gateway, details, connect) => {
       expect(agent.id).toBe(target.cliId);
       expect(model).toBe(target.model);
       expect(gateway).toBe('http://127.0.0.1:3425');
-      expect(claim()).toBeTrue();
-      expect(claim()).toBeFalse();
+      expect(details).toBe(target.host);
+      await expect(connect({ sshHost: 'other.example.com' })).rejects.toThrow('明确给出的 SSH 主机');
+      await expect(connect({ sshHost: 'lab-vps' })).rejects.toThrow('SSH 登录失败');
+      await connect(connection);
+      await expect(connect(connection)).rejects.toThrow('已有连接');
     });
   const page = serveBindingPage(port, bridge, 'fixture-session', undefined, relay);
   const request = (path: string, data?: unknown) => fetch(`${origin}/api/relay-setup/${path}`, {
@@ -387,17 +394,14 @@ test('relay setup requires a desktop session, validates input and exposes progre
   try {
     expect((await fetch(`${origin}/api/relay-setup/job`)).status).toBe(403);
     expect(await (await request('catalog')).json()).toEqual({ clis: [{ id: 'codex', name: '测试 CLI' }], providers: [provider] });
-    expect((await request('check', { host: '' })).status).toBe(400);
-    expect((await request('check', { host: 'https://example.com' })).status).toBe(400);
-    expect((await request('check', { host: '[2001:db8::1]' })).status).toBe(503);
-    expect(await (await request('check', { host: ' 192.0.2.1 ' })).json()).toEqual({ reachable: true });
-    expect(await (await request('check', { host: 'EXAMPLE.COM.' })).json()).toEqual({ reachable: true });
-    expect(checkedHosts).toEqual(['2001:db8::1', '192.0.2.1', 'example.com']);
+    expect((await request('check', { host: '192.0.2.1' })).status).toBe(404);
+    expect((await request('install', { ...target, host: ' ' })).status).toBe(400);
 
     expect((await request('install', { ...target, command: 'unsupported' })).status).toBe(400);
     expect((await request('install', { ...target, providerId: 'other' })).status).toBe(400);
     expect((await request('install', { ...target, model: 'test/hidden' })).status).toBe(400);
     expect((await request('install', { ...target, cliId: 'claude' })).status).toBe(403);
+    expect(connections).toBe(0);
     expect((await request('install', target)).status).toBe(202);
     const running = await waitFor('running', '启动中继');
     expect((await request('install', target)).status).toBe(409);
@@ -409,6 +413,10 @@ test('relay setup requires a desktop session, validates input and exposes progre
     await waitFor('failed', 'TLS 校验失败');
     expect((await request('install', target)).status).toBe(202);
     expect(await waitFor('succeeded')).toMatchObject({ relay: 'wss://example.com', latencyMs: 31 });
+    expect(connections).toBe(6);
+    const bundle = await fetch(`${origin}/magpie-mobile-relay.js`);
+    expect(bundle.headers.get('content-disposition')).toContain('magpie-mobile-relay.js');
+    expect(await bundle.text()).toContain('Magpie Mobile relay listening');
   } finally {
     relay.shutdown();
     await page.stop(true);

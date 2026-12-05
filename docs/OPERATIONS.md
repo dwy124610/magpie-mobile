@@ -80,7 +80,66 @@ bun scripts/relay-probe.ts
 
 ### 自建中继
 
-使用上面的中继构建命令，按服务器架构选择 Bun 目标。将服务绑定在服务器回环地址，由 Nginx 等反向代理终止公网 TLS，并转发 `/health`、`/pair/claim` 和 `/ws/`。可参考 `packages/relay/deploy/`，将示例域名、证书和监听端口换成自己的配置。自建中继保留免 KEY 默认值。确认 `https://域名/health` 返回 `ok: true` 和 `service: "magpie-mobile-relay"` 后，在 Mac 录入对应 `wss://` origin 并测活。
+#### 手动部署案例 · Ubuntu VPS + Docker + Caddy
+
+准备有 `sudo` 权限的 SSH 账号，把 `relay.example.com` 换成你的域名并将 DNS 的 `A` 记录指向 VPS 公网 IPv4。只有服务器具备可达的公网 IPv6 时才设置 `AAAA`。在云安全组和系统防火墙放行 TCP 80、443，使用 `sudo ss -ltnp` 确认端口可用。已有反向代理时，按下文把中继接入现有站点。
+
+**1. 在已运行 Magpie Mobile 插件的 Mac 上上传中继。** 本机端口默认为 `45673`。把 `ubuntu@203.0.113.10` 替换为你的 SSH 目标，也可使用 `~/.ssh/config` 中的别名。自定义 SSH 端口时使用 `scp -P 端口` 和 `ssh -p 端口`。
+
+```sh
+relay_bundle=$(mktemp) &&
+curl --noproxy '*' -fS http://127.0.0.1:45673/magpie-mobile-relay.js -o "$relay_bundle" &&
+scp "$relay_bundle" ubuntu@203.0.113.10:~/magpie-mobile-relay.js &&
+rm -f "$relay_bundle" &&
+ssh ubuntu@203.0.113.10
+```
+
+也可以从有仓库访问权限的工作区执行 `bun run --cwd packages/relay bundle`，上传 `packages/relay/dist/relay.js` 并保存为 VPS 上的 `~/magpie-mobile-relay.js`。
+
+**2. 在 VPS 上启动中继和 HTTPS 代理。** 把命令中的 `relay.example.com` 替换为你的域名。中继通过 Docker 私有网络连接代理，自建中继默认免 KEY。Caddy 会签发和续期证书，证书数据保存在 `magpie-manual-caddy-data`。
+
+```sh
+sudo apt-get update
+sudo apt-get install -y docker.io
+sudo systemctl enable --now docker
+sudo install -D -m 0644 ~/magpie-mobile-relay.js /opt/magpie-mobile-manual/relay.js
+sudo tee /opt/magpie-mobile-manual/Caddyfile >/dev/null <<'CADDY'
+relay.example.com {
+  @relay path /health /pair/claim /ws/*
+  handle @relay {
+    reverse_proxy magpie-manual-relay:8787
+  }
+  handle {
+    respond 404
+  }
+}
+CADDY
+sudo docker network create magpie-manual
+sudo docker run -d --name magpie-manual-relay --network magpie-manual --restart unless-stopped \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -v /opt/magpie-mobile-manual/relay.js:/app/relay.js:ro \
+  -e RELAY_HOST=0.0.0.0 oven/bun:1.3.14 bun /app/relay.js
+sudo docker run -d --name magpie-manual-caddy --network magpie-manual --restart unless-stopped \
+  -p 80:80 -p 443:443 -v magpie-manual-caddy-data:/data \
+  -v /opt/magpie-mobile-manual/Caddyfile:/etc/caddy/Caddyfile:ro caddy:2.11-alpine
+```
+
+**3. 在 Mac 上验证并配对。** 换成你的域名执行以下命令，确认返回 `"ok":true` 和 `"service":"magpie-mobile-relay"`。在「移动端操控 → 连接方式 → 自建 VPS」填入 `wss://relay.example.com`，保存后用手机扫描新的配对二维码。
+
+```sh
+curl -fsS https://relay.example.com/health
+```
+
+| 现象 | 检查命令或处理方式 |
+| --- | --- |
+| 容器未启动 | `sudo docker ps -a --filter name=magpie-manual`，再用 `sudo docker logs magpie-manual-relay` 看启动日志。 |
+| HTTPS 证书未签发 | `sudo docker logs magpie-manual-caddy`。核对 DNS 的 A/AAAA 记录、云安全组、防火墙和 80/443 的监听。 |
+| 服务器已经有 Nginx 或 Caddy | 用已有公网 HTTPS 站点转发 `/health`、`/pair/claim`、`/ws/`。中继可按上面的命令启动，在 `docker run` 里加入 `-p 127.0.0.1:8787:8787` 供宿主反向代理使用，跳过新的 Caddy 容器。Nginx 须转发 WebSocket Upgrade，参考 `packages/relay/deploy/nginx-tls.conf` 的 location。 |
+| 只有公网 IP | 手动部署需要客户端信任且包含该 IP 的证书。也可以使用下面的 Agent 安装，让内置安装器处理公网 IP 证书。 |
+
+#### Agent 安装
+
+在「如何配置自建中继 → Agent 安装」选择供应商、模型和本地 CLI。服务器地址可以填写 `203.0.113.10`、`my-vps`、`ssh -p 2222 ubuntu@203.0.113.10`，或补充 `公网中继域名 relay.example.com`。点击安装后，Agent 读取这些信息并使用本机 OpenSSH 配置、已信任的主机和 SSH 密钥发起连接。连接失败的原因显示在安装日志中。服务器需要 root 或免密 sudo，安装器使用 Debian、Ubuntu 或 CentOS 系统及公网 80、443。完成后可直接填入通过验证的中继地址。
 
 局域网由 Mac 插件启动内嵌中继，默认监听 18787。绑定页服务继续只监听回环地址。iOS 为私网 IPv4 配置 ATS 例外并声明本地网络用途。Android 的网络安全配置允许明文 HTTP 和 WebSocket，应用通过配对协议只接受 loopback 和约定的私网 IPv4 明文地址。当前 Android 构建的 target SDK 为 36。 [Apple ATS 例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains) · [Android 本地网络权限](https://developer.android.com/privacy-and-security/local-network-permission)
 

@@ -280,7 +280,7 @@ textarea:focus-visible,
 }
 
 /* Base Inputs */
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]), select, #relay-host {
   width: 100%;
   min-width: 0;
   height: var(--control-h);
@@ -293,8 +293,8 @@ input:not([type="checkbox"]), select {
   font-size: 13px;
   transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
 }
-input::placeholder { color: var(--text-muted); }
-input:disabled, select:disabled { opacity: 0.56; cursor: not-allowed; }
+input::placeholder, #relay-host::placeholder { color: var(--text-muted); }
+input:disabled, select:disabled, #relay-host:disabled { opacity: 0.56; cursor: not-allowed; }
 input[aria-invalid="true"] {
   border-color: var(--err) !important;
   box-shadow: 0 0 0 3px var(--err-bg);
@@ -2089,9 +2089,20 @@ body[data-view="chat"] #chat-tab { display: none; }
 #relay-setup .dialog-body { overflow: auto; }
 #relay-setup .segmented button { flex: 1; }
 .relay-manual { display: grid; gap: 10px; padding-inline-start: 24px; }
-.relay-manual li { padding-inline-start: 3px; }
-.relay-manual small { display: block; color: var(--text-secondary); }
+.relay-manual li { padding-inline-start: 3px; min-width: 0; }
+.relay-manual p { margin: 6px 0; color: var(--text-secondary); }
+.relay-command-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.relay-command-title button { flex: none; }
+.relay-manual pre {
+  margin: 6px 0;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--bg-control);
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
 .relay-agent-form { display: grid; gap: 8px; }
+#relay-host { height: auto; padding-block: 8px; resize: vertical; }
 #relay-terminal { display: grid; gap: 10px; }
 .relay-job-log {
   margin: 0;
@@ -2109,4 +2120,3 @@ body[data-view="chat"] #chat-tab { display: none; }
 .relay-job-log [data-level="error"] { color: #fca5a5; }
 .relay-autoscroll { display: flex; align-items: center; gap: 7px; font-size: 12px; }
 .relay-autoscroll input { width: auto; height: auto; }
-#relay-deploy-doc a { width: fit-content; }

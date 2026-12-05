@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { botModelIdSchema } from '@magpie-mobile/protocol';
 import { z } from 'zod';
 import { HostError } from './hostContract';
-import { checkRelayHost, relayHost } from './relayDeploy';
-import type { DeployRelay } from './relayDeploy';
+import { connectRelayTarget, type DeployRelay, type RelayTarget } from './relayDeploy';
 import { relayAgentIds, runRelayAgent } from './relayAgents';
 import type { RelayAgent, RelayCatalog } from './relayAgents';
 
-export const relayAddressSchema = z.strictObject({ host: z.string().trim().min(1).max(253) });
-export const relayInstallSchema = relayAddressSchema.extend({
+export const relayInstallSchema = z.strictObject({
+  host: z.string().trim().min(1).max(500),
   providerId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/),
   model: botModelIdSchema,
   cliId: z.enum(relayAgentIds),
@@ -32,7 +31,7 @@ export class RelaySetup {
   private controller?: AbortController;
 
   constructor(private readonly catalog: () => Promise<RelayCatalog>, private readonly deploy: DeployRelay,
-    private readonly gatewayUrl: string, private readonly checkHost = checkRelayHost, private readonly agentRun = runRelayAgent) {}
+    private readonly gatewayUrl: string, private readonly connect = connectRelayTarget, private readonly agentRun = runRelayAgent) {}
 
   async choices() {
     const { agents, providers } = await this.catalog();
@@ -40,14 +39,7 @@ export class RelaySetup {
   }
   status() { return this.job; }
 
-  async check(input: z.infer<typeof relayAddressSchema>, signal?: AbortSignal) {
-    const host = relayHost(input.host);
-    await this.checkHost(host, signal);
-    return { reachable: true };
-  }
-
   async start(input: z.infer<typeof relayInstallSchema>) {
-    const host = relayHost(input.host);
     const { agents, providers } = await this.catalog();
     if (this.controller) throw new HostError('CONFLICT', '当前已有安装任务，请等待或终止安装');
     const agent = agents.find(candidate => candidate.id === input.cliId);
@@ -56,7 +48,7 @@ export class RelaySetup {
     const model = provider?.models.find(candidate => candidate.id === input.model);
     if (!provider || !model) throw new HostError('BAD_REQUEST', '所选模型在该供应商下不可用，请重新选择');
     const controller = new AbortController();
-    const job: Job = { ...input, host, id: randomUUID(), cliName: agent.name, providerName: provider.name,
+    const job: Job = { ...input, id: randomUUID(), cliName: agent.name, providerName: provider.name,
       modelName: model.name, state: 'running', logs: [] };
     this.job = job;
     this.controller = controller;
@@ -86,23 +78,45 @@ export class RelaySetup {
     let finalState: State = 'failed';
     try {
       signal.throwIfAborted();
-      log('正在检查本机到服务器的 SSH 连接');
-      await this.checkHost(job.host, signal);
       log(`正在启动 ${agent.name}，使用 ${job.providerName} 的 ${job.modelName}`);
+      const agentSignal = AbortSignal.any([agentController.signal, signal]);
+      const request = Promise.withResolvers<{ target: RelayTarget; host: string }>();
+      let connecting = false;
       let claimed = false;
-      const request = Promise.withResolvers<void>();
-      agentTask = this.agentRun(agent, job.model, this.gatewayUrl, () => {
-        if (claimed || signal.aborted) return false;
-        claimed = true;
-        request.resolve();
-        return true;
-      }, AbortSignal.any([agentController.signal, signal]));
-      await Promise.race([request.promise, agentTask.then(() => {
-        if (!claimed) throw new HostError('UNAVAILABLE', `${agent.name} 未启动安装，请重试或更换模型`);
+      let lastConnectionError: HostError | undefined;
+      agentTask = this.agentRun(agent, job.model, this.gatewayUrl, job.host, async target => {
+        agentSignal.throwIfAborted();
+        if (connecting || claimed) throw new HostError('CONFLICT', '已有连接正在处理');
+        // The model may choose how to connect, but the user names the SSH destination.
+        const host = target.sshHost.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+        const literal = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const suffix = host.includes(':') ? '' : '|:\\d+\\b';
+        if (!host || !new RegExp(`(^|[^a-z0-9_.:%-])${literal}(?=$|[^a-z0-9_.:%-]|\\.(?![a-z0-9_.-])${suffix})`, 'i').test(job.host)) {
+          throw new HostError('BAD_REQUEST', '请使用连接说明里明确给出的 SSH 主机或别名');
+        }
+        connecting = true;
+        log(`正在按 ${agent.name} 选择的 SSH 配置连接`);
+        try {
+          const endpoint = await this.connect(target, agentSignal);
+          agentSignal.throwIfAborted();
+          claimed = true;
+          request.resolve({ target, host: endpoint });
+        } catch (error) {
+          if (error instanceof HostError) {
+            lastConnectionError = error;
+            log(error.message, 'error');
+          }
+          throw error;
+        } finally {
+          connecting = false;
+        }
+      }, agentSignal);
+      const { target, host } = await Promise.race([request.promise, agentTask.then(() => {
+        throw lastConnectionError ?? new HostError('UNAVAILABLE', `${agent.name} 未能连接服务器，请补充 SSH 主机、用户或端口后重试`);
       })]);
       signal.throwIfAborted();
       log(`${agent.name} 已调用插件的中继安装器`);
-      const result = await this.deploy(job.host, signal, log);
+      const result = await this.deploy(target, host, signal, log);
       signal.throwIfAborted();
       job.relay = result.relay;
       job.latencyMs = result.latencyMs;

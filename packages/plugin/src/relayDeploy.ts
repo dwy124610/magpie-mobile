@@ -4,7 +4,7 @@ import { clearTimeout, setTimeout } from 'node:timers';
 import { HostError } from './hostContract';
 import { probeVps } from './transport';
 
-export function relayHost(value: string) {
+function relayHost(value: string) {
   const input = value.trim().toLowerCase().normalize('NFC');
   const ip = input.startsWith('[') && input.endsWith(']') ? input.slice(1, -1) : input;
   if (!ip.includes('%') && isIP(ip)) return ip;
@@ -19,8 +19,22 @@ export function relayHost(value: string) {
 const sshArgs = [
   '/usr/bin/ssh', '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oClearAllForwardings=yes',
   '-oForwardAgent=no', '-oControlMaster=no', '-oControlPath=none', '-oConnectTimeout=5',
-  '-oServerAliveInterval=4', '-oServerAliveCountMax=2', '-oLogLevel=ERROR', '--',
+  '-oServerAliveInterval=4', '-oServerAliveCountMax=2', '-oLogLevel=ERROR',
 ];
+
+export type RelayTarget = { sshHost: string; sshUser?: string; sshPort?: number; relayHost?: string };
+
+function sshCommand(target: RelayTarget) {
+  const { sshHost, sshUser, sshPort } = target;
+  // OpenSSH expands config tokens using the destination. Accept only a literal host/alias and simple user.
+  const literal = sshHost.replace(/^\[([^\]]+)\]$/, '$1');
+  const host = /^[\p{L}\p{N}.-]+$/u.test(literal) && /[^\x00-\x7f]/.test(literal) ? relayHost(literal) : literal;
+  if ((!(isIP(host) && !host.includes('%')) && !/^[a-z0-9_][a-z0-9_.-]*$/i.test(host)) ||
+      (sshUser !== undefined && !/^[a-z0-9_][a-z0-9_.-]*$/i.test(sshUser))) {
+    throw new HostError('BAD_REQUEST', 'SSH 目标请使用独立的主机、登录用户和端口字段');
+  }
+  return [...sshArgs, ...(sshUser ? ['-l', sshUser] : []), ...(sshPort ? ['-p', String(sshPort)] : []), '--', host];
+}
 
 function sshError(detail: string) {
   if (/host key verification failed|host identification has changed|no .*host key is known/i.test(detail)) {
@@ -32,13 +46,26 @@ function sshError(detail: string) {
   return '本机无法通过 SSH 连接服务器，请检查地址、网络和 SSH 端口';
 }
 
-export async function checkRelayHost(host: string, signal?: AbortSignal) {
-  const child = Bun.spawn([...sshArgs, host, 'true'], {
+export async function connectRelayTarget(target: RelayTarget, signal: AbortSignal) {
+  const args = sshCommand(target);
+  let address = target.relayHost;
+  if (!address) {
+    // Let OpenSSH resolve HostName (including an alias) without opening an SSH connection.
+    const [exe, ...options] = args;
+    const config = Bun.spawn([exe!, '-G', ...options], { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 5_000, signal });
+    const [code, output] = await Promise.all([config.exited, new Response(config.stdout).text()]);
+    signal.throwIfAborted();
+    address = code === 0 ? /^hostname (\S+)$/m.exec(output)?.[1] : undefined;
+    if (!address) throw new HostError('BAD_REQUEST', '请提供手机连接使用的公网 IP 或域名');
+  }
+  const endpoint = relayHost(address);
+  const child = Bun.spawn([...args, 'if [ "$(id -u)" != 0 ]; then sudo -n true; fi'], {
     stdin: 'ignore', stdout: 'ignore', stderr: 'pipe', timeout: 8_000, signal,
   });
   const [code, detail] = await Promise.all([child.exited, readDiagnostic(child.stderr)]);
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   if (code !== 0) throw new HostError('UNAVAILABLE', sshError(detail));
+  return endpoint;
 }
 
 async function* chunks(stream: ReadableStream<Uint8Array>) {
@@ -103,27 +130,33 @@ async function listenSteps(stream: ReadableStream<Uint8Array>, log: (text: strin
   return failure;
 }
 
-export type DeployRelay = (host: string, signal: AbortSignal, log: (line: string) => void) =>
+export async function relayBundle() {
+  const bundled = Bun.file(new URL('../relay/relay.js', import.meta.url));
+  if (await bundled.exists()) return bundled;
+  const result = await Bun.build({
+    entrypoints: [fileURLToPath(new URL('../../relay/src/cli.ts', import.meta.url))],
+    target: 'bun', format: 'esm', env: 'disable',
+  });
+  if (!result.success || !result.outputs[0]) throw new HostError('UNAVAILABLE', '找不到插件的中继安装文件');
+  return result.outputs[0];
+}
+
+export type DeployRelay = (target: RelayTarget, publicHost: string, signal: AbortSignal, log: (line: string) => void) =>
   Promise<Awaited<ReturnType<typeof probeVps>>>;
 
 export function createRelayDeployment(proxy?: string): DeployRelay {
-  return async (host, signal, log) => {
+  return async (target, host, signal, log) => {
     log('正在连接服务器');
     // The package ships the same relay built from this repository, with no remote checkout or model-generated shell.
-    const file = Bun.file(new URL('../relay/relay.js', import.meta.url));
     const script = Bun.file(new URL('../relay/install.sh', import.meta.url));
-    const payload = await file.exists() ? file : (await Bun.build({
-      entrypoints: [fileURLToPath(new URL('../../relay/src/cli.ts', import.meta.url))],
-      target: 'bun', format: 'esm', env: 'disable',
-    })).outputs[0];
-    if (!payload) throw new HostError('UNAVAILABLE', '找不到插件的中继安装文件');
+    const payload = await relayBundle();
     const [source, installer] = await Promise.all([payload.arrayBuffer(), script.text()]);
     signal.throwIfAborted();
     const endpoint = isIP(host) === 6 ? `[${host}]` : host;
     const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
     const args = [installer, '--', endpoint, isIP(host) ? 'ip' : 'domain', String(source.byteLength)].map(quote).join(' ');
     const remote = `if [ "$(id -u)" = 0 ]; then exec bash -c ${args}; else exec sudo -n bash -c ${args}; fi`;
-    const child = Bun.spawn([...sshArgs, host, remote], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+    const child = Bun.spawn([...sshCommand(target), remote], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
     const stop = () => { try { child.stdin.end(); } catch { /* SSH already closed. */ } };
     signal.addEventListener('abort', stop, { once: true });
     const deadline = setTimeout(stop, 8 * 60_000);
