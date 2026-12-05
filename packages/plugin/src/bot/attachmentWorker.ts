@@ -27,12 +27,14 @@ async function pdf(input: Buffer) {
   const entry = join(bundled, 'legacy', 'build', 'pdf.mjs');
   const url = existsSync(entry) ? pathToFileURL(entry).href : import.meta.resolve('pdfjs-dist/legacy/build/pdf.mjs');
   const assets = resolve(fileURLToPath(url), '../../..');
+  // PDF.js requires a literal trailing slash even on Windows.
+  const assetPath = (name: string) => join(assets, name).split(sep).join('/') + '/';
   // PDF.js needs a matrix for text extraction. Rendering and native canvas are unnecessary.
   globalThis.DOMMatrix ??= DOMMatrix as unknown as typeof globalThis.DOMMatrix;
   const { getDocument }: typeof import('pdfjs-dist') = await import(url);
   const task = getDocument({ data: new Uint8Array(input), useSystemFonts: false, stopAtErrors: true,
-    cMapUrl: join(assets, 'cmaps') + sep, standardFontDataUrl: join(assets, 'standard_fonts') + sep,
-    wasmUrl: join(assets, 'wasm') + sep, iccUrl: join(assets, 'iccs') + sep, useWorkerFetch: false });
+    cMapUrl: assetPath('cmaps'), standardFontDataUrl: assetPath('standard_fonts'),
+    wasmUrl: assetPath('wasm'), iccUrl: assetPath('iccs'), useWorkerFetch: false });
   try {
     const doc = await task.promise;
     if (doc.numPages > 100) throw new TooLarge();
