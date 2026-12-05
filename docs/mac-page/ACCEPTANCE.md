@@ -26,7 +26,7 @@
 | :--- | :--- |
 | `GET /` 主题注入 | `?theme=dark`、`?theme=light`、无参数分别输出 `data-theme="dark"`、`light`、`auto`。 |
 | `GET /api/app-download`（完整配置） | 配置有效 `https://` APK URL 时，返回 `android.available = true` 与有效 `data:image/png;base64,` 二维码；iOS 默认 `mode = "testflight_invite"` 且返回官方 TestFlight 二维码与申请文案。 |
-| `GET /api/app-download`（未配置 / 非法 URL 降级） | 未配置或配置非 `https://` APK URL 时，`android.available = false`、`android.qr = null`，不抛 500。 |
+| `GET /api/app-download`（默认 / 非法 URL 降级） | 未配置时返回官方最新版 APK 下载二维码。显式设为空或配置非法 URL 时返回 `android.available = false` 和 `android.qr = null`。 |
 | `GET /api/app-download`（鉴权校验） | 缺失或错误的 `X-Magpie-Bridge` 返回 `403` 与 `SESSION_EXPIRED`。 |
 | 既有接口回归 | `/api/status`、`/api/pair/create`、`/api/device/unbind`、`/api/bot/*` 既有断言全部通过。 |
 

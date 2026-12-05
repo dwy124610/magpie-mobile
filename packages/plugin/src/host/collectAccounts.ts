@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
+import { quotaModelFamily } from '@magpie-mobile/protocol';
+import type { MagpieStateSnapshot, QuotaWindow } from '@magpie-mobile/protocol';
 import type { HostAccount, HostOptions } from './access';
 import { opaquePin } from './access';
 import { accountIdentity, array, count, isMaskedKey, iso, number, percent, ref, refs, row, str, text, unique } from './collectSafe';
@@ -258,10 +259,20 @@ export function collectQuotas(options: HostOptions, accounts: Accounts, cards: u
     const cachedLogin = user ? array(row(cachedProvider?.account).logins).map(row).find((a) => keyOf(a.user) === user) : undefined;
     const isExpired = str(login?.lapsed) !== '' || (!login && str(cachedLogin?.lapsed) !== '');
     const windows = source.flatMap((card) => {
-      const rows = array(card.windows).map(row).map((window) => ({
-        name: text(window.name) ?? '额度', usedPercent: window.text === true || window.unlimited === true || typeof window.balance === 'number' ? undefined : percent(window.used),
-        displayText: window.unlimited === true ? '不限额' : text(window.display), resetsAt: iso(window.resetsAt), aside: window.aside === true || undefined,
-      }));
+      const rows: QuotaWindow[] = array(card.windows).map(row).map((window) => {
+        const hasReading = window.text !== true && window.unlimited !== true && typeof window.balance !== 'number';
+        const usedPercent = hasReading ? percent(window.used) : undefined;
+        const limit = number(window.limit);
+        const unit = text(window.unit, 32);
+        const amount = number(window.amount);
+        const used = amount ?? (limit !== undefined && usedPercent !== undefined ? limit * usedPercent / 100 : undefined);
+        return {
+          name: text(window.name) ?? '额度', usedPercent,
+          displayText: window.unlimited === true ? '不限额' : text(window.display), resetsAt: iso(window.resetsAt), aside: window.aside === true || undefined,
+          lane: text(window.lane, 80), pool: text(window.pool, 80),
+          capacity: hasReading && unit && limit && used !== undefined ? { unit, limit, remaining: Math.max(0, limit - used) } : undefined,
+        };
+      });
       const balance = text(card.balance);
       if (!rows.length && balance) rows.push({ name: '余额', usedPercent: undefined, displayText: balance, resetsAt: undefined, aside: undefined });
       return rows;
@@ -270,7 +281,9 @@ export function collectQuotas(options: HostOptions, accounts: Accounts, cards: u
       id: str(card.id) ? opaquePin(options, `reset\0${account.pin}\0${str(card.id)}`) : undefined,
       window: ref(card.window), expiresAt: iso(card.until),
     }));
-    return { providerId: account.provider, providerName: accounts.providerName(account.provider), accountPin: account.opaquePin,
+    const families = [...new Set(account.models.map(model => quotaModelFamily(model.split('/').at(-1) ?? '')))];
+    const modelFamily = quotaModelFamily(account.provider) ?? (families.length === 1 ? families[0] : undefined);
+    return { providerId: account.provider, providerName: accounts.providerName(account.provider), accountPin: account.opaquePin, modelFamily,
       kind: account.kind, displayLabel: accounts.label(account), accountHint: accounts.hint(account), enabled: account.on, weight: accounts.weight(account),
       signInStatus: isExpired ? 'expired' : 'ok', planName: text(source.find((card) => text(card.plan))?.plan) ?? text(account.plan),
       checkin: readCheckin(account, checkins, settings, pluginId, login, now),

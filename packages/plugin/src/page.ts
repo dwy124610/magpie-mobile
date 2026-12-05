@@ -16,6 +16,7 @@ export interface AppDownloadConfig {
 }
 
 const TESTFLIGHT_APP_URL = 'https://apps.apple.com/app/testflight/id899247664';
+const DEFAULT_ANDROID_APK_URL = 'https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk';
 const DEFAULT_TF_CONTACT = '联系发布者提供你的 Apple ID 邮箱，加入 Core Testers 测试组';
 const DEFAULT_TF_REQUEST_TEMPLATE = '你好，我想申请 Magpie Mobile iOS TestFlight 邀请，我的 Apple ID 邮箱是：';
 
@@ -187,7 +188,8 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     if (url.pathname === '/api/app-download' && request.method === 'GET') {
       try {
         const version = (appDownload?.appVersion ?? process.env.MAGPIE_MOBILE_APP_VERSION)?.trim() || pluginPackage.version || '1.2.0';
-        const apkUrl = parseSafeHttpsUrl(appDownload?.apkUrl ?? process.env.MAGPIE_MOBILE_APK_URL);
+        const configuredApkUrl = appDownload?.apkUrl ?? process.env.MAGPIE_MOBILE_APK_URL;
+        const apkUrl = parseSafeHttpsUrl(configuredApkUrl ?? DEFAULT_ANDROID_APK_URL);
         const iosPublicUrl = parseSafeHttpsUrl(appDownload?.iosPublicUrl ?? process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL);
         const contactHint = (appDownload?.tfContact ?? process.env.MAGPIE_MOBILE_TF_CONTACT)?.trim() || DEFAULT_TF_CONTACT;
         const [androidQr, iosQr] = await Promise.all([
@@ -198,6 +200,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
           version,
           android: {
             available: Boolean(apkUrl),
+            ...(configuredApkUrl === undefined ? { latest: true } : {}),
             url: apkUrl ? apkUrl.href : null,
             qr: androidQr,
             filename: apkUrl ? extractFilename(apkUrl) : null,

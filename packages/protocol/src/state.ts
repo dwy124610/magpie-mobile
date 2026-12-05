@@ -45,17 +45,23 @@ export const usageBucketSchema = z.object({
 });
 export const usageDaySchema = usageBucketSchema.extend({ date: z.iso.date() });
 const usagePeriodSchema = usageBucketSchema.extend({ dailyBars: z.array(usageDaySchema) });
+export const quotaWindowSchema = z.object({
+  name: label, usedPercent: pct.optional(), displayText: label.optional(), resetsAt: timestamp.optional(), aside: z.boolean().optional(),
+  lane: label.optional(), pool: label.optional(),
+  capacity: z.object({ unit: id, limit: value.positive(), remaining: value }).refine(amount => amount.remaining <= amount.limit).optional(),
+});
+export type QuotaWindow = z.infer<typeof quotaWindowSchema>;
 export const quotaSchema = z.object({
   providerId: id, providerName: label, accountPin: id, kind: z.enum(['account', 'key']),
   displayLabel: label, accountHint: label.optional(), enabled: z.boolean(), weight: value.optional(), signInStatus: z.enum(['ok', 'expired']),
-  planName: label.optional(),
+  planName: label.optional(), modelFamily: label.optional(),
   checkin: z.object({ enabled: z.boolean(), checkedInToday: z.boolean(), streakDays: count.optional(), lastMessage: label.optional() }).optional(),
   resets: z.object({
     count, byWindow: z.boolean(), fiveHour: count.optional(), weekly: count.optional(), team: count.optional(),
     nearestExpiresAt: timestamp.optional(), autoSpendExpiring: z.boolean(),
     cards: z.array(z.object({ id: id.optional(), window: label.optional(), expiresAt: timestamp.optional() })).optional(),
   }).optional(),
-  windows: z.array(z.object({ name: label, usedPercent: pct.optional(), displayText: label.optional(), resetsAt: timestamp.optional(), aside: z.boolean().optional() })),
+  windows: z.array(quotaWindowSchema),
 });
 export const botSummarySchema = z.strictObject({
   enabled: z.boolean(), unread: count.max(50),
@@ -76,6 +82,7 @@ export const snapshotSchema = z.object({
   schemaVersion: z.literal(1), revision: count, capturedAt: timestamp,
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
   canUpdateAccounts: z.boolean().optional(),
+  quotaHistorySupported: z.boolean().optional(),
   botSummary: botSummarySchema.optional(),
   transport: transportSchema.optional(),
   macInfo: z.object({ macId: transportId, hostname: label, magpieVersion: label, gatewayPort: z.number().int().min(1).max(65535) }),

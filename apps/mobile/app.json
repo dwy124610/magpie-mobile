@@ -2,14 +2,14 @@
   "expo": {
     "name": "Magpie Mobile",
     "slug": "magpie-mobile",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "scheme": "magpie-mobile",
     "icon": "./assets/app-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "xin.dwy520ryj.magpiemobile",
       "appleTeamId": "UUH2XCRF4Y",
-      "buildNumber": "13",
+      "buildNumber": "14",
       "infoPlist": {
         "CFBundleDisplayName": "Magpie",
         "ITSAppUsesNonExemptEncryption": false,
@@ -27,7 +27,7 @@
     },
     "android": {
       "package": "xin.dwy520ryj.magpiemobile",
-      "versionCode": 3,
+      "versionCode": 4,
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [

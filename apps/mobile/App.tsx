@@ -39,16 +39,16 @@ function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
     keys.every(key => a.snapshot[key] === b.snapshot[key]);
 }
 const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'recentSessions', 'usage']));
-const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage']));
+const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported']));
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
-const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus }: {
-  companion: Companion; tab: Tab; onLiveChange: (active: boolean) => void; quotaFocus?: string;
+const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange }: {
+  companion: Companion; tab: Tab; onLiveChange: (active: boolean) => void; quotaFocus?: string; onQuotaNestedChange?: (nested: boolean) => void;
 }) {
   const snapshot = useStore(companion.store, state => state.snapshot);
   const traces = useStore(companion.store, state => tab === '实时路由' ? state.traces : idleTraces);
   if (!snapshot) return null;
-  const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus };
+  const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus, onQuotaNestedChange };
   if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} />;
   const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
   return <Screen {...props} />;
@@ -57,7 +57,7 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
 function Shell() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const tabBottomPadding = Platform.OS === 'ios' ? Math.max(8, insets.bottom - 22) : Math.max(6, insets.bottom);
+  const tabBottomPadding = Platform.OS === 'ios' ? Math.max(5, insets.bottom - 23) : Math.max(5, insets.bottom);
   const [companion] = useState(() => new Companion({
     get: (key) => SecureStore.getItemAsync(key, options),
     set: (key, value) => SecureStore.setItemAsync(key, value, options),
@@ -90,6 +90,7 @@ function Shell() {
   const [botAnchor, setBotAnchor] = useState<{ id: string; order: number }>();
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [quotaTrip, setQuotaTrip] = useState<{ accountPin: string; previous: Tab }>();
+  const [quotaNested, setQuotaNested] = useState(false);
   const closeBot = useCallback(() => setBotOpen(false), []);
 
   useEffect(() => {
@@ -143,6 +144,7 @@ function Shell() {
   };
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
+  const showShellChrome = !(online && tab === '额度用量' && quotaNested && !quotaTrip);
   const activeTransport = active && (online && state.transport ? state.transport : describeRelay(active.relay));
   const exhausted = state.transportFailure === 'quota_exceeded';
   const rebind = state.transportFailure === 'rebind';
@@ -189,7 +191,7 @@ function Shell() {
         setPairing(false); setInitialLink(''); setTab('控制台'); setProblem('');
       }} /> : <>
       <View style={styles.panel} accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}>
-        <View style={styles.top}>
+        {showShellChrome && <View style={styles.top}>
           <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}，${transportNames[activeTransport!.kind]}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
             style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
             <View style={[styles.macPill, { backgroundColor: p.surface, borderColor: p.border }]}>
@@ -206,8 +208,8 @@ function Shell() {
               tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
             <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
           </View>
-        </View>
-        {alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
+        </View>}
+        {showShellChrome && alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
           open={() => openBot({ id: alert.messageId, order: alert.order })}
           dismiss={() => setDismissed(current => new Set([...current, alertKey]))} /> : null}
         {quotaTrip && tab === '额度用量' ? <View style={styles.quotaReturn}>
@@ -218,7 +220,8 @@ function Shell() {
           accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
           {renderedTabs.map(item => <Activity key={item} mode={tab === item ? 'visible' : 'hidden'}>
             <PageTransition style={styles.content}>
-              <ScreenContent companion={companion} tab={item} onLiveChange={setRouteLive} quotaFocus={item === '额度用量' ? quotaTrip?.accountPin : undefined} />
+              <ScreenContent companion={companion} tab={item} onLiveChange={setRouteLive} quotaFocus={item === '额度用量' ? quotaTrip?.accountPin : undefined}
+                onQuotaNestedChange={item === '额度用量' ? setQuotaNested : undefined} />
             </PageTransition>
           </Activity>)}
         </View> : <View style={styles.center}>
@@ -230,7 +233,7 @@ function Shell() {
             : <Button icon="refresh" label="重新连接" onPress={() => companion.reconnect()} testID="mac-reconnect" />)}
         </View>}
       </View>
-      <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
+      {showShellChrome && <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
         style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: tabBottomPadding }]}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map((item) => {
@@ -243,15 +246,15 @@ function Shell() {
                 testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
                 style={({ pressed }) => [styles.tab, activeTab && { backgroundColor: p.primarySoft }, { opacity: pressed ? 0.72 : 1 }]}>
                 <View style={styles.tabIconBox}>
-                  <Icon name={meta.icon} size={26} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.2 : 1.95} />
+                  <Icon name={meta.icon} size={22} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.1 : 1.9} />
                   {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: activeTab ? p.primarySoft : p.surface }]} />}
                 </View>
-                <Label size={13} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
+                <Label size={12} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
               </Pressable>
             );
           })}
         </View>
-      </View>
+      </View>}
     </>}
     {active && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
@@ -313,9 +316,9 @@ const styles = StyleSheet.create({
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
   macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 16, paddingVertical: 4 },
-  tabWrapper: { borderTopWidth: 1, paddingTop: 4, paddingHorizontal: 8 },
+  tabWrapper: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 4, paddingHorizontal: 16 },
   tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', gap: 4 },
-  tab: { flex: 1, minHeight: 60, borderRadius: 14, justifyContent: 'flex-end', gap: 4, alignItems: 'center', paddingTop: 7, paddingBottom: 6 },
+  tab: { flex: 1, minHeight: 52, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'center', gap: 3, alignItems: 'center', paddingVertical: 4 },
   tabIconBox: { position: 'relative' },
   tabBadgeDot: { position: 'absolute', top: 0, right: -4, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center', maxWidth: 300 },

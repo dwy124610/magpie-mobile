@@ -11,6 +11,7 @@ import { formatAccountIdentity, shortModelName } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
 import { completeCost, costLabel } from './cost';
 import { compactCount, dateTimeLabel, useScreenAction } from './screenHelpers';
+import { QuotaDrilldown } from './QuotaDrilldown';
 import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails } from './quotaUsage';
 import type { QuotaAccount, ResetChoice, UsagePeriod } from './quotaUsage';
 
@@ -445,7 +446,7 @@ function UsageLedger({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
   </>;
 }
 
-function QuotasScreen({ snapshot, run, quotaFocus }: Pick<ScreenProps, 'snapshot' | 'run' | 'quotaFocus'>) {
+function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<ScreenProps, 'snapshot' | 'run' | 'quotaFocus' | 'onQuotaNestedChange'>) {
   const p = usePalette();
   const [tab, setTab] = useState<string>(quotaTabs[0]);
   const [toolbarAction, setToolbarAction] = useState<'checkin' | 'refresh'>();
@@ -486,7 +487,7 @@ function QuotasScreen({ snapshot, run, quotaFocus }: Pick<ScreenProps, 'snapshot
         </View>
         <View>
           <Label size={21} weight="bold">{showingQuota ? '额度用量' : '用量账单'}</Label>
-          <Label size={12} tone="muted">{showingQuota ? '各账号订阅配额、签到与重置卡' : '多周期消耗趋势与占比排行'}</Label>
+          <Label size={12} tone="muted">{showingQuota ? '按模型家族查看额度与使用记录' : '多周期消耗趋势与占比排行'}</Label>
         </View>
       </View>
     </View>
@@ -509,9 +510,13 @@ function QuotasScreen({ snapshot, run, quotaFocus }: Pick<ScreenProps, 'snapshot
     {showingQuota && allowedProvider && <Label tone="muted" size={12}>供应商白名单模式：不执行全局签到，其他供应商的配额仅供查看。</Label>}
   </>;
   return <View style={styles.screen}>
-    {showingQuota ? <QuotaList header={header} quotas={quotas} pending={pending} allowedProvider={allowedProvider} onOpenReset={setResetPin}
-      onAutoSpend={setAutoSpend} />
-      : <ScrollView style={styles.screen} contentContainerStyle={styles.content}>{header}<UsageLedger usage={snapshot.usage} /></ScrollView>}
+    {!showingQuota ? <ScrollView style={styles.screen} contentContainerStyle={styles.content}>{header}<UsageLedger usage={snapshot.usage} /></ScrollView>
+      : quotaFocus ? <QuotaList header={header} quotas={quotas} pending={pending} allowedProvider={allowedProvider} onOpenReset={setResetPin}
+        onAutoSpend={setAutoSpend} />
+      : <QuotaDrilldown header={header} quotas={quotas} run={run} historyAllowed={!allowedProvider}
+        historySupported={snapshot.quotaHistorySupported === true} onNestedChange={onQuotaNestedChange}
+        resetControls={quota => <ResetControls quota={quota} index={quotas.indexOf(quota)} disabled={pending || !!allowedProvider}
+          onAutoSpend={enabled => setAutoSpend(quota.accountPin, enabled)} onOpen={() => setResetPin(quota.accountPin)} />} />}
     {showingQuota && chooseRefresh && <Sheet title="刷新供应商配额" onClose={() => setChooseRefresh(false)}>
       {refreshTargets.map(([providerId, name], index) => <ChoiceRow key={providerId}
         leading={<BrandBadge id={providerId} label={name || providerId} size={28} />}
@@ -528,8 +533,9 @@ function QuotasScreen({ snapshot, run, quotaFocus }: Pick<ScreenProps, 'snapshot
   </View>;
 }
 
-export function Quotas({ snapshot, run, quotaFocus }: ScreenProps) {
-  return <QuotasScreen key={`${snapshot.macInfo.macId}:${quotaFocus ?? ''}`} snapshot={snapshot} run={run} quotaFocus={quotaFocus} />;
+export function Quotas({ snapshot, run, quotaFocus, onQuotaNestedChange }: ScreenProps) {
+  return <QuotasScreen key={`${snapshot.macInfo.macId}:${quotaFocus ?? ''}`} snapshot={snapshot} run={run} quotaFocus={quotaFocus}
+    onQuotaNestedChange={onQuotaNestedChange} />;
 }
 
 const styles = StyleSheet.create({

@@ -35,6 +35,7 @@ export type IconName =
   | 'search'
   | 'filter'
   | 'chevron-down'
+  | 'chevron-left'
   | 'chevron-right'
   | 'list'
   | 'grid'
@@ -200,6 +201,7 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
       {name === 'filter' && <Path d="M3 5h18l-6.8 7.6v5.2L9.8 20v-7.4L3 5z" {...props} />}
       {name === 'chevron-down' && <Polyline points="6 9 12 15 18 9" {...props} />}
       {name === 'chevron-right' && <Polyline points="9 6 15 12 9 18" {...props} />}
+      {name === 'chevron-left' && <Polyline points="15 6 9 12 15 18" {...props} />}
       {name === 'list' && <>
         <Line x1="8" y1="6" x2="21" y2="6" {...props} />
         <Line x1="8" y1="12" x2="21" y2="12" {...props} />

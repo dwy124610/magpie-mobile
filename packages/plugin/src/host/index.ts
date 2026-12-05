@@ -13,10 +13,11 @@ export function createMagpieHost(options: HostOptions): MagpieHost {
     responseIds.add(id);
     if (responseIds.size > 200) responseIds.delete(responseIds.values().next().value!);
   };
-  const { collect, traces, botModels, botTraces } = createCollector(options, responseIds);
+  const { collect, traces, botModels, botTraces, quotaUsage } = createCollector(options, responseIds);
+  const executor = createExecutor(options);
   const unrestricted = options.allowedProvider === undefined;
   return {
-    collect, traces, ...createExecutor(options),
+    collect, traces, execute: action => action.method === 'quota.usage' ? quotaUsage(action.params) : executor.execute(action),
     bot: {
       models: botModels, traces: botTraces, complete: completion(options, observe),
       probe: params => executeAccountTest(options, params, { headers: botHeaders(), observe }),

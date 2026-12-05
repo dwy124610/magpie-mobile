@@ -1,6 +1,7 @@
 export * from './state';
 export * from './wire';
 export * from './rpc';
+export * from './quota';
 export * from './crypto';
 export * from './bot';
 export * from './botChat';

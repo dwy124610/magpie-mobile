@@ -3,6 +3,7 @@ import { botConfigPatchSchema, botCursorSchema, botEventSchema, botOutcomeSchema
 import { botAttachmentRequestSchema, botAttachmentResultSchema } from './botAttachment';
 import { botChatEventSchema, botChatRequestSchema, botChatResultSchema } from './botChat';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
+import { quotaUsageSchema } from './quota';
 
 const none = z.strictObject({});
 const name = z.string().trim().min(1).max(80);
@@ -45,6 +46,7 @@ export const actionSchemas = {
   'quota.setAutoReset': z.strictObject({ accountPin: id, enabled: z.boolean() }),
   'account.checkin': z.strictObject({ accountPin: id.optional() }),
   'quota.refresh': z.strictObject({ providerId: id.optional() }),
+  'quota.usage': z.strictObject({ accountPin: id, windowIndex: count.max(200), windowName: id }),
   'provider.setPoolAndPolicy': z.strictObject({
     providerId: id, poolStrategy: id.optional(), accountWeights: z.record(id, z.number().min(0)).optional(),
     limitRestOff: z.boolean().optional(), restCapOff: z.boolean().optional(),
@@ -91,6 +93,7 @@ const botResultKey = {
 export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
   latencyMs: z.number().min(0).optional(), errorText: z.string().max(300).optional(),
+  quotaUsage: quotaUsageSchema.optional(),
   ...z.object(botResultFields).partial().shape,
 }).refine(result => {
   const fields = Object.keys(result);

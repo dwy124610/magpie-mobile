@@ -1,5 +1,5 @@
 import { botModelIdSchema, snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
-import type { BotModel, MagpieStateSnapshot } from '@magpie-mobile/protocol';
+import type { ActionParams, BotModel, MagpieStateSnapshot, RpcResult } from '@magpie-mobile/protocol';
 import type { BotHost, MagpieHost } from '../hostContract';
 import { HostError } from '../hostContract';
 import type { HostOptions } from './access';
@@ -12,16 +12,18 @@ import { recordList, requestAdmin } from './executeAdmin';
 import { UsageReader } from './usage';
 import { nativeWebConfigured } from './nativeWeb';
 import { NativeUsageReader } from './nativeUsage';
+import { readQuotaUsage } from './quotaUsage';
 
 const templateTtlMs = 60_000;
 type GroupTemplates = MagpieStateSnapshot['groupTemplates'];
 
 export function createCollector(options: HostOptions, botResponseIds: ReadonlySet<string> = new Set()): Pick<MagpieHost, 'collect' | 'traces'> &
-  { botModels: BotHost['models']; botTraces: BotHost['traces'] } {
+  { botModels: BotHost['models']; botTraces: BotHost['traces']; quotaUsage(params: ActionParams<'quota.usage'>): Promise<RpcResult> } {
   const usage = new UsageReader(options.configDir);
   const nativeUsage = new NativeUsageReader(options);
   const restricted = options.allowedProvider !== undefined;
   let lastAccounts: Accounts | undefined;
+  let quotaSample: { accounts: Accounts; quotas: MagpieStateSnapshot['quotas']; trace: unknown; settings: ReturnType<typeof row> } | undefined;
   let traceRequest: Promise<unknown> | undefined;
   let templateSample: { until: number; value: GroupTemplates } | undefined;
   let templateRequest: Promise<GroupTemplates> | undefined;
@@ -107,7 +109,7 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       if (!concurrency.data || !Array.isArray(concurrency.active)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法读取的并发状态');
       const snapshot = snapshotSchema.safeParse({
         schemaVersion: 1, revision, capturedAt: now.toISOString(), macInfo: mac, allowedProvider: options.allowedProvider,
-        canUpdateAccounts: !restricted && (!!options.adminKey || webConfigured),
+        canUpdateAccounts: !restricted && (!!options.adminKey || webConfigured), quotaHistorySupported: !restricted,
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
         recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
         seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now, webConfigured), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
@@ -116,7 +118,17 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       });
       if (!snapshot.success) throw new HostError('HOST_ERROR', '本机 Magpie 状态不符合移动端协议');
       lastAccounts = accounts;
+      if (!restricted) quotaSample = { accounts, quotas: snapshot.data.quotas, trace, settings };
       return snapshot.data;
+    },
+    async quotaUsage({ accountPin, windowIndex, windowName }) {
+      if (restricted) throw new HostError('FORBIDDEN', '供应商白名单模式下请在 Mac 查看请求明细');
+      const sample = quotaSample;
+      if (!sample) throw new HostError('UNAVAILABLE', '请刷新配额后查看请求明细');
+      const account = [...sample.accounts.byPin.values()].find(account => account.opaquePin === accountPin);
+      const window = sample.quotas.find(quota => quota.accountPin === accountPin)?.windows[windowIndex];
+      if (!account || !window || window.name !== windowName) throw new HostError('CONFLICT', '配额窗口已更新，请返回上一级重新选择');
+      return { quotaUsage: await readQuotaUsage(options, account, window, new Date(), traceRoutes(sample.trace), sample.settings) };
     },
     async traces() {
       const [trace, accounts] = await Promise.all([readTrace(), traceAccounts()]);

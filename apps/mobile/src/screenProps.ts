@@ -6,4 +6,5 @@ export interface ScreenProps {
   traces: TraceBatch;
   run: RunAction;
   quotaFocus?: string;
+  onQuotaNestedChange?: (nested: boolean) => void;
 }

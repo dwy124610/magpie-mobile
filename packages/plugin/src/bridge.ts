@@ -403,6 +403,12 @@ export class MobileBridge {
       });
       return;
     }
+    if (action.method === 'quota.usage') {
+      void this.host.execute(action).then(result => this.reply(mobileId, existing, id, { result })).catch(error => {
+        this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
+      });
+      return;
+    }
     // Keep the caller's session identity through any queued host writes.
     void this.serial.run(async () => {
       if (this.peers.get(mobileId) !== existing) return;

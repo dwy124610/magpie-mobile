@@ -199,7 +199,7 @@ test('GET /api/app-download returns QR codes for valid HTTPS config, enforces CS
     await pageConfigured.stop(true);
   }
 
-  // 2) Unconfigured and non-HTTPS URLs safely downgrade without throwing 500
+  // 2) Explicitly disabled or non-HTTPS URLs safely downgrade without throwing 500
   const invalidUrls = ['', 'javascript:alert(1)', 'http://plain.example.com/app.apk', 'https://user:pass@example.com/app.apk', 'not-a-url'];
   for (const invalid of invalidUrls) {
     const p = await freePort();
@@ -232,7 +232,12 @@ test('GET /api/app-download returns QR codes for valid HTTPS config, enforces CS
   try {
     const res = await fetch(`http://127.0.0.1:${p3}/api/app-download`, { headers: { 'X-Magpie-Bridge': 'secret-download-3' } });
     expect(res.status).toBe(200);
-    const data = await res.json() as { ios: { mode: string; publicUrl: string | null; qr: string } };
+    const data = await res.json() as { android: { available: boolean; latest?: boolean; url: string | null; qr: string | null };
+      ios: { mode: string; publicUrl: string | null; qr: string } };
+    if (process.env.MAGPIE_MOBILE_APK_URL === undefined) {
+      expect(data.android).toMatchObject({ available: true, latest: true, url: 'https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk' });
+      expect(data.android.qr).toStartWith('data:image/png;base64,');
+    }
     expect(data.ios.mode).toBe('public_link');
     expect(data.ios.publicUrl).toBe('https://testflight.apple.com/join/ExampleCode');
     expect(data.ios.qr.startsWith('data:image/png;base64,')).toBe(true);

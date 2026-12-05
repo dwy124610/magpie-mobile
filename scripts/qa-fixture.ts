@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_RELAY, randomId } from '@magpie-mobile/protocol';
+import { DEFAULT_RELAY, quotaWindowMinutes, randomId } from '@magpie-mobile/protocol';
 import type { Action, LiveRouteTraceItem, MagpieStateSnapshot, RoutingRuleItem, RpcResult, UsageAggregateBucket } from '@magpie-mobile/protocol';
 import { MobileBridge } from '../packages/plugin/src/bridge';
 import { HostError } from '../packages/plugin/src/hostContract';
@@ -41,6 +41,7 @@ const usage = (calls: number): UsageAggregateBucket => ({
 
 export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method: string) => {}): MagpieHost {
   const state = probeSnapshot(mac, 1);
+  state.quotaHistorySupported = true;
   const providerName = 'Command Code Plan';
   const account = 'fixture-primary';
   const quota: MagpieStateSnapshot['quotas'][number] = {
@@ -65,7 +66,12 @@ export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method:
     {
       providerId: 'openai', providerName: 'OpenAI', accountPin: 'fixture-oai-1', kind: 'account',
       displayLabel: 'alice@openai.demo', accountHint: 'alice@openai.demo', enabled: true, weight: 2, signInStatus: 'ok', planName: 'Plus',
-      windows: [{ name: '5h', usedPercent: 96, resetsAt: time(1_800_000) }],
+      windows: [{ name: '5h', usedPercent: 96, resetsAt: time(1_800_000), capacity: { unit: 'requests', limit: 100, remaining: 4 } }],
+    },
+    {
+      providerId: 'openai', providerName: 'OpenAI', accountPin: 'fixture-oai-3', kind: 'account',
+      displayLabel: '演示个人号', accountHint: 'personal@openai.demo', enabled: true, signInStatus: 'ok', planName: 'Plus',
+      windows: [{ name: '5h', usedPercent: 25, resetsAt: time(5_400_000), capacity: { unit: 'requests', limit: 100, remaining: 75 } }],
     },
     {
       providerId: 'openai', providerName: 'OpenAI', accountPin: 'fixture-oai-2', kind: 'account',
@@ -81,7 +87,7 @@ export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method:
   state.providers = [
     { providerId: provider, providerName, accountCount: 2, poolStrategy: 'weight', availablePoolStrategies: ['smart', 'rotate', 'weight', 'pace'], limitRestOff: false, restCapOff: false },
     { providerId: 'anthropic', providerName: 'Anthropic', accountCount: 2, poolStrategy: 'smart', availablePoolStrategies: ['smart', 'order', 'weight'], limitRestOff: true, restCapOff: false },
-    { providerId: 'openai', providerName: 'OpenAI', accountCount: 2, poolStrategy: 'usage', availablePoolStrategies: ['smart', 'usage', 'rotate', 'weight'], limitRestOff: false, restCapOff: true },
+    { providerId: 'openai', providerName: 'OpenAI', accountCount: 3, poolStrategy: 'usage', availablePoolStrategies: ['smart', 'usage', 'rotate', 'weight'], limitRestOff: false, restCapOff: true },
     { providerId: 'deepseek', providerName: 'DeepSeek', accountCount: 1, poolStrategy: 'smart', availablePoolStrategies: ['smart'], limitRestOff: false, restCapOff: false },
   ];
   state.providerPresets = [{ id: 'fixture-key', name: '隔离测试 API', authKind: 'api_key' }, { id: provider, name: providerName, authKind: 'browser_oauth_mac_only' }];
@@ -208,6 +214,33 @@ export function fixtureHost(mac: MagpieStateSnapshot['macInfo'], log = (_method:
             pinnedAccountLabel: member.pinnedAccountPin ? findAccount(member.pinnedAccountPin).displayLabel : undefined })) }); break;
         }
         case 'group.delete': state.routingGroups = state.routingGroups.filter((group) => group.id !== action.params.groupId); break;
+        case 'quota.usage': {
+          const { accountPin, windowIndex, windowName } = action.params;
+          const q = findAccount(accountPin);
+          const window = q.windows[windowIndex];
+          if (!window || window.name !== windowName) throw new HostError('CONFLICT', '额度窗口已更新');
+          const duration = quotaWindowMinutes(window.name);
+          const start = Date.parse(window.resetsAt ?? '') - (duration ?? 0) * 60_000;
+          const end = Date.now();
+          const inWindow = start < end && Date.parse(window.resetsAt ?? '') > end;
+          const from = inWindow ? start : end - 86_400_000;
+          const bucketMinutes = (end - from) / 60_000 > 1_680 ? 360 : 30;
+          const bucketMs = bucketMinutes * 60_000;
+          const topics = ['magpie/客户端', 'magpie/路由', 'orca/设计'];
+          const values = [3, 6, 2, 9, 5, 4];
+          const date = (at: number) => new Date(at).toISOString();
+          const buckets = Array.from({ length: Math.ceil((end - from) / bucketMs) }, (_, index) => ({
+            startsAt: date(from + index * bucketMs), endsAt: date(Math.min(end, from + (index + 1) * bucketMs)),
+            calls: values[index % values.length]!,
+          }));
+          const projects = topics.map(name => ({ name, calls: 0 }));
+          buckets.forEach((bucket, index) => { projects[index % topics.length]!.calls += bucket.calls; });
+          const recent = buckets.slice(-3).reverse().map((bucket, i) => ({ occurredAt: bucket.startsAt,
+            project: topics[(buckets.length - 1 - i) % topics.length], agent: 'Codex', model: models[4]! }));
+          return { quotaUsage: { scope: inWindow ? 'window' : 'recent', startsAt: date(from), endsAt: date(end), bucketMinutes,
+            partial: false, calls: buckets.reduce((total, bucket) => total + bucket.calls, 0), buckets,
+            projects: projects.filter(project => project.calls), recent } };
+        }
         case 'quota.setAutoReset': { const q = findAccount(action.params.accountPin); if (q.resets) q.resets.autoSpendExpiring = action.params.enabled; break; }
         case 'quota.spendReset': {
           const q = findAccount(action.params.accountPin);

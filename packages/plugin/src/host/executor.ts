@@ -39,6 +39,7 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'account.update': return await executeAccountUpdate(options, action.params);
             case 'provider.addApiKey': return await executeAddApiKey(options, action.params);
             case 'state.getNow':
+            case 'quota.usage':
             case 'trace.subscribe':
             case 'trace.unsubscribe':
             case 'device.unbindSelf':

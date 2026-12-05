@@ -412,8 +412,8 @@ function renderAppDownload(data) {
     $('dl-android-ready').hidden = false;
     $('dl-android-empty').hidden = true;
     $('dl-android-qr').src = data.android.qr;
-    $('dl-android-caption').textContent = `Android 签名 APK · v${data.version}`;
-    $('dl-android-version').textContent = `v${data.version}`;
+    $('dl-android-caption').textContent = data.android.latest ? 'Android 签名 APK' : `Android 签名 APK · v${data.version}`;
+    $('dl-android-version').textContent = data.android.latest ? '最新版' : `v${data.version}`;
     try {
       $('dl-android-host').textContent = new URL(data.android.url).host;
     } catch {

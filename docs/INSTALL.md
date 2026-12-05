@@ -1,6 +1,6 @@
 # 安装 Magpie Mobile
 
-Magpie Mobile 由 Mac 插件和手机 App 组成。使用新版管家和多会话功能时，请将两端都升级到 1.2.0 或更新版本。
+Magpie Mobile 由 Mac 插件和手机 App 组成。查看额度窗口的请求趋势和项目分布需要两端都升级到 1.2.1 或更新版本。
 
 ## Mac 端 · 安装插件
 
@@ -16,24 +16,24 @@ Magpie Mobile 由 Mac 插件和手机 App 组成。使用新版管家和多会�
 
 ### 从本地安装包安装
 
-如果拿到发布者提供的 `magpie-plugin-mobile-1.2.0.tgz`，可把它解压到长期保留的目录，再让 Magpie 加载该目录。在仓库中也可用 `bun run plugin:pack` 生成同名安装包。
+把发布者提供的 `magpie-plugin-mobile-1.2.1.tgz` 解压到长期保留的目录，再让 Magpie 加载该目录。在仓库中也可用 `bun run plugin:pack` 生成同名安装包。
 
 ```sh
-plugin_dir="$HOME/.local/share/magpie-mobile/plugin-1.2.0"
+plugin_dir="$HOME/.local/share/magpie-mobile/plugin-1.2.1"
 mkdir -p "$plugin_dir"
-tar -xzf magpie-plugin-mobile-1.2.0.tgz --strip-components 1 -C "$plugin_dir"
+tar -xzf magpie-plugin-mobile-1.2.1.tgz --strip-components 1 -C "$plugin_dir"
 magpie plugin add "$plugin_dir"
 ```
 
 ## iPhone · 通过 TestFlight 安装
 
 1. 从 App Store 安装 TestFlight。 [下载 TestFlight](https://apps.apple.com/app/testflight/id899247664)
-2. TestFlight **Core Testers** 内部组通过 Magpie Mobile `1.2.0 (7)` 进行测试。首次使用请联系发布者确认内部测试权限。
+2. 首次使用请联系发布者确认 TestFlight **Core Testers** 内部测试权限。
 3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，点「安装」或「更新」。
 
 ## Android · 通过签名 APK 安装
 
-1. 联系发布者领取 Android 签名包 `magpie-mobile-release.apk`。1.1.0 的版本号为 `1.1.0 (3)`，构建产物位于发布者的仓库目录 `dist/magpie-mobile-release.apk`。
+1. 在 Mac 插件打开「设备绑定 → 获取手机 App → Android」，扫描下载二维码获取最新版签名 APK。 [直接下载 Android APK](https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk)
 2. 在 Android 手机下载 APK，从浏览器的下载列表或文件管理器打开并安装。若系统提示需要允许该应用安装来自此来源的应用，只对本次打开 APK 的浏览器或文件管理器开启该权限。
 3. 安装完成后打开 **Magpie Mobile**。已有旧版时，直接安装同一签名的新版本即可更新。
 
@@ -51,7 +51,7 @@ magpie plugin add "$plugin_dir"
 
 ## 重新绑定验收
 
-1. 从 TestFlight 安装或更新 Magpie Mobile **`1.2.0 (7)`**。如果已有绑定，在顶栏点当前 Mac，选择「解绑此 Mac」并确认。解绑最后一台后，手机会打开配对页。
+1. 从 TestFlight 安装或更新 Magpie Mobile。如果已有绑定，在顶栏点当前 Mac，选择「解绑此 Mac」并确认。解绑最后一台后，手机会打开配对页。
 2. 在 Mac 的「移动端操控」生成新二维码。二维码只给正在验收的手机。
 3. 用手机相机扫描新二维码。绑定成功后，Mac 显示该设备，手机进入在线控制台。
 4. 杀进程后从主屏打开，应自动回到在线控制台。退到后台 10 秒再回来，同样应自动恢复。
