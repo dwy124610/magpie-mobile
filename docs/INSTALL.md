@@ -12,7 +12,7 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 "$magpie_cli" plugin add npm:magpie-plugin-mobile
 ```
 
-3. 运行 `magpie plugin list`，确认启用的是 1.3.0。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
+3. 运行 `magpie plugin list`，确认当前插件已启用。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
 4. 要从手机「号池管理」启停账号或修改备注，请在 Mac 的 Magpie 中打开 **设置 → 网络与共享 → 浏览器访问**，选择 **本机**。已为插件配置网关管理密钥的用户可跳过这一步。
 
 ## Windows 端 · 安装插件
