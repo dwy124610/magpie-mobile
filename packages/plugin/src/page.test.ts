@@ -264,7 +264,9 @@ test('binding page creates 5-minute pairing QR codes and renders minute-second c
     while (!bridge.status().connected && Date.now() < deadline) await Bun.sleep(20);
     expect(bridge.status().connected).toBe(true);
 
-    const html = await (await fetch(origin)).text();
+    const bindingPage = await fetch(origin);
+    expect(bindingPage.headers.get('content-security-policy')).toMatch(/frame-ancestors [^;]*\bhttp:\/\/wails\.localhost;/);
+    const html = await bindingPage.text();
     const token = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1]!;
     const before = Date.now();
     const pairRes = await fetch(`${origin}/api/pair/create`, {
