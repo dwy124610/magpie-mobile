@@ -18,10 +18,10 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 ## Windows 端 · 安装插件
 
 1. 安装并打开 Windows 原生版 Magpie。 [Magpie 官网](https://usemagpie.ai/)
-2. 在 PowerShell 中运行以下命令。若 `magpie.exe` 未加入 PATH，使用 Windows 版 `magpie.exe` 的完整路径。
+2. Windows 配对需要插件 1.3.2 或更新版本。在 PowerShell 中运行以下命令。若 `magpie.exe` 未加入 PATH，使用 Windows 版 `magpie.exe` 的完整路径。
 
 ```powershell
-magpie.exe plugin add npm:magpie-plugin-mobile
+magpie.exe plugin add npm:magpie-plugin-mobile@1.3.2
 ```
 
 3. 从 Magpie 侧栏打开「插件 → 移动端操控」。在手机 Magpie Mobile 中点「扫描配对二维码」，扫描一次性配对码并确认绑定。手机 App 若仍显示「绑定 Mac」，也可用于绑定 Windows。
