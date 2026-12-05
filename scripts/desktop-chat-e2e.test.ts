@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { BOT_ATTACHMENT_CHUNK, downloadBotAttachment, randomId, uploadBotAttachment } from '@magpie-mobile/protocol';
 import type { BotAttachmentCall, BotChatRequest, BotChatResult, RpcResult } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
+import { DESKTOP_CHAT_ID } from '../packages/plugin/src/bot/desktopChat';
 import { harnessPaths } from '../packages/plugin/src/bot/harness';
 import { prepareAttachment } from '../packages/plugin/src/bot/prepareAttachment';
 import { MobileBridge } from '../packages/plugin/src/bridge';
@@ -71,6 +72,8 @@ test.skipIf(!existsSync(harnessPaths().jar))('local desktop and paired phone sha
     expect((await post('chat', { method: 'bot.configure', params: {} })).status).toBe(400);
     expect((await post('config', { junk: 'a'.repeat(2500) })).status).toBe(413);
     expect((await fetch(base + '/chat.js')).status).toBe(200);
+    expect(html).not.toContain('新建会话');
+    expect(await desktop({ kind: 'open', chatId: DESKTOP_CHAT_ID })).toMatchObject({ kind: 'open', items: [] });
     expect((await post('config', { primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a' })).ok).toBe(true);
 
     await phone.load();
@@ -145,6 +148,28 @@ test.skipIf(!existsSync(harnessPaths().jar))('local desktop and paired phone sha
     expect(imageBody).toContainEqual(expect.objectContaining({
       type: 'image_url', image_url: { url: expect.stringContaining('data:image/jpeg;base64,') },
     }));
+    const timeline = await desktop({ kind: 'open', chatId: DESKTOP_CHAT_ID, includeAttachments: true });
+    if (timeline.kind !== 'open') throw new Error('expected desktop timeline');
+    const imageMessage = timeline.items.find(item => item.attachments?.[0]?.id === pngId);
+    expect(imageMessage).toBeDefined();
+    expect(timeline.items.some(item => item.message.id === requestId)).toBe(true);
+    expect(await downloadBotAttachment(upload, DESKTOP_CHAT_ID, imageMessage!.message.id, imageMessage!.attachments![0]!, () => {})).toEqual(png);
+    const unifiedAnchor = await desktop({ kind: 'open', chatId: DESKTOP_CHAT_ID, anchorMessageId: hit!.messageId });
+    expect(unifiedAnchor.kind === 'open' && unifiedAnchor.items.some(item => item.message.id === hit!.messageId)).toBe(true);
+    for (const text of ['接着看配置', '接着查额度']) {
+      expect(await desktop({ kind: 'send', chatId: DESKTOP_CHAT_ID, preset: 'config', text })).toMatchObject({ kind: 'sent', chatId: DESKTOP_CHAT_ID });
+    }
+    expect(await app({ kind: 'open', chatId: DESKTOP_CHAT_ID })).toMatchObject({ items: [
+      expect.objectContaining({ message: expect.objectContaining({ text: '接着看配置' }) }), expect.anything(),
+      expect.objectContaining({ message: expect.objectContaining({ text: '接着查额度' }) }), expect.anything(),
+    ] });
+    expect((await post('config', { enabled: true })).ok).toBe(true);
+    await phone.run('state.getNow', {});
+    const inspection = await until(() => desktop({ kind: 'open', chatId: DESKTOP_CHAT_ID }),
+      result => result.kind === 'open' && result.items.some(item => item.message.role === 'system_alert'), 'inspection did not appear');
+    if (inspection.kind !== 'open') throw new Error('expected desktop timeline');
+    expect(inspection.items.find(item => item.message.role === 'system_alert')?.message.card?.cardType).toBe('alert');
+    expect(await desktop({ kind: 'search', query: '登录已过期' })).toMatchObject({ hits: [expect.objectContaining({ field: 'message' })] });
 
     const regeneration = await app({ kind: 'regenerate', chatId, messageId: requestId });
     if (regeneration.kind !== 'sent') throw new Error('expected regeneration receipt');

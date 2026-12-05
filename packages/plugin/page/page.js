@@ -29,16 +29,19 @@ function recoverSession() {
   return true;
 }
 
-async function api(path, data, { recover = true } = {}) {
+async function api(path, data, { recover = true, timeoutMs = data ? undefined : 5000 } = {}) {
   let response;
+  const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
   try {
     response = await fetch(`api/${path}`, {
       method: data ? 'POST' : 'GET',
       cache: 'no-store',
       headers: { 'X-Magpie-Bridge': token, ...(data && { 'Content-Type': 'application/json' }) },
-      ...(data ? { body: JSON.stringify(data) } : { signal: AbortSignal.timeout(5000) }),
+      signal,
+      ...(data ? { body: JSON.stringify(data) } : {}),
     });
   } catch {
+    if (data && signal?.aborted) throw new Error('等待本机处理附件超时，可重试发送。');
     throw new Error('暂时无法连接本机服务，请稍后重试。');
   }
   let body;
@@ -680,7 +683,7 @@ const views = {
   bot: ['模型与号池', '原地搜索配置主模型、备用模型与固定账号，测连无误后统一保存。'],
   rules: ['巡检与提醒', '管理巡检开关、提醒规则与对应数值阈值。'],
   records: ['巡检记录', '按处理状态筛选检测到的告警事件与恢复记录。'],
-  chat: ['与管家聊', ''],
+  chat: ['Magpie 管家', ''],
 };
 const panels = [...document.querySelectorAll('[data-panel]')];
 let view = 'binding';
@@ -724,11 +727,9 @@ function showView(next, { focus, hashTarget } = {}) {
 
   try {
     const url = new URL(location.href);
-    if (view === 'chat') url.searchParams.set('view', 'chat');
-    else if (url.searchParams.get('view') === 'chat' || url.searchParams.get('view') === 'fallback' || url.searchParams.get('view') === 'thresholds') {
-      url.searchParams.delete('view');
-      url.searchParams.delete('chat');
-    }
+    if (view === 'binding') url.searchParams.delete('view');
+    else url.searchParams.set('view', view);
+    url.searchParams.delete('chat');
     if (url.href !== location.href) history.replaceState(null, '', url);
   } catch { /* Embedded pages may restrict history. */ }
 
@@ -1308,7 +1309,7 @@ const botRules = [
   ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。', ['resetLeadMinutes', 'resetUnderusedMax']],
   ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。', ['resetCardLeadHours']],
   ['checkinAlert', '漏签与签到失败', '超过提醒时间仍未签到，或签到失败时提醒。', ['checkinRemindHour']],
-  ['macSystemNotify', 'Mac 系统通知', '将巡检提醒同时发送为 Mac 系统通知。', []],
+  ['macSystemNotify', 'Mac 系统通知', '每轮新提醒汇总为一条通知。横幅是否显示取决于 macOS 的通知设置。', []],
 ];
 const botThresholdsMeta = {
   quotaLowThreshold: ['额度预警，已用达到', '%', 0, 100, 1],

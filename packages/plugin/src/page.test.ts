@@ -40,6 +40,9 @@ test('binding page session survives plugin restarts, enforces strict CSP, and ex
     expect(csp).not.toContain('https://');
 
     const html = await res.text();
+    const avatar = /href="data:image\/png;base64,([a-zA-Z0-9+/=]+)"/.exec(html)?.[1] ?? '';
+    const mobileAvatar = await Bun.file(new URL('../../../apps/mobile/assets/bot-avatar.png', import.meta.url)).arrayBuffer();
+    expect(Buffer.from(avatar, 'base64').equals(Buffer.from(mobileAvatar))).toBeTrue();
     const token = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1];
     expect(token).toBe(sessionSecret);
     expect(html).toContain('<html lang="zh-CN" data-theme="auto">');

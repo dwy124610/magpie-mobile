@@ -10,12 +10,13 @@ import type { Snapshot } from './types';
 
 async function setup(run: (value: {
   fixture: ReturnType<typeof botFixture>; service: BotService; events: BotEvent[]; advance: (ms: number) => void;
-  sample: () => Promise<Snapshot>;
+  sample: () => Promise<Snapshot>; notices: string[][];
 }) => Promise<void>) {
   let now = Date.parse('2026-12-03T05:30:00Z');
   const fixture = botFixture({ now: () => now });
   const dir = mkdtempSync(join(tmpdir(), 'bot-service-test-'));
   const events: BotEvent[] = [];
+  const notices: string[][] = [];
   let latest: Snapshot | undefined;
   let service: BotService;
   const sample = async () => {
@@ -23,14 +24,39 @@ async function setup(run: (value: {
     service.observe(latest);
     return latest;
   };
-  service = new BotService({ host: fixture.host, path: join(dir, 'state.json'), event: event => events.push(event), sample, current: () => latest, now: () => now });
+  service = new BotService({ host: fixture.host, path: join(dir, 'state.json'), event: event => events.push(event),
+    notify: async categories => { notices.push(categories); }, sample, current: () => latest, now: () => now });
   try {
     await service.request({ method: 'bot.configure', params: { enabled: true, primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a',
       fallbackModel: FIXTURE_BACKUP, fallbackAccountPin: 'seat-b' } });
     await sample();
-    await run({ fixture, service, events, advance: ms => { now += ms; }, sample });
+    await run({ fixture, service, events, notices, advance: ms => { now += ms; }, sample });
   } finally { service.stop(); rmSync(dir, { recursive: true, force: true }); }
 }
+
+test('Mac notifications batch new findings and escalations from one inspection when enabled', async () => setup(async ({ fixture, service, sample, notices, advance }) => {
+  expect(notices).toEqual([]);
+  await service.request({ method: 'bot.configure', params: { macSystemNotify: true } });
+  await sample();
+  expect(notices).toEqual([]);
+
+  const main = fixture.state.quotas[0]!.windows[0]!;
+  const backup = fixture.state.quotas[1]!.windows[0]!;
+  main.usedPercent = 100;
+  backup.usedPercent = 96;
+  advance(31_000);
+  await sample();
+  expect(notices).toEqual([['quota_low', 'quota_low']]);
+  advance(31_000);
+  await sample();
+  expect(notices).toHaveLength(1);
+
+  await service.request({ method: 'bot.configure', params: { macSystemNotify: false } });
+  backup.usedPercent = 100;
+  await sample();
+  expect(service.state().config.macSystemNotify).toBe(false);
+  expect(notices).toHaveLength(1);
+}));
 
 async function waitOn(service: BotService, id: string): Promise<BotMessage> {
   const until = Date.now() + 3_000;

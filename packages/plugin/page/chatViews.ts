@@ -1,9 +1,9 @@
 import { isSafeMarkdownUrl, parseMarkdown } from '../../protocol/src/botMarkdown';
 import type { BlockNode, InlineNode } from '../../protocol/src/botMarkdown';
 import type { BotAttachment } from '../../protocol/src/botAttachment';
-import { botFollowUpText } from '../../protocol/src/bot';
 import type { BotCard, BotMessage, BotMutation, BotQuickAction } from '../../protocol/src/bot';
 import type { BotChatItem } from '../../protocol/src/botChat';
+import { replyFollowUps } from './chatFollowUps';
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -17,6 +17,19 @@ export function button(label: string, run: () => void, primary = false) {
   element.type = 'button';
   element.addEventListener('click', run);
   return element;
+}
+
+function replyButton(label: string, mark: 'refresh' | 'chat', run: () => void) {
+  const control = button('', run);
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns, 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const glyph = document.createElementNS(ns, 'use');
+  glyph.setAttribute('href', '#icon-' + mark);
+  icon.append(glyph);
+  control.append(icon, node('span', '', label));
+  return control;
 }
 
 export function dateLabel(value: string) {
@@ -129,6 +142,14 @@ const mutationStatus: Record<BotMutation['status'], string> = {
 
 export function cardView(id: string, card: BotCard, operations: CardOperations) {
   const section = node('section', 'chat-card');
+  section.dataset.card = card.cardType;
+  if (card.cardType === 'alert') {
+    const header = node('div', 'chat-alert-meta');
+    const state = card.status === 'handled' ? '已处理' : card.status === 'recovered' ? '已恢复' : card.severity === 'info' ? '提示' : '待处理';
+    header.append(node('strong', '', '巡检提醒'), node('span', 'chat-alert-state', state));
+    header.dataset.tone = card.status !== 'active' ? 'success' : card.severity;
+    section.append(header);
+  }
   section.append(node('h3', '', card.title));
   const list = card.actions ? [...card.actions] : [];
   const actions = node('div', 'chat-message-actions');
@@ -140,8 +161,9 @@ export function cardView(id: string, card: BotCard, operations: CardOperations) 
   switch (card.cardType) {
     case 'alert': {
       section.append(node('p', '', card.summary));
-      if (card.status !== 'active') section.append(node('small', '', card.status === 'handled' ? '已处理' : '已恢复'));
-      if (card.until && card.status === 'active') section.append(node('small', '', '预计恢复 ' + dateLabel(card.until)));
+      if (card.until && card.status === 'active' && !card.metrics?.some(metric => metric.label === '预计恢复')) {
+        section.append(node('small', '', '预计恢复 ' + dateLabel(card.until)));
+      }
       if (card.metrics?.length) section.append(facts(card.metrics.map(({ label, value }) => [label, value])));
       break;
     }
@@ -208,6 +230,8 @@ type MessageOperations = CardOperations & {
   setThinking(open: boolean): void;
   latestReply: boolean;
   working: boolean;
+  groupStart: boolean;
+  showName: boolean;
 };
 
 const runLabels = { running: '正在办理', waiting: '等你确认', done: '已完成', failed: '未完成', stopped: '已停止' };
@@ -219,11 +243,20 @@ export function messageView(item: BotChatItem, operations: MessageOperations) {
   element.dataset.messageId = message.id;
   element.dataset.role = message.role;
   element.tabIndex = -1;
-  const assistant = message.role === 'assistant';
+  if (operations.groupStart) {
+    const time = node('time', 'chat-time', dateLabel(message.createdAt));
+    time.dateTime = message.createdAt;
+    element.append(time);
+  }
+  const bubble = node('div', 'chat-bubble');
+  element.append(bubble);
+  const assistant = message.role !== 'user';
   const working = run?.state === 'running' || run?.state === 'waiting' || message.status === 'working';
   const isPlaceholder = working && /^(?:正在思考[…。]*|正在办理[…。]*)$/.test(message.text ?? '');
   const text = isPlaceholder ? '' : message.text;
-  if (assistant) element.append(node('small', '', 'Magpie 管家' + (message.fallbackUsed ? ' · 备用模型响应' : '')));
+  if (assistant && (operations.showName || message.fallbackUsed)) {
+    bubble.append(node('small', 'chat-sender', 'Magpie 管家' + (message.fallbackUsed ? ' · 备用模型响应' : '')));
+  }
   if (run?.thinking || run?.steps.length || working) {
     const thought = node('details', 'chat-thinking');
     thought.open = operations.thinkingOpen ?? (working && !text);
@@ -238,30 +271,30 @@ export function messageView(item: BotChatItem, operations: MessageOperations) {
       for (const step of run.steps) steps.append(node('li', '', step.label + ' · ' + stepLabels[step.state] + (step.detail ? ' · ' + step.detail : '')));
       thought.append(steps);
     }
-    element.append(thought);
+    bubble.append(thought);
   }
-  if (run?.state === 'stopped' || run?.state === 'failed') element.append(node('p', 'chat-status', runLabels[run.state]));
+  if (run?.state === 'stopped' || run?.state === 'failed') bubble.append(node('p', 'chat-status', runLabels[run.state]));
   if (text) {
     if (assistant) {
       const markdown = node('div', 'chat-markdown');
       markdown.append(...blocks(parseMarkdown(text), operations.copy));
-      element.append(markdown);
-    } else element.append(node('div', 'chat-user-copy', text));
+      bubble.append(markdown);
+    } else bubble.append(node('div', 'chat-user-copy', text));
   }
   if (item.attachments?.length) {
     const files = node('div', 'chat-files');
     for (const file of item.attachments) files.append(button('附件 · ' + file.name, () => operations.file(message.id, file)));
-    element.append(files);
+    bubble.append(files);
   }
-  element.append(...messageCards(message, operations));
-  if (assistant && (text || run?.canRegenerate)) {
-    const footer = node('div', 'chat-message-actions');
+  bubble.append(...messageCards(message, operations));
+  if (message.role === 'assistant') {
+    const footer = node('div', 'chat-message-actions chat-reply-actions');
     if (text && !working) {
       const copy = button('复制', () => operations.copy(text, copy));
       footer.append(copy);
     }
     if (operations.latestReply && run?.canRegenerate) {
-      const regenerate = button('重新生成', () => operations.regenerate(message.id));
+      const regenerate = replyButton('重新生成', 'refresh', () => operations.regenerate(message.id));
       regenerate.disabled = Boolean(operations.busy || operations.working);
       footer.append(regenerate);
       if (versions && versions.length > 1) {
@@ -272,9 +305,11 @@ export function messageView(item: BotChatItem, operations: MessageOperations) {
         next.disabled = Boolean(operations.working || operations.busy || index + 1 >= versions.length);
         footer.append(previous, node('small', '', (index + 1) + ' / ' + versions.length), next);
       }
-      if (run.state === 'done') {
-        const query = botFollowUpText(message);
-        const followUp = button(query, () => operations.followUp(message.id, query));
+    }
+    if (operations.latestReply && message.status === 'done' && (!run || run.state === 'done')) {
+      for (const query of replyFollowUps(message)) {
+        const followUp = replyButton(query, 'chat', () => operations.followUp(message.id, query));
+        followUp.classList.add('chat-follow-up');
         followUp.disabled = Boolean(operations.busy || operations.working);
         footer.append(followUp);
       }

@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { z } from 'zod';
 import { count, equalSecret, id, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
 import pluginPackage from '../package.json';
+import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 import { transportDraftSchema } from './transport';
@@ -42,7 +43,6 @@ function extractFilename(url: URL): string | null {
 }
 
 const chatBodyLimit = 384 * 1024;
-const desktopOwner = 'desktop:local';
 const desktopActions = z.strictObject({
   method: z.enum(['bot.chat', 'bot.attachment', 'bot.runQuickAction', 'bot.confirmAction', 'bot.markRead']),
   params: z.unknown(), requestId: transportId.optional(),
@@ -73,6 +73,12 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
   const asset = (name: string) => Bun.file(new URL(`../page/${name}`, import.meta.url));
+  let botAvatarData: Promise<string> | undefined;
+  const getBotAvatarData = () => botAvatarData ??= (async () => {
+    const packaged = asset('bot-avatar.png');
+    const file = await packaged.exists() ? packaged : Bun.file(new URL('../../../apps/mobile/assets/bot-avatar.png', import.meta.url));
+    return 'data:image/png;base64,' + Buffer.from(await file.arrayBuffer()).toString('base64');
+  })();
   const qrCache = new Map<string, Promise<string>>();
   const qrDataUrl = (target: string) => {
     let cached = qrCache.get(target);
@@ -114,7 +120,8 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     if (request.method === 'GET' && url.pathname === '/') {
       const theme = url.searchParams.get('theme');
       const html = (await asset('page.html').text()).replace('{{CSRF}}', csrf)
-        .replace('{{THEME}}', theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto');
+        .replace('{{THEME}}', theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto')
+        .replace('{{BOT_AVATAR}}', await getBotAvatarData());
       return new Response(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     }
     if (request.method === 'GET' && (url.pathname === '/page.css' || url.pathname === '/page.js')) {
@@ -143,7 +150,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       if (action.method === 'bot.chat' && (action.params.kind === 'send' || action.params.kind === 'regenerate') && !parsed.data.requestId) {
         return json({ error: '聊天请求缺少发送标识', code: 'BAD_REQUEST' }, 400);
       }
-      try { return json(await bridge.requestBot(action, parsed.data.requestId, desktopOwner)); }
+      try { return json(await bridge.requestBot(action, parsed.data.requestId, DESKTOP_OWNER)); }
       catch (error) { return failed(error); }
     }
     if (url.pathname === '/api/bot/chat/events' && request.method === 'GET') {

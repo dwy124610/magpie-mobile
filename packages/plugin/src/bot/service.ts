@@ -1,5 +1,5 @@
 import { accountRef, allowedQuotas, BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, isBotSnapshotPreset, randomId } from '@magpie-mobile/protocol';
-import type { ActionParams, BotAction, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
+import type { ActionParams, BotAction, BotCard, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { BotHost, MagpieHost } from '../hostContract';
@@ -7,6 +7,7 @@ import { assistantResult, BOT_UPSTREAM_TIMEOUT_MS, BotUpstreamError, runAgent, t
 import { advise, availableCard, coolingSeats, selectableModels, speedCard, speedTargets, traceCard } from './advisor';
 import { BotChat } from './chat';
 import { BotAttachments } from './attachments';
+import { DESKTOP_CHAT_ID, DESKTOP_OWNER } from './desktopChat';
 import type { Harness } from './harness';
 import { applyInspection } from './monitor';
 import { addMessage, amendMessage, approvalCard, BOT_APPROVAL_MS, BotStore } from './store';
@@ -19,6 +20,7 @@ import type { PreparedWrite } from './writes';
 const pollMs = 30_000;
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 type Body = Omit<BotMessage, 'id' | 'createdAt' | 'order' | 'role'>;
+type InspectionCategory = Extract<BotCard, { cardType: 'alert' }>['category'];
 const safeError = (error: unknown) => error instanceof HostError ? modelSafeText(error.message, 300) : '本机未完成操作，请刷新对应业务页后检查';
 
 type BotServiceOptions = {
@@ -30,7 +32,7 @@ type BotServiceOptions = {
   event: (event: BotEvent) => void;
   chatEvent?: (event: BotChatEvent) => void;
   harness?: Harness;
-  notify?: () => void;
+  notify?: (categories: InspectionCategory[]) => Promise<void>;
   now?: () => number;
   report?: (issue: string) => void;
 };
@@ -46,7 +48,6 @@ export class BotService {
   private readonly confirming = new Map<string, Promise<BotOutcome>>();
   private readonly jobs = new Set<string>();
   private lastInspection = -Infinity;
-  private latestNotice = 0;
   private tick?: ReturnType<typeof setInterval>;
   private expiration?: ReturnType<typeof setTimeout>;
   private running = false;
@@ -68,7 +69,6 @@ export class BotService {
       },
       probe: (id, scope, signal) => this.probe(id, scope, {}, signal),
     });
-    this.latestNotice = this.store.current.lastOrder;
     this.store.subscribe(event => {
       options.event(event);
       if (event.kind === 'config.updated') {
@@ -76,12 +76,6 @@ export class BotService {
         this.timers();
       }
       this.scheduleExpiration();
-      const notice = event.summary.latestUnreadAlert;
-      if ((event.kind === 'message.appended' || event.kind === 'message.updated') &&
-        notice?.messageId === event.message.id && notice.order === botReadOrder(event.message) && notice.order > this.latestNotice) {
-        this.latestNotice = notice.order;
-        if (this.store.current.config.macSystemNotify) options.notify?.();
-      }
     });
   }
 
@@ -130,10 +124,18 @@ export class BotService {
     this.recoverChatWrites(snapshot);
     const now = this.now();
     if (!this.store.current.config.enabled || (!force && now - this.lastInspection < pollMs)) return;
+    const previousOrder = this.store.current.lastOrder;
     try {
       applyInspection(this.store, snapshot, this.bot.capabilities, now);
       this.lastInspection = now;
-    } catch { this.options.report?.('未能完成管家巡检'); }
+    } catch {
+      this.options.report?.('未能完成管家巡检');
+      return;
+    }
+    if (!this.options.notify || !this.store.current.config.macSystemNotify || this.store.current.lastOrder === previousOrder) return;
+    const categories = this.store.legacyMessages().flatMap(message => message.card?.cardType === 'alert' &&
+      message.card.status === 'active' && botReadOrder(message) > previousOrder ? [message.card.category] : []);
+    if (categories.length) void this.options.notify(categories).catch(() => this.options.report?.('未能发送 Mac 系统通知'));
   }
   private snapshot() {
     return this.options.current() ?? this.options.sample();
@@ -165,7 +167,14 @@ export class BotService {
       case 'bot.markRead': return { botCursor: this.store.markRead(action.params.upToMessageId) };
       case 'bot.clear': return { botCursor: this.store.clear() };
       case 'bot.chat': return { botChat: await this.chat.request(action.params, requestId, owner) };
-      case 'bot.attachment': return { botAttachment: await this.attachments.request(action.params, owner ?? 'local') };
+      case 'bot.attachment': {
+        const params = action.params;
+        if (owner === DESKTOP_OWNER && params.kind === 'read' && params.chatId === DESKTOP_CHAT_ID) {
+          const turn = this.store.current.turns.find(turn => turn.userId === params.messageId);
+          if (turn) return { botAttachment: await this.attachments.request({ ...params, chatId: turn.chatId }, owner) };
+        }
+        return { botAttachment: await this.attachments.request(params, owner ?? 'local') };
+      }
     }
   }
 

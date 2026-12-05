@@ -63,6 +63,7 @@ try {
   for (const page of ['page.html', 'page.css', 'page.js']) {
     await Bun.write(join(packageRoot, 'src', 'page', page), Bun.file(join(pluginRoot, 'page', page)));
   }
+  await Bun.write(join(packageRoot, 'src', 'page', 'bot-avatar.png'), Bun.file(join(repo, 'apps', 'mobile', 'assets', 'bot-avatar.png')));
 
   const chat = await Bun.build({ entrypoints: [join(pluginRoot, 'page', 'chat.ts')], target: 'browser', format: 'iife' });
   if (!chat.success || !chat.outputs[0]) throw new Error('Expected a bundled chat page script');

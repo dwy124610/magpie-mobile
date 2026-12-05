@@ -7,6 +7,7 @@ import { BOT_UPSTREAM_TIMEOUT_MS, BotUpstreamError, targetFor } from './agent';
 import { advise } from './advisor';
 import type { AttachmentContent, BotAttachments } from './attachments';
 import { chatToolLabels, chatTools, liveTarget, modelFacts, readChatTool, visibleReply } from './chatTools';
+import { DESKTOP_CHAT_ID, DESKTOP_OWNER } from './desktopChat';
 import { runHarness } from './harness';
 import type { Harness } from './harness';
 import { addMessage, amendMessage, chatMessages } from './store';
@@ -90,12 +91,13 @@ export class BotChat {
     return latest && { id, title: '原有对话', updatedAt: latest.createdAt };
   }
 
-  private items(chatId: string, data = this.store.current): BotChatItem[] {
-    const fromOriginal = chatId === ORIGINAL_BOT_CHAT ? this.store.legacyMessages().filter(message => message.role !== 'system_alert') : [];
+  private items(chatId: string, timeline = false, data = this.store.current): BotChatItem[] {
+    const legacy = timeline ? this.store.legacyMessages(data)
+      : chatId === ORIGINAL_BOT_CHAT ? this.store.legacyMessages(data).filter(message => message.role !== 'system_alert') : [];
     const messages = new Map(data.messages.map(message => [message.id, message]));
-    const items: BotChatItem[] = fromOriginal.map(message => ({ message }));
+    const items: BotChatItem[] = legacy.map(message => ({ message }));
     for (const turn of data.turns) {
-      if (turn.chatId !== chatId) continue;
+      if (!timeline && turn.chatId !== chatId) continue;
       const user = messages.get(turn.userId);
       const reply = messages.get(turn.selected);
       if (!user || !reply) continue;
@@ -116,16 +118,17 @@ export class BotChat {
   }
 
   async request(params: BotChatRequest, id = randomId(), owner?: string): Promise<BotChatResult> {
+    const desktop = owner === DESKTOP_OWNER;
     switch (params.kind) {
       case 'list': return { kind: 'list', chats: this.summaries() };
       case 'capabilities': return { kind: 'capabilities', search: true, attachments: true };
-      case 'search': return this.search(params);
+      case 'search': return this.search(params, desktop);
       case 'send': return this.submissions.run(() => this.send(params, id, owner));
     }
-    const { chatId } = params;
-    if (!this.summary(chatId)) throw new HostError('NOT_FOUND', '这个对话已移除，请返回历史列表。');
+    const timeline = desktop && params.chatId === DESKTOP_CHAT_ID;
     if (params.kind === 'open') {
-      const all = this.items(chatId).filter(entry => params.before === undefined || entry.message.order < params.before);
+      if (!timeline && !this.summary(params.chatId)) throw new HostError('NOT_FOUND', '这个对话已移除，请返回历史列表。');
+      const all = this.items(params.chatId, timeline).filter(entry => params.before === undefined || entry.message.order < params.before);
       let end = all.length;
       if (params.anchorMessageId) {
         const anchor = all.findIndex(item => item.message.id === params.anchorMessageId);
@@ -138,9 +141,15 @@ export class BotChat {
         const files = attachments?.get(item.message.id);
         return files?.length ? { ...item, attachments: files } : item;
       });
-      return { kind: 'open', chatId, items, revision: this.store.current.revision,
+      return { kind: 'open', chatId: params.chatId, items, revision: this.store.current.revision,
         before: start > 0 ? items[0]!.message.order : undefined };
     }
+    if (timeline && (params.kind === 'delete' || params.kind === 'rename')) {
+      throw new HostError('FORBIDDEN', '管家对话不能删除或重命名。');
+    }
+    // The desktop reads one timeline, while actions still use the original turn and attachment ownership.
+    const chatId = timeline && 'messageId' in params ? chatMessages(this.store.current).get(params.messageId) : params.chatId;
+    if (!chatId || !this.summary(chatId)) throw new HostError('NOT_FOUND', '这条消息所在的对话已移除。');
     if (params.kind === 'stop') {
       const job = this.jobs.get(params.messageId);
       if (job?.chatId === chatId) job.abort.abort(stopped);
@@ -193,7 +202,7 @@ export class BotChat {
     return chats.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  private search(params: Extract<BotChatRequest, { kind: 'search' }>): BotChatResult {
+  private search(params: Extract<BotChatRequest, { kind: 'search' }>, desktop: boolean): BotChatResult {
     const data = this.store.current;
     const chats = new Map(this.summaries().map(chat => [chat.id, chat]));
     const membership = chatMessages(data);
@@ -218,16 +227,17 @@ export class BotChat {
         break;
       }
     };
-    for (const chat of chats.values()) add({ chatId: chat.id, title: chat.title, at: chat.updatedAt, field: 'title' }, [chat.title]);
+    if (!desktop) for (const chat of chats.values()) add({ chatId: chat.id, title: chat.title, at: chat.updatedAt, field: 'title' }, [chat.title]);
     for (const message of data.messages) {
-      if (message.role === 'system_alert' || message.status === 'working') continue;
+      if (message.status === 'working' || (!desktop && message.role === 'system_alert')) continue;
       const chatId = membership.get(message.id);
       if (chatId && message.role === 'assistant' && !selected.has(message.id)) continue;
       const chat = chats.get(chatId ?? ORIGINAL_BOT_CHAT);
-      if (!chat) continue;
-      const row = { chatId: chat.id, title: chat.title, messageId: message.id, at: message.createdAt };
+      if (!desktop && !chat) continue;
+      const row = { chatId: chatId ?? ORIGINAL_BOT_CHAT, title: chat?.title ?? '管家对话', messageId: message.id, at: message.createdAt };
       const size = hits.length;
-      add({ ...row, field: 'message' }, [message.text ?? '', message.card?.title ?? '']);
+      add({ ...row, field: 'message' }, [message.text ?? '', message.card?.title ?? '',
+        ...(desktop && message.card?.cardType === 'alert' ? [message.card.summary] : [])]);
       if (hits.length === size) add({ ...row, field: 'attachment' }, (attachments.get(message.id) ?? []).map(file => file.name));
     }
     hits.sort(compare);
@@ -239,6 +249,7 @@ export class BotChat {
 
   private async send(params: Send, id: string, owner?: string, retry?: Turn): Promise<BotChatResult> {
     const chatId = params.chatId ?? id;
+    const timeline = owner === DESKTOP_OWNER && chatId === DESKTOP_CHAT_ID;
     const receipt = { kind: 'sent' as const, chatId, messageId: id };
     const snapshot = await this.options.snapshot();
     const known = this.store.current.turns.find(turn => turn.replies.includes(id));
@@ -246,7 +257,7 @@ export class BotChat {
       if (known.chatId !== chatId) throw new HostError('CONFLICT', '这个请求已提交到另一条对话。');
       return receipt;
     }
-    if (params.chatId && !this.summary(chatId)) throw new HostError('NOT_FOUND', '对话已移除，请新建对话后再试。');
+    if (!timeline && params.chatId && !this.summary(chatId)) throw new HostError('NOT_FOUND', '对话已移除，请新建对话后再试。');
     const result = params.preset && advise(params.preset, snapshot, this.options.host.models(), this.store.current, this.options.host.capabilities, this.options.now());
     if (!result && !this.store.current.config.primaryModel) throw new HostError('UNAVAILABLE', '先在管家设置选择主模型。');
     const sameChatJobs = !result ? [...this.jobs.values()].filter(job => job.chatId === chatId) : [];
@@ -268,7 +279,7 @@ export class BotChat {
     if (retry && this.store.current.turns.filter(turn => turn.chatId === chatId).at(-1)?.selected !== retry.selected) {
       throw new HostError('CONFLICT', '当前回答已变化，请刷新后再试。');
     }
-    if (params.chatId && !this.summary(chatId)) throw new HostError('NOT_FOUND', '对话已移除，请新建对话后再试。');
+    if (!timeline && params.chatId && !this.summary(chatId)) throw new HostError('NOT_FOUND', '对话已移除，请新建对话后再试。');
     const attachments = this.options.attachments;
     const attachmentOwner = owner ?? 'local';
     const userId = retry?.userId ?? randomId();
@@ -276,7 +287,7 @@ export class BotChat {
       : retry ? attachments.files({ chatId, messageId: userId }) : [];
     const input = attachments.input(files);
     const ask = params.text || '请分析这些附件。';
-    const initial = this.items(chatId);
+    const initial = this.items(chatId, timeline);
     const explicit = params.sourceId && this.store.current.messages.find(message => message.id === params.sourceId &&
       (message.role === 'system_alert' || initial.some(item => item.message.id === message.id)));
     if (params.sourceId && !explicit && !retry) throw new HostError('NOT_FOUND', '关联的提醒已离开最近记录，请重新提问。');
@@ -293,7 +304,7 @@ export class BotChat {
     try { this.store.edit(data => {
       const old = this.summary(chatId, data);
       data.chats = [...data.chats.filter(chat => chat.id !== chatId), { id: chatId,
-        title: old?.title ?? question.slice(0, 42), updatedAt: new Date(now).toISOString() }];
+        title: old?.title ?? (timeline ? '管家对话' : question.slice(0, 42)), updatedAt: new Date(now).toISOString() }];
       const turn = retry ? data.turns.find(turn => turn.userId === retry.userId)! : {
         chatId, userId: addMessage(data, { role: 'user', status: 'done', text: question }, now, userId).id,
         replies: [], selected: id, preset: params.preset, sourceId: params.sourceId,
@@ -313,10 +324,11 @@ export class BotChat {
     if (!result) {
       this.jobs.set(id, job);
       const through = retry ? initial.findIndex(item => item.message.id === retry.userId) : initial.length;
-      const history = initial.slice(0, Math.max(0, through)).slice(-12).flatMap(({ message }) => {
-        if (message.role === 'system_alert' || message.status === 'working') return [];
+      const recent = initial.slice(0, Math.max(0, through)).filter(({ message }) =>
+        message.role !== 'system_alert' && message.status !== 'working').slice(-12);
+      const history = recent.flatMap<{ role: 'user' | 'assistant'; text: string }>(({ message }) => {
         const text = [message.text, message.card?.title].filter(Boolean).join('。');
-        return text ? [{ role: message.role, text: refs.userText(text) }] : [];
+        return text ? [{ role: message.role === 'user' ? 'user' : 'assistant', text: refs.userText(text) }] : [];
       });
       job.done = this.work(id, job, ask, history, retry !== undefined || input.length > 0, activeContext, input)
         .catch(() => this.options.report?.('未能保存管家任务的办理结果'))

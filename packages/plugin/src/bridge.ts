@@ -26,6 +26,10 @@ const keyIssues = {
   quota_exceeded: '流量已用尽，官方中继已停止转发',
 };
 const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
+const inspectionLabels = {
+  cooldown: '席位冷却', quota_low: '额度预警', reset_waste: '窗口临近重置', account_expired: '登录过期',
+  reset_card_expiring: '重置卡到期', checkin_missed: '签到提醒',
+};
 
 export class MobileBridge {
   private socket?: WebSocket;
@@ -68,11 +72,13 @@ export class MobileBridge {
         sample: () => this.refresh(),
         event: event => this.botEvent(event),
         chatEvent: event => this.chatEvent(event),
-        notify: () => {
-          if (process.platform === 'darwin') {
-            Bun.spawn(['/usr/bin/osascript', '-e', 'display notification "有账号需要处理，请打开管家查看。" with title "Magpie Mobile"'],
-              { stdout: 'ignore', stderr: 'ignore' }).unref();
-          }
+        notify: async categories => {
+          if (process.platform !== 'darwin') return;
+          const labels = [...new Set(categories)].map(category => inspectionLabels[category]).join('、');
+          const body = `发现 ${categories.length} 条提醒，涉及${labels}。打开管家查看详情。`;
+          const script = 'on run argv\n  display notification (item 1 of argv) with title "Magpie 管家" subtitle "巡检提醒"\nend run';
+          const child = Bun.spawn(['/usr/bin/osascript', '-e', script, '--', body], { stdout: 'ignore', stderr: 'ignore' });
+          if (await child.exited !== 0) throw new Error('osascript failed');
         },
         report: issue => { this.issue = issue; },
       });
@@ -218,7 +224,10 @@ export class MobileBridge {
   }
 
   private botEvent(event: BotEvent) {
-    this.desktopAlertRevision = event.revision;
+    if (event.kind === 'conversation.cleared' ||
+      ((event.kind === 'message.appended' || event.kind === 'message.updated') && event.message.role === 'system_alert')) {
+      this.desktopAlertRevision = event.revision;
+    }
     for (const [mobileId, peer] of this.peers) if (peer.bot) this.event(mobileId, { method: 'bot.event', params: event });
     if (!this.state || JSON.stringify(this.state.botSummary) === JSON.stringify(event.summary)) return;
     const revision = this.state.revision + 1;
