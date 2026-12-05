@@ -31,7 +31,7 @@ if (command === 'key') {
   const port = Number(process.env.RELAY_PORT ?? '8787');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid RELAY_PORT');
   const quota = /^(1|true)$/i.test(process.env.MAGPIE_RELAY_REQUIRE_KEY ?? '') ? new QuotaDatabase(path) : undefined;
-  const server = startRelay({ port, quota });
+  const server = startRelay({ hostname: process.env.RELAY_HOST ?? '127.0.0.1', port, quota });
   console.log(`Magpie Mobile relay listening on ${server.hostname}:${server.port}`);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, async () => { await server.stop(true); quota?.close(); });

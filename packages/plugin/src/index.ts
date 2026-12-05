@@ -10,6 +10,10 @@ import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
 import { TransportSettings } from './transport';
+import { createRelayAgentCatalog } from './relayAgents';
+import { checkRelayHost, createRelayDeployment } from './relayDeploy';
+import { HostError } from './hostContract';
+import { RelaySetup } from './relaySetup';
 
 interface Options {
   relayUrl?: string;
@@ -49,22 +53,30 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid binding page port');
       const allowedProvider = (process.env.MAGPIE_MOBILE_ONLY_PROVIDER || options.allowedProvider)?.trim() || undefined;
       const disk = new IdentityStore(configDir);
-      const host = createMagpieHost({ configDir, gatewayUrl, allowedProvider, pinSalt: disk.current.exchangeKey,
+      const hostOptions = { configDir, gatewayUrl, allowedProvider, pinSalt: disk.current.exchangeKey,
         exe: process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY,
-        webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined });
+        webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
+      const host = createMagpieHost(hostOptions);
+      const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),
+        createRelayDeployment(relayProxy?.origin), gatewayUrl, (address, signal) => {
+          if (allowedProvider) throw new HostError('FORBIDDEN', '此 Magpie 宿主不提供 Agent 安装');
+          return checkRelayHost(address, signal);
+        });
       const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
       }, disk, host, relayProxy?.origin);
+      // An open native frame can keep the previous page script after an update.
+      const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
-        .update('magpie-mobile-bridge-page-session-v1').digest('base64url');
+        .update('magpie-mobile-bridge-page-session-v1\0').update(pageScript).digest('base64url');
       const page = serveBindingPage(port, bridge, sessionSecret, {
         apkUrl: process.env.MAGPIE_MOBILE_APK_URL || options.apkUrl,
         appVersion: process.env.MAGPIE_MOBILE_APP_VERSION || options.appVersion,
         iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
         tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
-      });
-      process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
+      }, relaySetup);
+      process.once('exit', () => { relaySetup.shutdown(); void page.stop(true); bridge.stop(); release(); });
       bridge.start();
     } catch (error) { release(); throw error; }
   } catch {

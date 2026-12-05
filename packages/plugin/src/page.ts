@@ -7,6 +7,7 @@ import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 import { transportDraftSchema } from './transport';
+import { relayAddressSchema, relayInstallSchema, relayStopSchema, type RelaySetup } from './relaySetup';
 
 export interface AppDownloadConfig {
   apkUrl?: string;
@@ -69,7 +70,7 @@ async function readJson(request: Request, limit = 2048): Promise<unknown> {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig, relaySetup?: RelaySetup) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
@@ -218,6 +219,29 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
         return json({ error: '暂时无法生成移动端下载信息，请稍后重试' }, 503);
       }
     }
+    if (url.pathname.startsWith('/api/relay-setup/') && relaySetup) {
+      try {
+        if (request.method === 'GET' && url.pathname === '/api/relay-setup/catalog') return json(await relaySetup.choices());
+        if (request.method === 'GET' && url.pathname === '/api/relay-setup/job') return json({ job: relaySetup.status() ?? null });
+        if (request.method === 'POST') {
+          const action = url.pathname.slice('/api/relay-setup/'.length);
+          let body: unknown;
+          try { body = await readJson(request); }
+          catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '安装请求格式不正确', code: 'BAD_REQUEST' }, 400); }
+          if (action === 'check') {
+            const parsed = relayAddressSchema.safeParse(body);
+            if (parsed.success) return json(await relaySetup.check(parsed.data, request.signal));
+          } else if (action === 'install') {
+            const parsed = relayInstallSchema.safeParse(body);
+            if (parsed.success) return json({ job: await relaySetup.start(parsed.data) }, 202);
+          } else if (action === 'stop') {
+            const parsed = relayStopSchema.safeParse(body);
+            if (parsed.success) return json({ job: relaySetup.stop(parsed.data.id) });
+          } else return new Response('Not found', { status: 404 });
+          return json({ error: '请检查服务器地址和 Agent 选项', code: 'BAD_REQUEST' }, 400);
+        }
+      } catch (error) { return failed(error, '自建中继操作未完成，请稍后重试'); }
+    }
     if (request.method === 'POST' && ['/api/transport', '/api/transport/probe'].includes(url.pathname)) {
       let body: unknown;
       try { body = await readJson(request); }
@@ -225,7 +249,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       const parsed = transportDraftSchema.safeParse(body);
       if (!parsed.success) return json({ error: '请检查地址、端口或 KEY 格式' }, 400);
       try {
-        if (url.pathname === '/api/transport/probe') return json({ relay: await bridge.probeTransport(parsed.data.vpsUrl ?? '') });
+        if (url.pathname === '/api/transport/probe') return json(await bridge.probeTransport(parsed.data.vpsUrl ?? ''));
         const result = await bridge.configureTransport(parsed.data);
         return 'confirm' in result ? json(result, 409) : json(result);
       } catch (error) {

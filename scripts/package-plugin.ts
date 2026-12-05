@@ -69,6 +69,13 @@ try {
   if (!chat.success || !chat.outputs[0]) throw new Error('Expected a bundled chat page script');
   await Bun.write(join(packageRoot, 'src', 'page', 'chat.js'), chat.outputs[0]);
 
+  const relay = await Bun.build({
+    entrypoints: [join(repo, 'packages', 'relay', 'src', 'cli.ts')], target: 'bun', format: 'esm', env: 'disable',
+  });
+  if (!relay.success || !relay.outputs[0]) throw new Error('Expected the bundled relay installer payload');
+  await Bun.write(join(packageRoot, 'src', 'relay', 'relay.js'), relay.outputs[0]);
+  await Bun.write(join(packageRoot, 'src', 'relay', 'install.sh'), Bun.file(join(pluginRoot, 'relay', 'install.sh')));
+
   const manifest = {
     name: plugin.name,
     version: plugin.version,

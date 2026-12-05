@@ -317,7 +317,7 @@
         </section>
 
         <!-- 卡片 4：连接方式（保留官方 / VPS / 局域网完整能力） -->
-        <section class="card" aria-labelledby="transport-title">
+        <section id="transport-card" class="card" aria-labelledby="transport-title">
           <div class="card-head">
             <h2 id="transport-title">连接方式</h2>
             <div id="transport-mode" class="segmented" role="group" aria-labelledby="transport-title">
@@ -334,7 +334,13 @@
                 <small id="official-key-hint">官方中继启用 KEY 校验时填写</small>
               </div>
               <div class="form-control">
-                <input id="official-key" type="password" autocomplete="off" spellcheck="false" maxlength="128" aria-describedby="official-key-hint" disabled>
+                <div class="transport-edit">
+                  <input id="official-key" type="password" autocomplete="off" spellcheck="false" maxlength="128" aria-describedby="official-key-hint" disabled>
+                  <div class="transport-edit-actions" data-edit-for="official">
+                    <button type="button" data-transport-edit="save" aria-label="保存连接方式" title="保存"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg></button>
+                    <button type="button" data-transport-edit="cancel" aria-label="取消连接方式编辑" title="取消"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+                  </div>
+                </div>
                 <div class="quota-meter" id="official-quota" hidden>
                   <small id="official-usage" class="tabular"></small>
                   <progress id="official-progress" aria-label="官方中继流量使用量"></progress>
@@ -344,12 +350,20 @@
 
             <div class="form-row" data-transport="vps" hidden>
               <div class="form-label">
-                <label for="vps-url">自建中继地址</label>
-                <small>支持 wss:// 加密中继地址</small>
+                <div class="relay-address-label">
+                  <label for="vps-url">自建中继地址</label>
+                  <button type="button" id="relay-setup-open" class="btn-secondary" aria-haspopup="dialog">如何配置</button>
+                </div>
               </div>
-              <div class="form-control form-control-inline">
-                <input id="vps-url" type="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" maxlength="512">
-                <button type="button" id="vps-probe" class="btn-secondary">测活</button>
+              <div class="form-control">
+                <div class="transport-edit">
+                  <input id="vps-url" type="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" maxlength="512" aria-describedby="vps-feedback">
+                  <div class="transport-edit-actions" data-edit-for="vps">
+                    <button type="button" data-transport-edit="save" aria-label="保存连接方式" title="保存"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg></button>
+                    <button type="button" data-transport-edit="cancel" aria-label="取消连接方式编辑" title="取消"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+                  </div>
+                </div>
+                <div id="vps-feedback" class="vps-feedback tabular" role="status">保存时自动检测中继。</div>
               </div>
             </div>
 
@@ -369,7 +383,13 @@
                 <small>1024–65535</small>
               </div>
               <div class="form-control">
-                <input id="lan-port" type="number" class="input-short tabular" min="1024" max="65535" value="18787">
+                <div class="transport-edit">
+                  <input id="lan-port" type="number" class="input-short tabular" min="1024" max="65535" value="18787">
+                  <div class="transport-edit-actions" data-edit-for="lan">
+                    <button type="button" data-transport-edit="save" aria-label="保存连接方式" title="保存"><svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg></button>
+                    <button type="button" data-transport-edit="cancel" aria-label="取消连接方式编辑" title="取消"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+                  </div>
+                </div>
                 <ul id="lan-hint" class="transport-hint">
                   <li>手机与 Mac 连接同一 Wi-Fi，路由器需关闭 AP 隔离。</li>
                   <li>手机绑定时关闭蜂窝，并允许访问本地网络；若防火墙弹窗请允许传入连接。</li>
@@ -377,12 +397,9 @@
               </div>
             </div>
 
-            <div class="form-row form-row-actions">
+            <div class="form-row form-row-actions" id="transport-message-row" hidden>
               <div class="form-label"></div>
               <div class="form-control">
-                <div class="action-row">
-                  <button type="button" id="transport-save" class="btn-secondary" disabled>保存连接方式</button>
-                </div>
                 <div id="message" class="banner" role="status"></div>
               </div>
             </div>
@@ -658,6 +675,79 @@
 </dialog>
 
 <!-- 更换连接方式确认弹窗 -->
+<dialog id="relay-setup" aria-labelledby="relay-setup-title">
+  <div class="dialog-panel">
+    <header class="dialog-header">
+      <div class="dialog-heading"><h2 id="relay-setup-title">如何配置自建中继</h2></div>
+      <button type="button" class="dialog-close" id="relay-setup-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </header>
+    <div class="dialog-body">
+      <div class="segmented" id="relay-setup-mode" role="group" aria-label="配置方式">
+        <button type="button" data-setup-mode="manual" aria-pressed="true">手动配置</button>
+        <button type="button" data-setup-mode="agent" aria-pressed="false">Agent 安装</button>
+      </div>
+      <ol id="relay-manual" class="relay-manual">
+        <li><strong>安装并启动 Magpie 中继</strong><small>在 VPS 上运行中继服务。</small></li>
+        <li><strong>配置 TLS 证书</strong><small>使用受系统信任且匹配域名或 IP 的证书。</small></li>
+        <li><strong>填入 wss:// 地址并保存</strong><small>插件会自动检测中继并显示延迟。</small></li>
+      </ol>
+      <div id="relay-agent-form" class="relay-agent-form" hidden>
+        <label for="relay-provider">供应商</label>
+        <select id="relay-provider" disabled><option value="">选择供应商</option></select>
+        <label for="relay-model">模型</label>
+        <select id="relay-model" disabled><option value="">选择模型</option></select>
+        <label for="relay-cli">本地 CLI</label>
+        <select id="relay-cli" disabled aria-describedby="relay-cli-help"><option value="">选择本地 CLI</option></select>
+        <small id="relay-cli-help" class="dialog-subtitle">此次安装使用以上供应商和模型，通过所选 CLI 运行。</small>
+        <label for="relay-host">服务器地址</label>
+        <input id="relay-host" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" placeholder="支持 IP 地址或域名" aria-describedby="relay-host-help relay-check-feedback">
+        <small class="dialog-subtitle" id="relay-host-help">请先让本机能通过已信任的 SSH 密钥登录该 VPS。安装支持 Debian、Ubuntu 和 CentOS，需 root 或免密 sudo 及公网 80/443 端口。</small>
+        <div id="relay-check-feedback" class="banner" role="status"></div>
+      </div>
+      <section id="relay-terminal" aria-label="安装终端" hidden>
+        <div class="relay-address-label">
+          <p id="relay-job-info" class="dialog-subtitle"></p>
+          <span id="relay-job-state" class="badge" role="status"></span>
+        </div>
+        <pre id="relay-job-log" class="relay-job-log tabular" tabindex="0" aria-label="安装日志"></pre>
+        <label class="relay-autoscroll"><input id="relay-autoscroll" type="checkbox" checked> 自动滚动</label>
+      </section>
+      <div id="relay-setup-feedback" class="banner" role="status"></div>
+    </div>
+    <footer class="dialog-footer" id="relay-manual-actions">
+      <button type="button" class="dialog-btn-cancel" id="relay-manual-doc">查看部署文档</button>
+      <button type="button" class="btn-primary" id="relay-manual-back">返回填写</button>
+    </footer>
+    <footer class="dialog-footer" id="relay-agent-actions" hidden>
+      <button type="button" class="dialog-btn-cancel" id="relay-check-retry" hidden>重新检测</button>
+      <button type="button" class="btn-primary" id="relay-install" disabled>安装</button>
+    </footer>
+    <footer class="dialog-footer" id="relay-terminal-actions" hidden>
+      <button type="button" class="dialog-btn-cancel" id="relay-job-back" hidden>返回</button>
+      <button type="button" class="dialog-btn-danger" id="relay-install-stop">终止安装</button>
+      <button type="button" class="btn-primary" id="relay-install-retry" hidden>重试安装</button>
+      <button type="button" class="btn-primary" id="relay-use-address" hidden>填入中继地址</button>
+    </footer>
+  </div>
+</dialog>
+
+<dialog id="relay-deploy-doc" aria-labelledby="relay-deploy-title">
+  <div class="dialog-panel">
+    <header class="dialog-header">
+      <div class="dialog-heading"><h2 id="relay-deploy-title">中继部署说明</h2></div>
+      <button type="button" class="dialog-close" id="relay-deploy-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </header>
+    <div class="dialog-body">
+      <ol class="relay-manual">
+        <li>按 Magpie Mobile 的部署说明构建并安装中继。将中继服务绑定在反向代理可达的端口，默认 8787。</li>
+        <li>用 Nginx、Caddy 等反向代理终止 TLS，转发 <code>/health</code>、<code>/pair/claim</code> 和 <code>/ws/</code>。WebSocket 路由需允许协议升级。</li>
+        <li>确认服务器能提供受信任的 HTTPS 证书，再把相同主机和端口的 <code>wss://</code> 地址填回 Magpie。</li>
+      </ol>
+      <a class="btn-secondary" href="https://github.com/dwy124610/magpie-mobile/blob/main/docs/OPERATIONS.md#线上中继" target="_blank" rel="noopener noreferrer">打开仓库部署说明</a>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="transport-confirm" class="confirm-dialog" aria-labelledby="transport-confirm-title" aria-describedby="transport-confirm-impact">
   <div class="dialog-panel">
     <div class="dialog-header">

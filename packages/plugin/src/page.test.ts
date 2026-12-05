@@ -339,3 +339,80 @@ test('pairing retries with 60 seconds when an older external relay ignores longe
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('relay setup requires a desktop session, validates input and exposes progress, stop and retry', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-relay-setup-'));
+  const disk = new IdentityStore(dir);
+  const mac = { ...fixtureMac, macId: disk.current.macId };
+  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const { RelaySetup } = await import('./relaySetup');
+  const { HostError } = await import('./hostContract');
+  const target = { host: 'EXAMPLE.COM', providerId: 'test', model: 'test/fixture', cliId: 'codex' } as const;
+  const provider = { id: 'test', name: '测试供应商', models: [{ id: target.model, name: '测试模型' }] };
+  const checkedHosts: string[] = [];
+  let deployment = 0;
+  const relay = new RelaySetup(async () => ({ agents: [{ id: 'codex', name: '测试 CLI', exe: '/test' }], providers: [provider] }),
+    async (host, signal, log) => {
+      expect(host).toBe('example.com');
+      log('启动中继');
+      deployment++;
+      if (deployment === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      if (deployment === 2) throw new HostError('UNAVAILABLE', 'TLS 校验失败');
+      return { relay: 'wss://example.com', latencyMs: 31 };
+    }, 'http://127.0.0.1:3425', async (host) => {
+      checkedHosts.push(host);
+      if (host === '2001:db8::1') throw new HostError('UNAVAILABLE', 'SSH 登录失败');
+    }, async (agent, model, gateway, claim) => {
+      expect(agent.id).toBe(target.cliId);
+      expect(model).toBe(target.model);
+      expect(gateway).toBe('http://127.0.0.1:3425');
+      expect(claim()).toBeTrue();
+      expect(claim()).toBeFalse();
+    });
+  const page = serveBindingPage(port, bridge, 'fixture-session', undefined, relay);
+  const request = (path: string, data?: unknown) => fetch(`${origin}/api/relay-setup/${path}`, {
+    method: data ? 'POST' : 'GET', headers: { 'X-Magpie-Bridge': 'fixture-session', 'Content-Type': 'application/json' },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  async function waitFor(state: string, contains?: string) {
+    for (let i = 0; i < 40; i++) {
+      const { job } = await (await request('job')).json();
+      if (job?.state === state && (!contains || job.logs.some((line: { text: string }) => line.text === contains))) return job;
+      await Bun.sleep(15);
+    }
+    throw new Error(`Job never reached ${state}`);
+  }
+  try {
+    expect((await fetch(`${origin}/api/relay-setup/job`)).status).toBe(403);
+    expect(await (await request('catalog')).json()).toEqual({ clis: [{ id: 'codex', name: '测试 CLI' }], providers: [provider] });
+    expect((await request('check', { host: '' })).status).toBe(400);
+    expect((await request('check', { host: 'https://example.com' })).status).toBe(400);
+    expect((await request('check', { host: '[2001:db8::1]' })).status).toBe(503);
+    expect(await (await request('check', { host: ' 192.0.2.1 ' })).json()).toEqual({ reachable: true });
+    expect(await (await request('check', { host: 'EXAMPLE.COM.' })).json()).toEqual({ reachable: true });
+    expect(checkedHosts).toEqual(['2001:db8::1', '192.0.2.1', 'example.com']);
+
+    expect((await request('install', { ...target, command: 'unsupported' })).status).toBe(400);
+    expect((await request('install', { ...target, providerId: 'other' })).status).toBe(400);
+    expect((await request('install', { ...target, model: 'test/hidden' })).status).toBe(400);
+    expect((await request('install', { ...target, cliId: 'claude' })).status).toBe(403);
+    expect((await request('install', target)).status).toBe(202);
+    const running = await waitFor('running', '启动中继');
+    expect((await request('install', target)).status).toBe(409);
+    expect((await request('stop', { id: '00000000-0000-4000-8000-000000000001' })).status).toBe(404);
+    expect(await (await request('stop', { id: running.id })).json()).toMatchObject({ job: { state: 'stopping' } });
+    await waitFor('stopped');
+
+    expect((await request('install', target)).status).toBe(202);
+    await waitFor('failed', 'TLS 校验失败');
+    expect((await request('install', target)).status).toBe(202);
+    expect(await waitFor('succeeded')).toMatchObject({ relay: 'wss://example.com', latencyMs: 31 });
+  } finally {
+    relay.shutdown();
+    await page.stop(true);
+    bridge.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
