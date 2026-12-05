@@ -1,8 +1,21 @@
 import type { ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View, useAnimatedValue } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './icons';
+
+export const EASE_OUT_EXPO = Easing.bezier(0.22, 1, 0.36, 1);
+export const EASE_IN_OUT = Easing.bezier(0.4, 0, 0.2, 1);
+
+const MAX_SEEN_ENTRANCES = 400;
+const seenEntranceKeys = new Set<string>();
+function rememberEntrance(key: string) {
+  seenEntranceKeys.add(key);
+  if (seenEntranceKeys.size > MAX_SEEN_ENTRANCES) {
+    const oldest = seenEntranceKeys.values().next().value;
+    if (oldest !== undefined) seenEntranceKeys.delete(oldest);
+  }
+}
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -162,6 +175,93 @@ export function StaggeredItem({ index, children, style }: {
       {children}
     </Animated.View>
   );
+}
+
+export function CardEntrance({
+  animKey,
+  variant = 'card',
+  delay = 0,
+  children,
+  style,
+}: {
+  animKey: string;
+  variant?: 'card' | 'bubble' | 'fade';
+  delay?: number;
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const reduced = useReduceMotion();
+  const shouldAnimate = useRef(!reduced && !seenEntranceKeys.has(animKey)).current;
+  const anim = useRef(new Animated.Value(shouldAnimate ? 0 : 1)).current;
+
+  useEffect(() => {
+    if (!shouldAnimate) {
+      anim.setValue(1);
+      return;
+    }
+    if (reduced) {
+      rememberEntrance(animKey);
+      anim.setValue(1);
+      return;
+    }
+    rememberEntrance(animKey);
+    const duration = variant === 'card' ? 280 : variant === 'bubble' ? 230 : 210;
+    const animation = Animated.timing(anim, {
+      toValue: 1,
+      duration,
+      delay,
+      easing: EASE_OUT_EXPO,
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [anim, animKey, delay, reduced, shouldAnimate, variant]);
+
+  if (!shouldAnimate) return <View style={style}>{children}</View>;
+
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [variant === 'card' ? 12 : variant === 'bubble' ? 10 : 6, 0],
+  });
+  const transforms: Array<Record<string, Animated.AnimatedInterpolation<number>>> = [{ translateY }];
+  if (variant !== 'fade') {
+    transforms.push({
+      scale: anim.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }),
+    });
+  }
+
+  return (
+    <Animated.View style={[style, { opacity: anim, transform: transforms }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+export function usePressScale(activeScale = 0.97) {
+  const reduced = useReduceMotion();
+  const scale = useRef(new Animated.Value(1)).current;
+  const onPressIn = useCallback(() => {
+    if (reduced) return;
+    Animated.spring(scale, {
+      toValue: activeScale,
+      speed: 42,
+      bounciness: 2,
+      useNativeDriver: true,
+      isInteraction: false,
+    }).start();
+  }, [activeScale, reduced, scale]);
+  const onPressOut = useCallback(() => {
+    if (reduced) return;
+    Animated.spring(scale, {
+      toValue: 1,
+      speed: 32,
+      bounciness: 5,
+      useNativeDriver: true,
+      isInteraction: false,
+    }).start();
+  }, [reduced, scale]);
+  return { scaleStyle: { transform: [{ scale }] }, onPressIn, onPressOut };
 }
 
 export function PulseDot({ color, active = true, size = 8 }: { color: string; active?: boolean; size?: number }) {

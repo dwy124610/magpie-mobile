@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from 'bun';
 import {
-  MAX_ENVELOPE_BYTES, OTP_TTL, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
+  MAX_ENVELOPE_BYTES, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
   mobileAuthSchema, otpHash, pairClaimSchema, randomId, relayAccessHash, transportId, verifyRelayChallenge,
 } from '@magpie-mobile/protocol';
 import type { EncryptedEnvelope, RelayControl } from '@magpie-mobile/protocol';
@@ -160,7 +160,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787 } = {}) {
           }
           case 'mobile.revoke': revoke(room, control.mobileId); break;
           case 'pair.registerOtp': {
-            const expires = Date.now() + OTP_TTL * 1000;
+            const expires = Date.now() + control.ttlSec * 1000;
             room.otp = { hash: control.otpHash, expires };
             send(socket, { type: 'pair.otpRegistered', requestId: control.requestId, expiresAt: new Date(expires).toISOString() });
             break;

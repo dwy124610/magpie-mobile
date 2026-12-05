@@ -1,5 +1,33 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name=bridge-session]').content;
+let reloadingSession = false;
+
+function clearReloadMark() {
+  try {
+    if (window.name?.startsWith('magpie-mobile-reload:')) window.name = '';
+  } catch { /* ignore */ }
+}
+
+function recoverSession() {
+  if (reloadingSession) return true;
+  let lastReload = 0;
+  try {
+    const match = /^magpie-mobile-reload:(\d+)$/.exec(window.name || '');
+    if (match) lastReload = Number(match[1]);
+  } catch { /* ignore */ }
+  if (Date.now() - lastReload < 4000) return false;
+  reloadingSession = true;
+  try { window.name = `magpie-mobile-reload:${Date.now()}`; } catch { /* ignore */ }
+  try {
+    const next = new URL(location.href);
+    if (typeof view === 'string' && view !== 'chooser' && Object.hasOwn(views, view)) next.searchParams.set('view', view);
+    else next.searchParams.delete('view');
+    location.replace(next.href);
+  } catch {
+    location.reload();
+  }
+  return true;
+}
 
 async function api(path, data) {
   let response;
@@ -19,7 +47,17 @@ async function api(path, data) {
   } catch {
     throw new Error('本机服务返回了无法识别的响应。');
   }
-  if (!response.ok) throw new Error(body?.error || '操作未完成，请稍后重试。');
+  if (!response.ok) {
+    const error = new Error(body?.error || '操作未完成，请稍后重试。');
+    error.status = response.status;
+    error.code = body?.code;
+    if (response.status === 403 && (body?.code === 'SESSION_EXPIRED' || !body?.code)) {
+      error.code = 'SESSION_EXPIRED';
+      if (recoverSession()) error.recovering = true;
+    }
+    throw error;
+  }
+  clearReloadMark();
   return body;
 }
 
@@ -61,66 +99,88 @@ let bindingRequest;
 let bindingReachable = false;
 let deviceListKey;
 let pair;
+let qrActionLabel = '';
 let creating = false;
 let removing;
+let confirmOpener;
 let unbinding = false;
 
-function pairControls(label) {
-  $('refresh').textContent = label;
-  $('refresh').disabled = creating || !bindingReachable || !bindingState?.connected;
+function syncPairActions() {
+  const canCreate = !creating && bindingReachable && Boolean(bindingState?.connected);
+  $('pair-controls').hidden = !pair;
+  $('refresh').disabled = !canCreate;
+  $('qr-action').hidden = Boolean(pair) || !qrActionLabel || !canCreate;
+  $('qr-action').disabled = !canCreate;
+  if (qrActionLabel) $('qr-action-label').textContent = qrActionLabel;
 }
 
-function clearPair(title, detail, action = '生成配对二维码') {
+function clearPair(title, detail, { action = '', tone = 'neutral', symbol = 'qr', spinning = false } = {}) {
   pair = undefined;
+  qrActionLabel = action;
   $('qr').removeAttribute('src');
   $('qr').hidden = true;
-  $('qr-placeholder').hidden = false;
+  const placeholder = $('qr-placeholder');
+  placeholder.hidden = false;
+  placeholder.dataset.tone = tone;
+  placeholder.classList.toggle('is-loading', spinning);
+  $('qr-placeholder-symbol').setAttribute('href', `#icon-${symbol}`);
   $('qr-placeholder-text').textContent = title;
-  $('expires').textContent = detail;
+  $('qr-placeholder-detail').textContent = detail;
+  $('qr-placeholder-detail').hidden = !detail;
+  $('expires').hidden = true;
+  $('expires').textContent = '';
   $('qr-progress').hidden = true;
-  const restoreFocus = [$('copy'), $('pair-link')].includes(document.activeElement);
+  const restoreFocus = [$('refresh'), $('copy'), $('pair-link')].includes(document.activeElement);
   $('copy').hidden = true;
   $('copy').textContent = '复制配对链接';
   $('pair-link-field').hidden = true;
   $('pair-link').value = '';
-  pairControls(action);
-  if (restoreFocus) ($('refresh').disabled ? $('view-title') : $('refresh')).focus();
+  feedback($('pair-feedback'), 'neutral');
+  syncPairActions();
+  if (restoreFocus) (!$('qr-action').hidden ? $('qr-action') : $('view-title')).focus();
+}
+
+function formatCountdown(seconds) {
+  const total = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  if (!minutes) return `${secs} 秒`;
+  return secs ? `${minutes} 分 ${secs} 秒` : `${minutes} 分钟`;
 }
 
 function updateCountdown() {
   if (!pair) return;
   const remaining = (Date.parse(pair.expiresAt) - Date.now()) / 1000;
   if (remaining <= 0) {
-    clearPair('二维码已过期', '重新生成后，再用手机扫码或复制链接。', '重新生成二维码');
-    feedback($('pair-feedback'), 'warning', '二维码已过期', '请使用新生成的二维码或链接。');
+    clearPair('二维码已过期', '刷新后可用手机扫码或复制链接', { action: '重新生成二维码', tone: 'warning', symbol: 'clock' });
     return;
   }
-  $('expires').textContent = `剩余 ${Math.ceil(remaining)} 秒，二维码仅可使用一次。`;
+  $('expires').textContent = `剩余 ${formatCountdown(remaining)}，二维码仅可使用一次。`;
   $('qr-progress').value = remaining;
 }
 
 async function createPair() {
   if (creating || !bindingReachable || !bindingState.connected) return;
   creating = true;
-  clearPair('正在生成二维码', '请稍候。', '正在生成…');
-  feedback($('pair-feedback'), 'neutral');
+  clearPair('正在生成二维码', '请稍候…', { tone: 'primary', symbol: 'refresh', spinning: true });
   try {
     const invitation = await api('pair/create', {});
     if (!bindingReachable || !bindingState.connected) return;
     pair = invitation;
+    qrActionLabel = '';
     $('qr').src = pair.qr;
     $('qr').hidden = false;
     $('qr-placeholder').hidden = true;
     $('qr-progress').max = Math.max(1, Math.ceil((Date.parse(pair.expiresAt) - Date.now()) / 1000));
     $('qr-progress').hidden = false;
+    $('expires').hidden = false;
     $('copy').hidden = false;
     updateCountdown();
   } catch (error) {
-    clearPair('暂时无法生成二维码', '连接恢复后，可重新生成配对二维码。');
-    feedback($('pair-feedback'), 'danger', '生成失败', error.message);
+    clearPair('生成失败', error.message || '连接恢复后，可重新生成配对二维码。', { action: '重新生成二维码', tone: 'danger', symbol: 'alert' });
   } finally {
     creating = false;
-    pairControls(pair ? '刷新配对二维码' : $('qr-placeholder-text').textContent === '二维码已过期' ? '重新生成二维码' : '生成配对二维码');
+    syncPairActions();
   }
 }
 
@@ -156,8 +216,10 @@ function renderDevices() {
     button.disabled = !bindingReachable;
     button.addEventListener('click', () => {
       removing = device;
+      confirmOpener = device.mobileId;
       $('confirm-name').textContent = device.deviceName;
       $('confirm-host').textContent = bindingState.hostname;
+      $('confirm-remove').textContent = '确认解绑';
       feedback($('confirm-feedback'), 'neutral');
       $('confirm').showModal();
     });
@@ -185,22 +247,28 @@ async function loadBinding() {
     feedback($('binding-status'), data.connected && !data.issue ? 'success' : 'warning',
       data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || data.relay);
     if (!data.connected) {
-      clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。');
-      feedback($('pair-feedback'), 'neutral');
+      clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。', { tone: 'warning', symbol: 'alert' });
     } else if (pair && hasNewDevice) {
-      clearPair('手机已绑定', '可在已授权移动设备中查看状态。');
-      feedback($('pair-feedback'), 'success', '手机已绑定');
+      clearPair('手机已绑定', '可在已授权移动设备中查看状态。', { action: '生成新二维码', tone: 'success', symbol: 'check' });
     } else if (!wasOnline) {
       void createPair();
     }
-  } catch {
+  } catch (error) {
+    if (error?.recovering) return;
     bindingReachable = false;
-    $('relay-label').textContent = '本机服务未响应';
-    $('relay').dataset.tone = 'warning';
-    feedback($('binding-status'), 'warning', '绑定服务暂时没有响应', '请确认 Magpie 网关正在运行。页面会自动重试。');
-    clearPair('暂时无法生成二维码', '等待绑定服务恢复。');
-    feedback($('pair-feedback'), 'neutral');
+    if (error?.code === 'SESSION_EXPIRED') {
+      $('relay-label').textContent = '会话已更新';
+      $('relay').dataset.tone = 'warning';
+      feedback($('binding-status'), 'warning', '绑定页会话已失效', '请重新打开 Magpie 的「移动端操控」页以刷新会话。');
+      clearPair('暂时无法生成二维码', '刷新绑定页后即可重新生成。', { tone: 'warning', symbol: 'alert' });
+    } else {
+      $('relay-label').textContent = '本机服务未响应';
+      $('relay').dataset.tone = 'warning';
+      feedback($('binding-status'), 'warning', '绑定服务暂时没有响应', '请确认 Magpie 网关正在运行。页面会自动重试。');
+      clearPair('暂时无法生成二维码', '等待绑定服务恢复。', { tone: 'warning', symbol: 'alert' });
+    }
   }
+  syncPairActions();
   renderDevices();
   $('confirm-remove').disabled = !bindingReachable || unbinding;
 }
@@ -211,6 +279,7 @@ function refreshBinding() {
 }
 
 $('refresh').addEventListener('click', createPair);
+$('qr-action').addEventListener('click', createPair);
 $('copy').addEventListener('click', async () => {
   const invitation = pair;
   if (!invitation) return;
@@ -229,28 +298,44 @@ $('copy').addEventListener('click', async () => {
     feedback($('pair-feedback'), 'warning', '无法直接写入剪贴板', '配对链接已选中，按 ⌘C 手动复制。');
   }
 });
-$('confirm-cancel').addEventListener('click', () => $('confirm').close());
+const closeConfirm = () => { if (!unbinding) $('confirm').close(); };
+$('confirm-cancel').addEventListener('click', closeConfirm);
+$('confirm-close').addEventListener('click', closeConfirm);
+$('confirm').addEventListener('click', event => { if (event.target === $('confirm')) closeConfirm(); });
 $('confirm').addEventListener('cancel', event => { if (unbinding) event.preventDefault(); });
-$('confirm').addEventListener('close', () => { removing = undefined; });
+$('confirm').addEventListener('close', () => {
+  const openerId = confirmOpener;
+  removing = undefined;
+  confirmOpener = undefined;
+  if (openerId) {
+    const opener = [...$('devices').querySelectorAll('button')].find(button => button.dataset.device === openerId && !button.disabled);
+    opener?.focus({ preventScroll: true });
+  }
+});
 $('confirm-remove').addEventListener('click', async () => {
   if (!removing || unbinding || !bindingReachable) return;
   const { mobileId, deviceName } = removing;
   unbinding = true;
   $('confirm-remove').disabled = true;
+  $('confirm-remove').textContent = '正在解绑…';
   $('confirm-cancel').disabled = true;
+  $('confirm-close').disabled = true;
   feedback($('confirm-feedback'), 'neutral', '正在解除授权…');
   try {
     await api('device/unbind', { mobileId });
     await bindingRequest;
     await refreshBinding();
     feedback($('device-feedback'), 'success', '已解绑', deviceName);
+    confirmOpener = undefined;
     $('confirm').close();
     $('device-title').focus({ preventScroll: true });
   } catch (error) {
     feedback($('confirm-feedback'), 'danger', '解绑失败', error.message);
   } finally {
     unbinding = false;
+    $('confirm-remove').textContent = '确认解绑';
     $('confirm-cancel').disabled = false;
+    $('confirm-close').disabled = false;
     $('confirm-remove').disabled = !bindingReachable;
   }
 });
@@ -279,7 +364,6 @@ function showView(next, focus) {
   view = next;
   for (const panel of panels) panel.hidden = panel.dataset.panel !== view;
   $('bot-service-status').hidden = view === 'binding';
-  $('bot-nav').hidden = view === 'binding';
   $('view-back').hidden = view === 'binding' || view === 'bot';
   $('view-back').querySelector('span').textContent = view === 'chooser' ? '返回模型配置' : view === 'thresholds' && returnView === 'rules' ? '返回提醒设置' : '返回管家';
   for (const button of document.querySelectorAll('.nav [data-view]')) {
@@ -540,7 +624,7 @@ async function saveSwitch(name, status, patch) {
     renderBot(await api('bot/config', patch));
     feedback(status, 'success', '已保存');
   } catch (error) {
-    feedback(status, 'danger', '保存失败，已恢复原值', error.message);
+    if (!error?.recovering) feedback(status, 'danger', '保存失败，已恢复原值', error.message);
   } finally {
     pendingSwitches.delete(name);
     input.checked = ruleValue(name);
@@ -726,11 +810,14 @@ async function refreshBot() {
     renderBot(await api('bot/state'));
     feedback(status, 'neutral');
   } catch (error) {
-    feedback(status, 'warning', '暂时无法读取管家状态', error.message);
+    if (!error?.recovering) feedback(status, 'warning', '暂时无法读取管家状态', error.message);
   } finally {
     botPolling = false;
   }
 }
+
+const initialView = new URLSearchParams(location.search).get('view');
+if (initialView && initialView !== 'binding' && Object.hasOwn(views, initialView)) showView(initialView);
 
 setInterval(updateCountdown, 250);
 setInterval(refreshBinding, 1500);

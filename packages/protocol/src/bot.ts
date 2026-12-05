@@ -86,9 +86,11 @@ export const botCardSchema = z.discriminatedUnion('cardType', [
   botMutationSchema,
 ]);
 const wireBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+export const BOT_TEXT_LIMIT = 4000;
+export const BOT_THINKING_LIMIT = 6000;
 export const botMessageSchema = z.strictObject({
   id: transportId, order: count.min(1), createdAt: timestamp, role: z.enum(['user', 'assistant', 'system_alert']),
-  status: z.enum(['working', 'done', 'failed']), text: z.string().max(1600).optional(), card: botCardSchema.optional(),
+  status: z.enum(['working', 'done', 'failed']), text: z.string().max(BOT_TEXT_LIMIT).optional(), card: botCardSchema.optional(),
   attentionOrder: count.optional(), effect: botMutationSchema.optional(), context: botAccountRefSchema.optional(),
   servedModel: botModelIdSchema.optional(), fallbackUsed: z.boolean().optional(),
 }).refine(message => !!(message.text || message.card) && wireBytes(message) <= BOT_MESSAGE_BYTES);
@@ -96,14 +98,28 @@ export const botReadOrder = (message: Pick<z.infer<typeof botMessageSchema>, 'or
   Math.max(message.order, message.attentionOrder ?? 0);
 
 export function boundBotMessage(message: BotMessage): BotMessage {
-  let excess = wireBytes(message) - BOT_MESSAGE_BYTES;
-  if (excess <= 0 || message.card?.cardType !== 'insight') return botMessageSchema.parse(message);
-  const sections = message.card.sections.map(section => ({ ...section, rows: [...section.rows] }));
-  for (const section of [...sections].reverse()) {
-    while (excess > 0 && section.rows.length > 1) excess -= wireBytes(section.rows.pop()) + 1;
+  let next = message.text && message.text.length > BOT_TEXT_LIMIT
+    ? { ...message, text: message.text.slice(0, BOT_TEXT_LIMIT) } : message;
+  let excess = wireBytes(next) - BOT_MESSAGE_BYTES;
+  if (excess <= 0) return botMessageSchema.parse(next);
+  if (next.card?.cardType === 'insight') {
+    const sections = next.card.sections.map(section => ({ ...section, rows: [...section.rows] }));
+    for (const section of [...sections].reverse()) {
+      while (excess > 0 && section.rows.length > 1) excess -= wireBytes(section.rows.pop()) + 1;
+    }
+    while (excess > 0 && sections.length > 1) excess -= wireBytes(sections.pop()) + 1;
+    next = { ...next, card: { ...next.card, sections } };
+    excess = wireBytes(next) - BOT_MESSAGE_BYTES;
   }
-  while (excess > 0 && sections.length > 1) excess -= wireBytes(sections.pop()) + 1;
-  return botMessageSchema.parse({ ...message, card: { ...message.card, sections } });
+  if (excess > 0 && next.text) {
+    let trimmed = next.text;
+    while (trimmed.length > 64 && excess > 0) {
+      trimmed = trimmed.slice(0, Math.max(64, trimmed.length - Math.max(16, Math.ceil(excess / 2))));
+      next = { ...next, text: trimmed };
+      excess = wireBytes(next) - BOT_MESSAGE_BYTES;
+    }
+  }
+  return botMessageSchema.parse(next);
 }
 
 export const botModelSchema = z.strictObject({

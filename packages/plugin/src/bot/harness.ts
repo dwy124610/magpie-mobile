@@ -12,6 +12,8 @@ const frameSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('tool'), id: wireId, name: z.string().max(80), input: z.unknown(), child: z.boolean() }),
   z.strictObject({ kind: z.literal('plan'), input: z.unknown() }),
   z.strictObject({ kind: z.literal('delegate'), name: z.string().max(80) }),
+  z.strictObject({ kind: z.literal('thinking'), text: z.string().max(16_000) }),
+  z.strictObject({ kind: z.literal('preamble') }),
   z.strictObject({ kind: z.literal('text'), text: z.string().max(16_000) }),
   z.strictObject({ kind: z.literal('done') }),
   z.strictObject({ kind: z.literal('failed') }),
@@ -32,6 +34,8 @@ export type HarnessCallbacks = {
   tool(name: string, input: unknown, child: boolean): Promise<unknown>;
   plan(input: unknown): void;
   delegate(name: string): void;
+  thinking?(text: string): void;
+  preamble?(): void;
   text(text: string): void;
 };
 export type Harness = (input: HarnessInput, callbacks: HarnessCallbacks) => Promise<void>;
@@ -93,6 +97,8 @@ export const runHarness: Harness = async (input, callbacks) => {
               break;
             case 'plan': callbacks.plan(frame.input); break;
             case 'delegate': callbacks.delegate(frame.name); break;
+            case 'thinking': callbacks.thinking?.(frame.text); break;
+            case 'preamble': callbacks.preamble?.(); break;
             case 'text': callbacks.text(frame.text); break;
             case 'failed': failed = true; finished = true; break;
             case 'done': finished = true; break;

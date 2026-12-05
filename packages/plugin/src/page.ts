@@ -3,10 +3,10 @@ import { equalSecret, isBotAction, parseAction, randomSecret, transportId } from
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 
-export function serveBindingPage(port: number, bridge: MobileBridge) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
-  const csrf = randomSecret();
+  const csrf = sessionSecret || randomSecret();
   const asset = (name: string) => Bun.file(new URL(`../page/${name}`, import.meta.url));
   const headers = {
     'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
@@ -34,7 +34,9 @@ export function serveBindingPage(port: number, bridge: MobileBridge) {
     if (request.method === 'OPTIONS' && suppliedOrigin === 'null') return new Response(null, { status: 204, headers: {
       ...cors, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'X-Magpie-Bridge, Content-Type', 'Access-Control-Allow-Private-Network': 'true',
     } });
-    if (!equalSecret(request.headers.get('x-magpie-bridge') ?? '', csrf)) return json({ error: '请从 Magpie 打开绑定页' }, 403);
+    if (!equalSecret(request.headers.get('x-magpie-bridge') ?? '', csrf)) {
+      return json({ error: '绑定页会话已失效，请重新打开绑定页', code: 'SESSION_EXPIRED' }, 403);
+    }
     const botMethod = url.pathname === '/api/bot/state' && request.method === 'GET' ? 'bot.getState'
       : url.pathname === '/api/bot/config' && request.method === 'POST' ? 'bot.configure'
       : url.pathname === '/api/bot/self-test' && request.method === 'POST' ? 'bot.selfTest' : undefined;

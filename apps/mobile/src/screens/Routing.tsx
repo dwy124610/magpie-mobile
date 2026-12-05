@@ -1,7 +1,7 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
-import { DonutChart, EmptyIllustration, MiniSparkline, PipelineDiagram, ProportionBar, RingGauge } from '../charts';
+import { DonutChart, EmptyIllustration, PipelineDiagram, ProportionBar, RingGauge } from '../charts';
 import { BrandBadge, Icon } from '../icons';
 import { useClockValue } from '../clock';
 import { AnimatedChevron, PulseDot, animateExpand, useReduceMotion } from '../motion';
@@ -48,10 +48,7 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
           <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
             <Icon name="activity" size={18} color={p.primary} />
           </View>
-          <View>
-            <Label size={21} weight="bold">实时路由</Label>
-            <Label size={12} tone="muted">{tab === LIVE ? '请求流量、模型命中与上下文透视' : '席位健康度与条件分流编排'}</Label>
-          </View>
+          <Label size={21} weight="bold">实时路由</Label>
         </View>
       </View>
       <View testID="routing-mode">
@@ -173,9 +170,9 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
       {visible.length > 0 && (
         <Card style={styles.statsCard}>
           <View style={styles.statsRow}>
-            <RingGauge percent={summary.successRate} size={52} strokeWidth={5}
+            <RingGauge percent={summary.successRate} size={48} strokeWidth={5}
               color={summary.errorCount > 0 ? p.warning : p.success}
-              label={`${Math.round(summary.successRate)}%`} sublabel="成功" />
+              label={`${Math.round(summary.successRate)}%`} />
             <View style={styles.statsMiddle}>
               <View style={styles.statsNums}>
                 <BadgePill icon="check-circle" label={`${summary.okCount} 成功`} tone="success" />
@@ -188,7 +185,7 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
                 { key: 'err', value: summary.errorCount, color: p.danger },
                 { key: 'live', value: summary.inFlightCount, color: p.primary },
               ]} />
-              <Label size={11} tone="muted" numberOfLines={1}>
+              <Label size={12} tone="muted" numberOfLines={1}>
                 {[
                   summary.avgDurationMs !== undefined ? `均耗时 ${durationLabel(summary.avgDurationMs)}` : '',
                   summary.avgTtftMs !== undefined ? `TTFT ${durationLabel(summary.avgTtftMs)}` : '',
@@ -196,12 +193,6 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
                 ].filter(Boolean).join(' · ') || '等待耗时数据'}
               </Label>
             </View>
-            {summary.recentLatencies.length > 1 && (
-              <View style={styles.sparkBox}>
-                <MiniSparkline values={summary.recentLatencies} height={32} color={p.primary} />
-                <Label size={10} tone="muted">近期延迟</Label>
-              </View>
-            )}
           </View>
         </Card>
       )}
@@ -276,7 +267,7 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
                   : <View style={[styles.folderIconBox, { backgroundColor: p.primarySoft }]}><Icon name="folder" size={16} color={p.primary} /></View>}
                 <View style={styles.groupTitleCopy}>
                   <Label weight="bold" size={14} numberOfLines={1}>{group.title}</Label>
-                  <Label size={11} tone="muted">
+                  <Label size={12} tone="muted">
                     {group.count} 笔请求{group.avgMs !== undefined ? ` · 均耗时 ${durationLabel(group.avgMs)}` : ''}
                   </Label>
                 </View>
@@ -302,12 +293,11 @@ function RequestBadge({ trace, rich = false }: { trace: Trace; rich?: boolean })
 
 const TraceAge = memo(function TraceAge({ startedAt }: { startedAt: string }) {
   const label = useClockValue(now => relativeTimeLabel(startedAt, now));
-  return label ? <Label size={11} tone="muted">{label}</Label> : null;
+  return label ? <Label size={12} tone="muted">{label}</Label> : null;
 });
 
 const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trace; rich: boolean; onOpen: (trace: Trace) => void }) {
   const p = usePalette();
-  const colors = CONTEXT_COLORS[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const badge = statusBadge(trace);
   const folder = shortProjectPath(trace.folder);
   const title = [trace.agentName || trace.agentId, folder].filter(Boolean).join(' · ');
@@ -316,10 +306,8 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
   const requestedShort = shortModelName(trace.requestedModel);
   const modelChanged = Boolean(requestedShort && servedShort && requestedShort !== servedShort);
   const providerId = traceProviderKey(trace);
-  const cachePct = traceCachePercent(trace);
   const border = badge.tone === 'success' ? p.border : p[badge.tone];
-  const ctx = trace.contextWindow;
-  const ctxPercent = ctx && ctx.limitTokens > 0 ? Math.min(100, Math.round((ctx.usedTokens / ctx.limitTokens) * 100)) : undefined;
+  const abnormalHop = isAbnormal(trace) ? trace.attempts.find(a => typeof a.status === 'number' && a.status >= 400) ?? trace.attempts[0] : undefined;
 
   if (!rich) {
     return (
@@ -330,14 +318,14 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
         }]}>
         <View style={styles.cardTop}>
           <BrandBadge id={trace.agentId} label={trace.agentName} kind="agent" size={24} />
-          <Label weight="bold" size={13} numberOfLines={1} style={{ flex: 1 }}>{compactProjectLabel(title)}</Label>
+          <Label weight="bold" size={14} numberOfLines={1} style={{ flex: 1 }}>{compactProjectLabel(title)}</Label>
           <RequestBadge trace={trace} />
         </View>
         <View style={styles.compactBottom}>
-          <Label size={12} tone="muted" numberOfLines={1} style={{ flex: 1 }}>
+          <Label size={12.5} tone="muted" numberOfLines={1} style={{ flex: 1 }}>
             → {servedShort}{trace.servedAccountLabel ? ` · ${trace.servedAccountLabel}` : ''}
           </Label>
-          <Label size={11} tone="muted">
+          <Label size={12} tone="muted">
             {[trace.durationMs !== undefined ? durationLabel(trace.durationMs) : '', trace.costUsd !== undefined ? costLabel(trace.costUsd) : ''].filter(Boolean).join(' · ')}
           </Label>
         </View>
@@ -358,13 +346,12 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
         <BrandBadge id={trace.agentId} label={trace.agentName} kind="agent" size={30} />
         <View style={styles.cardHeadCopy}>
           <View style={styles.inlineRow}>
-            <Label weight="bold" size={14} numberOfLines={1} style={{ flexShrink: 1 }}>{trace.agentName || trace.agentId}</Label>
+            <Label weight="bold" size={14.5} numberOfLines={1} style={{ flexShrink: 1 }}>{trace.agentName || trace.agentId}</Label>
             <TraceAge startedAt={trace.startedAt} />
           </View>
-          <View style={styles.inlineRow}>
-            <Icon name="folder" size={12} color={p.muted} />
-            <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{compactProjectLabel(folder) || '未标注项目'}</Label>
-          </View>
+          {!!folder && (
+            <Label size={12} tone="muted" numberOfLines={1}>{compactProjectLabel(folder)}</Label>
+          )}
         </View>
         <View style={styles.badgeCol}>
           <RequestBadge trace={trace} rich />
@@ -381,79 +368,46 @@ const TraceCard = memo(function TraceCard({ trace, rich, onOpen }: { trace: Trac
             </>
           )}
           <BrandBadge id={providerId} label={providerId} size={20} />
-          <Label size={13} weight="bold" numberOfLines={1} style={{ flexShrink: 1 }}>{servedShort}</Label>
+          <Label size={13.5} weight="bold" numberOfLines={1} style={{ flexShrink: 1 }}>{servedShort}</Label>
         </View>
-        <View style={[styles.chips, styles.wrap]}>
-          {!!trace.servedAccountLabel && <BadgePill icon="user" label={trace.servedAccountLabel} tone="primary" />}
-          {!!trace.intentMatched && <BadgePill icon="sparkles" label={`意图：${trace.intentMatched}`} tone="success" />}
-          {!!trace.maskedCount && <BadgePill icon="shield" label={`脱敏 ${trace.maskedCount} 处`} />}
-        </View>
+        {(!!trace.servedAccountLabel || !!trace.intentMatched) && (
+          <View style={[styles.chips, styles.wrap]}>
+            {!!trace.servedAccountLabel && <BadgePill icon="user" label={trace.servedAccountLabel} tone="primary" />}
+            {!!trace.intentMatched && <BadgePill icon="sparkles" label={trace.intentMatched} tone="success" />}
+          </View>
+        )}
       </View>
 
       <View style={[styles.metricsGrid, styles.wrap]}>
         {trace.durationMs !== undefined && (
           <View style={styles.metricChip}>
-            <Icon name="clock" size={12} color={p.muted} />
-            <Label size={12} weight="medium">{durationLabel(trace.durationMs)}</Label>
-          </View>
-        )}
-        {trace.ttftMs !== undefined && (
-          <View style={styles.metricChip}>
-            <Icon name="zap" size={12} color={trace.ttftMs > 1500 ? p.warning : p.primary} />
-            <Label size={12} tone={trace.ttftMs > 1500 ? 'warning' : 'muted'}>TTFT {durationLabel(trace.ttftMs)}</Label>
+            <Icon name="clock" size={13} color={p.muted} />
+            <Label size={12.5} weight="medium">{durationLabel(trace.durationMs)}</Label>
           </View>
         )}
         {(trace.inputTokens !== undefined || trace.outputTokens !== undefined) && (
           <View style={styles.metricChip}>
-            <Icon name="hash" size={12} color={p.muted} />
-            <Label size={12} tone="muted">
+            <Label size={12.5} tone="muted">
               入 {compactCount(trace.inputTokens ?? 0)} / 出 {compactCount(trace.outputTokens ?? 0)}
             </Label>
           </View>
         )}
-        {cachePct !== undefined && cachePct > 0 && (
-          <BadgePill label={`缓存 ${cachePct}%`} tone="success" />
-        )}
         {trace.costUsd !== undefined && (
           <View style={styles.metricChip}>
-            <Icon name="coins" size={12} color={p.muted} />
-            <Label size={12} weight="medium">{costLabel(trace.costUsd)}</Label>
+            <Icon name="coins" size={13} color={p.muted} />
+            <Label size={12.5} weight="medium">{costLabel(trace.costUsd)}</Label>
           </View>
         )}
       </View>
 
-      {ctx && (
-        <View style={styles.miniContext}>
-          <View style={styles.miniContextHead}>
-            <Label size={11} tone="muted">上下文窗口</Label>
-            <Label size={11} weight="medium" tone={ctxPercent !== undefined && ctxPercent >= 80 ? 'warning' : 'muted'}>
-              {compactCount(ctx.usedTokens)}{ctx.limitTokens > 0 ? ` / ${compactCount(ctx.limitTokens)} (${ctxPercent}%)` : ' tok'}
+      {abnormalHop && (
+        <View style={[styles.attemptsStrip, { borderTopColor: p.border }]}>
+          <View style={styles.attemptRow}>
+            <View style={[styles.hopDot, { backgroundColor: p[attemptTone(abnormalHop.status)] }]} />
+            <Label size={12} tone={attemptTone(abnormalHop.status)} numberOfLines={1} style={{ flex: 1 }}>
+              {attemptStatus(abnormalHop.status)}{abnormalHop.reason ? ` · ${abnormalHop.reason}` : ''}{trace.attempts.length > 1 ? `（共 ${trace.attempts.length} 跳）` : ''}
             </Label>
           </View>
-          <ProportionBar height={5} segments={[
-            { key: 'sys', value: ctx.systemTokens, color: colors[0] },
-            { key: 'tools', value: ctx.toolsTokens, color: colors[1] },
-            { key: 'cache', value: ctx.cachedTokens, color: colors[2] },
-            { key: 'hist', value: ctx.historyTokens, color: colors[3] },
-          ]} />
-        </View>
-      )}
-
-      {(isAbnormal(trace) || trace.attempts.length > 1) && trace.attempts.length > 0 && (
-        <View style={[styles.attemptsStrip, { borderTopColor: p.border }]}>
-          {trace.attempts.slice(0, 3).map((attempt, index) => {
-            const tone = attemptTone(attempt.status);
-            return (
-              <View key={index} style={styles.attemptRow}>
-                <View style={[styles.hopDot, { backgroundColor: p[tone] }]} />
-                <Label size={12} tone={tone} numberOfLines={1} style={{ flex: 1 }}>
-                  #{index + 1} {attemptTarget(attempt)} · {attemptStatus(attempt.status)}{attempt.reason ? ` (${attempt.reason})` : ''}
-                </Label>
-                {attempt.ms !== undefined && <Label size={11} tone="muted">{durationLabel(attempt.ms)}</Label>}
-              </View>
-            );
-          })}
-          {trace.attempts.length > 3 && <Label tone="muted" size={11}>另有 {trace.attempts.length - 3} 次尝试 · 点按查看详情</Label>}
         </View>
       )}
     </Pressable>
@@ -644,14 +598,14 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
             <BrandBadge id={seat.providerId} label={seat.providerName} size={32} />
             <View style={styles.seatCopy}>
               <Label weight="bold" numberOfLines={1}>{seat.providerName || seat.providerId} · {identity.primary}</Label>
-              {!!identity.secondary && <Label size={11} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
+              {!!identity.secondary && <Label size={12} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
               <View style={[styles.chips, styles.wrap]}>
                 <BadgePill icon={seat.state === 'resting' ? 'clock' : 'flame'} surfaceBg
                   label={[seat.state === 'resting' ? '冷却中' : '繁忙', seat.reason].filter(Boolean).join(' · ')}
                   tone="warning" />
                 {!!seat.modelId && <BadgePill label={shortModelName(seat.modelId)} surfaceBg />}
               </View>
-              {seat.restUntil && <Label size={11} tone="muted">预计 {dateTimeLabel(seat.restUntil)} 恢复</Label>}
+              {seat.restUntil && <Label size={12} tone="muted">预计 {dateTimeLabel(seat.restUntil)} 恢复</Label>}
             </View>
             <View style={styles.seatRight}>
               {seat.loadPercent !== undefined && (
@@ -667,7 +621,7 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
         {pending && !creating && <ActivityIndicator color={p.primary} accessibilityLabel="正在同步到 Mac" />}
       </Card>
 
-      <Section title="路由组编排" icon="git-branch" subtitle="按条件智能分流与兜底轮询"
+      <Section title="路由组" icon="git-branch"
         action={!readOnly ? <Chip icon="plus" label="新建路由组" tone="primary" disabled={pending} testID="routing-create-group"
           onPress={() => { setName(''); setError(''); setCreating(true); }} /> : undefined} />
       {readOnly && <Label tone="muted" size={12}>供应商白名单模式：路由组仅供查看。</Label>}
@@ -689,8 +643,7 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
                   <Icon name="git-branch" size={16} color={p.primary} />
                 </View>
                 <View style={styles.cardHeadCopy}>
-                  <Label size={15} weight="bold">{group.name || group.id}</Label>
-                  <Label size={12} tone="muted">{meta.description}</Label>
+                  <Label size={15.5} weight="bold">{group.name || group.id}</Label>
                 </View>
                 {!readOnly && <Icon name="chevron-right" size={18} color={p.muted} />}
               </View>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { botMessageSchema, botPresetSchema } from './bot';
+import { BOT_TEXT_LIMIT, BOT_THINKING_LIMIT, botMessageSchema, botPresetSchema } from './bot';
 import { count, timestamp, transportId } from './state';
 
 export const ORIGINAL_BOT_CHAT = 'magpie_original_chat';
@@ -15,6 +15,8 @@ export const botChatRunSchema = z.strictObject({
   state: z.enum(['running', 'waiting', 'done', 'failed', 'stopped']),
   steps: z.array(botChatStepSchema).max(24),
   canRegenerate: z.boolean(),
+  thinking: z.string().max(BOT_THINKING_LIMIT).optional(),
+  thinkingMs: count.max(600_000).optional(),
 });
 export const botChatItemSchema = z.strictObject({
   message: botMessageSchema,
@@ -27,7 +29,7 @@ export const botChatRequestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('list') }),
   z.strictObject({ kind: z.literal('open'), ...chat, before: count.optional() }),
   z.strictObject({ kind: z.literal('send'), chatId: transportId.optional(), text: z.string().trim().min(1).max(1600),
-    preset: botPresetSchema.optional(), sourceId: transportId.optional() }),
+    preset: botPresetSchema.optional(), sourceId: transportId.optional(), interrupt: z.boolean().optional() }),
   z.strictObject({ kind: z.literal('stop'), ...chat, messageId: transportId }),
   z.strictObject({ kind: z.literal('regenerate'), ...chat, messageId: transportId }),
   z.strictObject({ kind: z.literal('version'), ...chat, messageId: transportId, versionId: transportId }),
@@ -42,7 +44,8 @@ export const botChatResultSchema = z.discriminatedUnion('kind', [
 ]);
 export const botChatEventSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('changed'), ...chat, revision: count }),
-  z.strictObject({ kind: z.literal('text'), ...chat, messageId: transportId, text: z.string().max(1600) }),
+  z.strictObject({ kind: z.literal('thinking'), ...chat, messageId: transportId, thinking: z.string().max(BOT_THINKING_LIMIT), thinkingMs: count }),
+  z.strictObject({ kind: z.literal('text'), ...chat, messageId: transportId, text: z.string().max(BOT_TEXT_LIMIT), thinkingMs: count.optional() }),
 ]);
 
 export type BotChatRequest = z.infer<typeof botChatRequestSchema>;

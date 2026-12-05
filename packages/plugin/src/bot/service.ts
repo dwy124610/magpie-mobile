@@ -175,7 +175,7 @@ export class BotService {
   }
   private async configure(patch: BotConfigPatch): Promise<BotState> {
     const targetsChanged = ['primaryModel', 'fallbackModel', 'primaryAccountPin', 'fallbackAccountPin'].some(key => Object.hasOwn(patch, key));
-    const snapshot = targetsChanged ? await this.snapshot() : this.options.current();
+    const snapshot = await this.snapshot();
     this.store.edit(data => {
       const { rules, ...fields } = patch;
       const merged = { ...data.config, ...fields, rules: { ...data.config.rules, ...rules } };

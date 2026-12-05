@@ -25,6 +25,9 @@
   <symbol id="icon-back" viewBox="0 0 24 24"><path d="m10 6-6 6 6 6M4 12h16"/></symbol>
   <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
   <symbol id="icon-pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-7 5 14 3-7h5"/></symbol>
+  <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0ZM12 9v4m0 4h.01"/></symbol>
+  <symbol id="icon-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
 </svg>
 
 <header class="app-header">
@@ -48,7 +51,7 @@
         <svg class="icon" aria-hidden="true"><use href="#icon-bot"/></svg>Bot 管家
       </button>
     </div>
-    <div class="nav-bot" id="bot-nav" hidden>
+    <div class="nav-bot" id="bot-nav">
       <small>管家配置</small>
       <button type="button" data-view="fallback"><svg class="icon" aria-hidden="true"><use href="#icon-stack"/></svg>备用模型</button>
       <button type="button" data-view="rules"><svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg>提醒设置</button>
@@ -71,15 +74,27 @@
           <h2 id="pairing-title">扫码绑定这台 Mac</h2>
           <div class="qr-frame">
             <img id="qr" alt="一次性手机配对二维码" hidden>
-            <div id="qr-placeholder" class="qr-placeholder">
-              <svg class="icon" aria-hidden="true"><use href="#icon-qr"/></svg>
-              <strong id="qr-placeholder-text">正在等待连接</strong>
+            <div id="qr-placeholder" class="qr-placeholder" data-tone="neutral">
+              <span class="qr-placeholder-icon" aria-hidden="true">
+                <svg class="icon"><use id="qr-placeholder-symbol" href="#icon-qr"/></svg>
+              </span>
+              <div class="qr-placeholder-copy">
+                <strong id="qr-placeholder-text">正在等待连接</strong>
+                <small id="qr-placeholder-detail">连接中继后自动生成配对二维码。</small>
+              </div>
+              <button id="qr-action" type="button" class="qr-action" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
+                <span id="qr-action-label">重新生成二维码</span>
+              </button>
             </div>
           </div>
           <progress id="qr-progress" class="qr-progress" aria-label="二维码剩余有效时间" hidden></progress>
-          <p id="expires" class="muted">配对链接仅可使用一次。</p>
-          <div class="controls">
-            <button id="refresh" type="button" disabled>生成配对二维码</button>
+          <p id="expires" class="muted" hidden></p>
+          <div id="pair-controls" class="controls" hidden>
+            <button id="refresh" type="button" disabled>
+              <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
+              <span>刷新配对二维码</span>
+            </button>
             <button id="copy" type="button" class="secondary" hidden>复制配对链接</button>
           </div>
           <div class="field" id="pair-link-field" hidden>
@@ -237,17 +252,34 @@
   </main>
 </div>
 
-<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-impact">
-  <h2 id="confirm-title">解绑移动设备</h2>
-  <p id="confirm-impact" class="feedback" data-tone="warning">解绑后，此设备将断开连接。再次访问这台 Mac 时需要重新配对。</p>
-  <dl class="facts">
-    <div><dt>当前 Mac</dt><dd id="confirm-host"></dd></div>
-    <div><dt>移动设备</dt><dd id="confirm-name"></dd></div>
-  </dl>
-  <div id="confirm-feedback" class="feedback" role="status"></div>
-  <div class="controls">
-    <button type="button" id="confirm-cancel" class="secondary" autofocus>取消</button>
-    <button type="button" id="confirm-remove" class="danger">确认解绑</button>
+<dialog id="confirm" class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-impact">
+  <div class="dialog-panel">
+    <div class="dialog-header">
+      <span class="dialog-badge" aria-hidden="true">
+        <svg class="icon"><use href="#icon-alert"/></svg>
+      </span>
+      <div class="dialog-heading">
+        <h2 id="confirm-title">解绑移动设备</h2>
+        <p class="dialog-subtitle">移除该设备对这台 Mac 的远程控制授权</p>
+      </div>
+      <button type="button" id="confirm-close" class="dialog-close" aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="dialog-summary">
+        <dl class="facts dialog-facts">
+          <div><dt>移动设备</dt><dd id="confirm-name"></dd></div>
+          <div><dt>当前 Mac</dt><dd id="confirm-host"></dd></div>
+        </dl>
+      </div>
+      <p id="confirm-impact" class="dialog-notice">解绑后，此设备将立即断开连接。再次访问这台 Mac 时需要重新扫码配对。</p>
+      <div id="confirm-feedback" class="feedback" role="status"></div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="confirm-cancel" class="dialog-btn-cancel" autofocus>取消</button>
+      <button type="button" id="confirm-remove" class="dialog-btn-danger">确认解绑</button>
+    </div>
   </div>
 </dialog>
 
