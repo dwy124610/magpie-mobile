@@ -1,5 +1,6 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
 import { DonutChart, EmptyIllustration, MiniSparkline, PipelineDiagram, ProportionBar, RingGauge } from '../charts';
 import { BrandBadge, Icon } from '../icons';
@@ -21,7 +22,7 @@ import { compactCount, dateTimeLabel, durationLabel, shortProjectPath, useScreen
 const TABS = ['实时请求', '路由状态'] as const;
 const [LIVE, STATE] = TABS;
 const GROUP_LABELS: Record<TraceGroupMode, string> = { timeline: '时间流', project: '按项目', provider: '按供应商' };
-type RoutingProps = ScreenProps & { onLiveChange?: (active: boolean) => void };
+type RoutingProps = ScreenProps & { onLiveChange?: (active: boolean) => void; shellHeader?: ReactNode };
 type Attempt = Trace['attempts'][number];
 type Tone = 'primary' | 'success' | 'warning' | 'danger';
 
@@ -31,7 +32,7 @@ const CONTEXT_COLORS = {
   dark: ['#0EA5E9', '#8B5CF6', '#10B981', '#D97706'],
 } as const;
 
-export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
+export function Routing({ snapshot, traces, run, onLiveChange, shellHeader }: RoutingProps) {
   const p = usePalette();
   const [tab, setTab] = useState<(typeof TABS)[number]>(LIVE);
   const [editing, setEditing] = useState<RoutingGroup>();
@@ -39,9 +40,12 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
   useEffect(() => { onLiveChange?.(tab === LIVE); }, [onLiveChange, tab]);
   useEffect(() => () => onLiveChange?.(false), [onLiveChange]);
 
-  if (editing && tab === STATE) return <RoutingGroupEditor key={editing.id} group={editing} snapshot={snapshot}
-    run={run} onClose={() => setEditing(undefined)} />;
-  return <View style={styles.screen}>
+  if (editing && tab === STATE) return <>
+    {shellHeader}
+    <RoutingGroupEditor key={editing.id} group={editing} snapshot={snapshot} run={run} onClose={() => setEditing(undefined)} />
+  </>;
+  const header = <>
+    {shellHeader && <View style={styles.shellHeader}>{shellHeader}</View>}
     <View style={styles.header}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft} accessible accessibilityRole="header">
@@ -58,9 +62,9 @@ export function Routing({ snapshot, traces, run, onLiveChange }: RoutingProps) {
         <Segmented values={TABS} selected={tab} onChange={value => setTab(value === STATE ? STATE : LIVE)} />
       </View>
     </View>
-    {tab === LIVE ? <LiveRequests traces={displayTraces} agents={snapshot.agents} />
-      : <RouteState snapshot={snapshot} run={run} onEdit={setEditing} />}
-  </View>;
+  </>;
+  return tab === LIVE ? <LiveRequests header={header} traces={displayTraces} agents={snapshot.agents} />
+    : <RouteState header={header} snapshot={snapshot} run={run} onEdit={setEditing} />;
 }
 
 function statusBadge(trace: Trace, now = Date.now()): { label: string; tone: Tone } {
@@ -102,7 +106,9 @@ function FastBadge({ tier, surfaceBg }: { tier: Trace['serviceTier']; surfaceBg?
   return tier ? <BadgePill icon="zap" label={tier === 'priority' ? 'Fast' : 'Ultrafast'} tone="warning" surfaceBg={surfaceBg} /> : null;
 }
 
-const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenProps, 'traces'> & { agents: ScreenProps['snapshot']['agents'] }) {
+const LiveRequests = memo(function LiveRequests({ traces, agents, header }: Pick<ScreenProps, 'traces'> & {
+  agents: ScreenProps['snapshot']['agents']; header: ReactNode;
+}) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const [statusFilter, setStatusFilter] = useState<TraceStatusFilter>('all');
@@ -153,7 +159,8 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
     });
   }
 
-  const headerControls = (
+  const headerControls = <>
+    {header}
     <View style={styles.liveHeaderInner}>
       <View testID="routing-inflight" accessibilityLiveRegion="polite" style={[styles.liveBanner, { backgroundColor: p.primarySoft, borderColor: p.border }]}>
         <View style={styles.liveBannerLeft}>
@@ -236,7 +243,7 @@ const LiveRequests = memo(function LiveRequests({ traces, agents }: Pick<ScreenP
         ))}
         </View>} />
     </View>
-  );
+  </>;
 
   const emptyBlock = (
     <Card style={styles.emptyCard}>
@@ -608,7 +615,9 @@ const TEMPLATES = [
 
 type CreateKind = ActionParams<'group.create'>['kind'];
 
-function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'run'> & { onEdit: (group: RoutingGroup) => void }) {
+function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapshot' | 'run'> & {
+  onEdit: (group: RoutingGroup) => void; header: ReactNode;
+}) {
   const p = usePalette();
   const { pending, execute } = useScreenAction(run);
   const [creating, setCreating] = useState(false);
@@ -632,6 +641,7 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
 
   return <>
     <ScrollView style={styles.screen} contentContainerStyle={styles.stateList} keyboardShouldPersistTaps="handled" testID="routing-state-list">
+      <View>{header}</View>
       <Card style={seatHealth.length > 0 ? { backgroundColor: p.warningSoft, borderColor: p.warning } : undefined}>
         <View style={styles.inlineRow}>
           <Icon name={seatHealth.length > 0 ? 'alert' : 'check-circle'} size={17} color={seatHealth.length > 0 ? p.warning : p.success} />
@@ -719,7 +729,8 @@ function RouteState({ snapshot, run, onEdit }: Pick<ScreenProps, 'snapshot' | 'r
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  header: { width: '100%', alignSelf: 'center', maxWidth: 640, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8, gap: 10 },
+  shellHeader: { marginHorizontal: -16 },
+  header: { paddingTop: 4, paddingBottom: 8, gap: 10 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headerBadge: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

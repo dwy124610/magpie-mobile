@@ -1,4 +1,5 @@
 import { Activity, memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { modelName } from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
@@ -42,14 +43,15 @@ const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider'
 const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported']));
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
-const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange }: {
+const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange, routingHeader }: {
   companion: Companion; tab: Tab; onLiveChange: (active: boolean) => void; quotaFocus?: string; onQuotaNestedChange?: (nested: boolean) => void;
+  routingHeader?: ReactNode;
 }) {
   const snapshot = useStore(companion.store, state => state.snapshot);
   const traces = useStore(companion.store, state => tab === '实时路由' ? state.traces : idleTraces);
   if (!snapshot) return null;
   const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus, onQuotaNestedChange };
-  if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} />;
+  if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} shellHeader={routingHeader} />;
   const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
   return <Screen {...props} />;
 });
@@ -178,6 +180,30 @@ function Shell() {
     setBotOpen(true);
   };
 
+  const shellHeader = active ? <>
+    <View style={styles.top}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}，${transportNames[activeTransport!.kind]}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
+        style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
+        <View style={[styles.macPill, { backgroundColor: p.surface, borderColor: p.border }]}>
+          <View style={[styles.macIconWrap, { backgroundColor: state.status === 'online' ? p.successSoft : p.soft }]}>
+            <Icon name="laptop" size={14} color={state.status === 'online' ? p.success : p.muted} />
+          </View>
+          <PulseDot color={state.status === 'online' ? p.success : state.status === 'connecting' ? p.warning : p.muted} active={state.status === 'online'} size={7} />
+          <Label size={13} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{active.alias || active.hostname}</Label>
+          <Icon name="chevron-down" size={14} color={p.muted} />
+        </View>
+      </Pressable>
+      <View style={styles.topActions}>
+        <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status} style={styles.connectionBadge}
+          tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
+        <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
+      </View>
+    </View>
+    {alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
+      open={() => openBot({ id: alert.messageId, order: alert.order })}
+      dismiss={() => setDismissed(current => new Set([...current, alertKey]))} /> : null}
+  </> : null;
+
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: p.bg }]}>
     <StatusBar style={p.bg === '#0D1523' ? 'light' : 'dark'} />
     {!state.loaded ? <View style={styles.center}>
@@ -191,27 +217,7 @@ function Shell() {
         setPairing(false); setInitialLink(''); setTab('控制台'); setProblem('');
       }} /> : <>
       <View style={styles.panel} accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}>
-        {showShellChrome && <View style={styles.top}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`切换已绑定的 Mac，${active.alias || active.hostname}，${status}，${transportNames[activeTransport!.kind]}`} testID="mac-switcher" onPress={() => { setProblem(''); setSwitching(true); }}
-            style={({ pressed }) => [styles.macTarget, { opacity: pressed ? 0.75 : 1 }]}>
-            <View style={[styles.macPill, { backgroundColor: p.surface, borderColor: p.border }]}>
-              <View style={[styles.macIconWrap, { backgroundColor: state.status === 'online' ? p.successSoft : p.soft }]}>
-                <Icon name="laptop" size={14} color={state.status === 'online' ? p.success : p.muted} />
-              </View>
-              <PulseDot color={state.status === 'online' ? p.success : state.status === 'connecting' ? p.warning : p.muted} active={state.status === 'online'} size={7} />
-              <Label size={13} weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{active.alias || active.hostname}</Label>
-              <Icon name="chevron-down" size={14} color={p.muted} />
-            </View>
-          </Pressable>
-          <View style={styles.topActions}>
-            <BadgePill icon="shield" label={state.status === 'online' ? 'E2EE 在线' : status} style={styles.connectionBadge}
-              tone={state.status === 'online' ? 'success' : state.status === 'connecting' ? 'warning' : 'neutral'} />
-            <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />
-          </View>
-        </View>}
-        {showShellChrome && alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
-          open={() => openBot({ id: alert.messageId, order: alert.order })}
-          dismiss={() => setDismissed(current => new Set([...current, alertKey]))} /> : null}
+        {showShellChrome && (!online || tab !== '实时路由') && shellHeader}
         {quotaTrip && tab === '额度用量' ? <View style={styles.quotaReturn}>
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
         </View> : null}
@@ -221,7 +227,8 @@ function Shell() {
           {renderedTabs.map(item => <Activity key={item} mode={tab === item ? 'visible' : 'hidden'}>
             <PageTransition style={styles.content}>
               <ScreenContent companion={companion} tab={item} onLiveChange={setRouteLive} quotaFocus={item === '额度用量' ? quotaTrip?.accountPin : undefined}
-                onQuotaNestedChange={item === '额度用量' ? setQuotaNested : undefined} />
+                onQuotaNestedChange={item === '额度用量' ? setQuotaNested : undefined}
+                routingHeader={online && item === '实时路由' ? shellHeader : undefined} />
             </PageTransition>
           </Activity>)}
         </View> : <View style={styles.center}>
