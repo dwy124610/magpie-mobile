@@ -5,13 +5,11 @@ Magpie Mobile 由 Mac 插件和手机 App 组成。本指南适用于 Mac 插件
 ## Mac 端 · 安装插件
 
 1. 安装并打开 macOS 版 Magpie。终端运行 `magpie status`，确认网关正在运行。 [Magpie 官网](https://usemagpie.ai/)
-2. 向发布者获取 `magpie-plugin-mobile-1.2.2.tgz`，下载到「下载」文件夹后，在终端执行：
+2. 打开终端，从 npm 安装最新版插件。 [npm 安装页](https://www.npmjs.com/package/magpie-plugin-mobile)
 
 ```sh
-plugin_dir="$HOME/.local/share/magpie-mobile/plugin-1.2.2"
-mkdir -p "$plugin_dir"
-tar -xzf "$HOME/Downloads/magpie-plugin-mobile-1.2.2.tgz" --strip-components 1 -C "$plugin_dir"
-/Applications/magpie.app/Contents/MacOS/magpie plugin add "$plugin_dir"
+magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
+"$magpie_cli" plugin add npm:magpie-plugin-mobile
 ```
 
 3. 运行 `magpie plugin list`，确认启用的是 1.2.2。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
