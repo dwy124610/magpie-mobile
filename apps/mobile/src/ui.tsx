@@ -1,14 +1,14 @@
-import { memo, useRef } from 'react';
+import { memo } from 'react';
 import type { ReactNode } from 'react';
 import {
-  Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   useColorScheme, useWindowDimensions,
 } from 'react-native';
 import type { KeyboardTypeOptions, StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './icons';
 import type { IconName } from './icons';
-import { useReduceMotion, useSlideProgress } from './motion';
+import { useReduceMotion } from './motion';
 
 const light = {
   bg: '#F4F7FA', surface: '#FFFFFF', soft: '#EEF3F8', border: '#DCE4EF', text: '#121B2D', muted: '#52647D',
@@ -183,30 +183,17 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const progress = useSlideProgress(true);
   const reduced = useReduceMotion();
-  const closing = useRef(false);
-  const close = () => {
-    if (closing.current) return;
-    if (reduced) return onClose();
-    closing.current = true;
-    Animated.timing(progress, { toValue: 0, duration: 220, useNativeDriver: true, isInteraction: false }).start(({ finished }) => {
-      closing.current = false;
-      if (finished) { onClose(); progress.setValue(1); }
-    });
-  };
   return (
-    <Modal transparent animationType="none" onRequestClose={close} statusBarTranslucent>
+    <Modal transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView behavior="padding" style={styles.modal}>
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: progress, backgroundColor: '#0D192866' }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭抽屉" onPress={close} style={StyleSheet.absoluteFill} />
-        </Animated.View>
-        <Animated.View accessibilityViewIsModal style={[styles.sheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [48, 0] }) }],
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭抽屉" onPress={onClose} style={[StyleSheet.absoluteFill, styles.sheetBackdrop]} />
+        <View accessibilityViewIsModal style={[styles.sheet, {
           maxHeight: height - insets.top - 24, backgroundColor: p.surface, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={[styles.handle, { backgroundColor: p.track }]} />
-          <View style={styles.sheetTitle}><Label size={18} weight="bold">{title}</Label><Chip label="完成" onPress={close} /></View>
+          <View style={styles.sheetTitle}><Label size={18} weight="bold">{title}</Label><Chip label="完成" onPress={onClose} /></View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -234,6 +221,7 @@ const styles = StyleSheet.create({
   segmentItem: { flex: 1, minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, minHeight: Platform.OS === 'android' ? 48 : 44, fontSize: 15 },
   modal: { flex: 1, justifyContent: 'flex-end' },
+  sheetBackdrop: { backgroundColor: '#0D192866' },
   sheet: { flexShrink: 1, paddingTop: 9, borderTopLeftRadius: 23, borderTopRightRadius: 23, overflow: 'hidden' },
   handle: { width: 40, height: 4, borderRadius: 3, alignSelf: 'center' },
   sheetTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, minHeight: 50 },

@@ -29,16 +29,16 @@ const tabs = ['控制台', '实时路由', '额度用量', '号池管理'] as co
 type Tab = typeof tabs[number];
 const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
   控制台: { icon: 'dashboard', testID: 'tab-overview' },
-  实时路由: { icon: 'activity', testID: 'tab-routing' },
-  额度用量: { icon: 'gauge', testID: 'tab-quotas' },
-  号池管理: { icon: 'layers', testID: 'tab-accounts' },
+  实时路由: { icon: 'git-branch', testID: 'tab-routing' },
+  额度用量: { icon: 'pie-chart', testID: 'tab-quotas' },
+  号池管理: { icon: 'users', testID: 'tab-accounts' },
 };
 
 function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
   return (a: ScreenProps, b: ScreenProps) => a.run === b.run && a.quotaFocus === b.quotaFocus &&
     keys.every(key => a.snapshot[key] === b.snapshot[key]);
 }
-const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'profiles', 'recentSessions', 'usage']));
+const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'recentSessions', 'usage']));
 const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage']));
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
@@ -57,6 +57,7 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
 function Shell() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const tabBottomPadding = Platform.OS === 'ios' ? Math.max(8, insets.bottom - 22) : Math.max(6, insets.bottom);
   const [companion] = useState(() => new Companion({
     get: (key) => SecureStore.getItemAsync(key, options),
     set: (key, value) => SecureStore.setItemAsync(key, value, options),
@@ -230,7 +231,7 @@ function Shell() {
         </View>}
       </View>
       <View accessibilityElementsHidden={botOpen} importantForAccessibility={botOpen ? 'no-hide-descendants' : 'auto'}
-        style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
+        style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: tabBottomPadding }]}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map((item) => {
             const activeTab = tab === item;
@@ -240,12 +241,12 @@ function Shell() {
             return (
               <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
                 testID={meta.testID} onPress={() => { setProblem(''); setQuotaTrip(undefined); if (item === '实时路由' && tab !== item) setRouteLive(true); setTab(item); }}
-                style={({ pressed }) => [styles.tab, { opacity: pressed ? 0.72 : 1 }]}>
-                <View style={[styles.tabIconPill, activeTab && { backgroundColor: p.primarySoft }]}>
-                  <Icon name={meta.icon} size={20} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.15 : 1.75} />
-                  {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: p.surface }]} />}
+                style={({ pressed }) => [styles.tab, activeTab && { backgroundColor: p.primarySoft }, { opacity: pressed ? 0.72 : 1 }]}>
+                <View style={styles.tabIconBox}>
+                  <Icon name={meta.icon} size={26} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.2 : 1.95} />
+                  {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: activeTab ? p.primarySoft : p.surface }]} />}
                 </View>
-                <Label size={11} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
+                <Label size={13} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
               </Pressable>
             );
           })}
@@ -312,11 +313,11 @@ const styles = StyleSheet.create({
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
   macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 16, paddingVertical: 4 },
-  tabWrapper: { borderTopWidth: 1, paddingTop: 6 },
-  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row' },
-  tab: { flex: 1, minHeight: 50, justifyContent: 'center', gap: 3, alignItems: 'center' },
-  tabIconPill: { width: 46, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', position: 'relative' },
-  tabBadgeDot: { position: 'absolute', top: 3, right: 9, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
+  tabWrapper: { borderTopWidth: 1, paddingTop: 4, paddingHorizontal: 8 },
+  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', gap: 4 },
+  tab: { flex: 1, minHeight: 60, borderRadius: 14, justifyContent: 'flex-end', gap: 4, alignItems: 'center', paddingTop: 7, paddingBottom: 6 },
+  tabIconBox: { position: 'relative' },
+  tabBadgeDot: { position: 'absolute', top: 0, right: -4, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center', maxWidth: 300 },
   machine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   machineAvatar: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

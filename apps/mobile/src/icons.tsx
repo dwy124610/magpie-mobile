@@ -46,8 +46,10 @@ export type IconName =
   | 'arrow-right'
   | 'terminal'
   | 'user'
+  | 'users'
   | 'scale'
   | 'bar-chart'
+  | 'pie-chart'
   | 'copy';
 
 export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', strokeWidth = 1.85 }: {
@@ -245,6 +247,11 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
         <Circle cx="12" cy="8" r="3.8" {...props} />
         <Path d="M5 20a7 7 0 0 1 14 0" {...props} />
       </>}
+      {name === 'users' && <>
+        <Circle cx="9" cy="6.5" r="3.5" {...props} />
+        <Path d="M2.5 21v-2a5.5 5.5 0 0 1 5.5-5.5h2a5.5 5.5 0 0 1 5.5 5.5v2" {...props} />
+        <Path d="M16 3a3.5 3.5 0 0 1 0 7M21.5 21v-2a5.5 5.5 0 0 0-3.8-5.2" {...props} />
+      </>}
       {name === 'scale' && <>
         <Line x1="12" y1="3" x2="12" y2="20" {...props} />
         <Line x1="6" y1="20" x2="18" y2="20" {...props} />
@@ -256,6 +263,10 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
         <Rect x="5.5" y="12" width="3" height="8" rx="1" {...props} />
         <Rect x="10.5" y="6" width="3" height="14" rx="1" {...props} />
         <Rect x="15.5" y="9.5" width="3" height="10.5" rx="1" {...props} />
+      </>}
+      {name === 'pie-chart' && <>
+        <Circle cx="12" cy="12" r="9" {...props} />
+        <Path d="M12 3v9h9" {...props} />
       </>}
       {name === 'copy' && <>
         <Rect x="9" y="9" width="11" height="11" rx="2" {...props} />

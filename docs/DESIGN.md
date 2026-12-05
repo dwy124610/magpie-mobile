@@ -356,7 +356,6 @@ export interface LiveRouteTraceItem {
 
 | 页面元素 / 按钮 | 控件类型与点击功能 | 触发接口 / 动作 | 元素值精确数据来源 |
 | :--- | :--- | :--- | :--- |
-| **Profile 胶囊 / `+ 保存当前`** | 点按切换、点按末尾 `+ 保存当前` 新建快照、长按已有项删除 | RPC `profile.apply` / `saveCurrent` / `delete` | `snapshot.profiles[]` |
 | **主模型框与副模型槽位行** | 点击弹出 `ModelPickerSheet` 搜索切换主槽或副槽（子代理/轻量槽）模型 | RPC `agent.setModel({ agentId, model, slotId })` | `agent.currentModel` 与 `agent.extraSlots[]` |
 | **Effort 分段条与 `⚡ Fast` 胶囊** | 分段切换推理档位；点击闪电胶囊开关加速服务档 | RPC `agent.setEffort` / `agent.setServiceTier` | `agent.supportedEfforts`、`agent.serviceTier`、`supportedServiceTiers` |
 | **最近活跃会话列表行** | 只读展示最近最多 20 条项目会话状态与消耗 | 无（纯只读展示） | `snapshot.recentSessions[]` |
@@ -394,7 +393,7 @@ export interface LiveRouteTraceItem {
 
 ![Mac 端侧边栏移动端绑定页](./mockups/01-mac-sidebar-plugin.svg)
 
-**2. Tab 1「控制台」（主/副模型槽位、`⚡ Fast` 加速胶囊、`+ 保存当前` Profile、活跃会话）与「模型切换抽屉」**
+**2. Tab 1「控制台」（主/副模型槽位、`⚡ Fast` 加速胶囊、活跃会话）与「模型切换抽屉」**
 
 ![移动端控制台与模型选择抽屉](./mockups/02-mobile-overview-and-picker.svg)
 

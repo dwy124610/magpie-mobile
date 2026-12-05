@@ -5,7 +5,7 @@ import { EmptyIllustration, RingGauge } from '../charts';
 import { BrandBadge, Icon, brandColor } from '../icons';
 import { AnimatedChevron, CollapsibleSection, PulseDot, StaggeredItem, animateExpand, useReduceMotion } from '../motion';
 import type { ScreenProps } from '../screenProps';
-import { BadgePill, Button, Card, Chip, Field, Label, Section, Segmented, Sheet, StatTile, usePalette } from '../ui';
+import { BadgePill, Button, Card, Chip, Label, Section, Segmented, Sheet, StatTile, usePalette } from '../ui';
 import { modelProviderPrefix, relativeTimeLabel, shortModelName } from './accountDisplay';
 import { ChoiceRow, ModelChoices } from './ScreenModelPicker';
 import { completeCost, costLabel } from './cost';
@@ -33,14 +33,11 @@ export function Overview({ snapshot, run }: ScreenProps) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const { pending, execute } = useScreenAction(run);
-  // Native Agent and Profile commands update a global catalog.
+  // Native Agent commands update a global catalog.
   const readOnly = !!snapshot.allowedProvider;
   const [filter, setFilter] = useState<AgentFilter>('connected');
   const [expandedAgents, setExpandedAgents] = useState<ReadonlySet<string>>(() => new Set());
   const [picker, setPicker] = useState<ModelSlot>();
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileName, setProfileName] = useState('');
-  const [profileError, setProfileError] = useState('');
 
   const counts = useMemo(() => agentFilterCounts(snapshot.agents), [snapshot.agents]);
   const visibleAgents = useMemo(() => filterAgents(snapshot.agents, filter), [snapshot.agents, filter]);
@@ -115,21 +112,6 @@ export function Overview({ snapshot, run }: ScreenProps) {
     } else if (tiers[0]) setTier(tiers[0]);
   }
 
-  async function saveProfile() {
-    const name = profileName.trim();
-    if (!name || name.length > 80) { setProfileError('请输入 1–80 个字符的预设名称。'); return; }
-    if (snapshot.profiles.some(profile => profile.name === name)) { setProfileError('已存在同名预设，请改用其他名称。'); return; }
-    if (await execute('无法保存预设', 'profile.saveCurrent', { name })) setSavingProfile(false);
-  }
-
-  function deleteProfile(name: string) {
-    if (pending) return;
-    Alert.alert('删除预设？', `将删除「${name}」的配置快照。`, [
-      { text: '取消', style: 'cancel' },
-      { text: '删除', style: 'destructive', onPress: () => { void execute('无法删除预设', 'profile.delete', { name }); } },
-    ]);
-  }
-
   const today = snapshot.usage.today;
   const todayCost = completeCost(today);
 
@@ -159,20 +141,8 @@ export function Overview({ snapshot, run }: ScreenProps) {
       </View>
 
       {readOnly && <Card style={{ backgroundColor: p.soft }}>
-        <View style={styles.row}><Icon name="shield" size={15} color={p.muted} /><Label tone="muted" size={12}>供应商白名单模式：Agent 和整机预设仅供查看。</Label></View>
+        <View style={styles.row}><Icon name="shield" size={15} color={p.muted} /><Label tone="muted" size={12}>供应商白名单模式下，Agent 配置仅供查看。</Label></View>
       </Card>}
-
-      <View style={styles.block}>
-        <Section title="整机配置预设" icon="bookmark" subtitle={!readOnly && snapshot.profiles.length > 0 ? '点按切换 · 长按删除' : undefined} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.profileBar}>
-          {snapshot.profiles.map((profile, index) => <ProfilePill key={profile.name} label={profile.name} selected={profile.active}
-            disabled={pending || readOnly} testID={`overview-profile-${index}`}
-            onPress={() => { void execute('无法应用预设', 'profile.apply', { name: profile.name }); }}
-            onDelete={readOnly ? undefined : () => deleteProfile(profile.name)} />)}
-          {!readOnly && <ProfilePill label="保存当前" icon="plus" disabled={pending} testID="overview-save-profile"
-            onPress={() => { setProfileName(''); setProfileError(''); setSavingProfile(true); }} />}
-        </ScrollView>
-      </View>
 
       <View style={styles.block}>
         <Section title="CLI 工具控制" icon="cpu" subtitle="点击卡片按模型渐进展开配置"
@@ -240,12 +210,6 @@ export function Overview({ snapshot, run }: ScreenProps) {
       {pending && <ActivityIndicator accessibilityLabel="正在切换模型" color={p.primary} />}
     </Sheet>}
 
-    {savingProfile && !readOnly && <Sheet title="保存当前配置" onClose={() => { if (!pending) setSavingProfile(false); }}>
-      <Field label="预设名称" value={profileName} onChangeText={value => { setProfileName(value); setProfileError(''); }}
-        placeholder="如：日常主力档" testID="overview-profile-name" />
-      {!!profileError && <Label tone="danger">{profileError}</Label>}
-      <Button icon="check" label={pending ? '正在保存…' : '保存预设'} disabled={pending} onPress={() => { void saveProfile(); }} testID="overview-profile-submit" />
-    </Sheet>}
   </>;
 }
 
@@ -286,29 +250,6 @@ const SessionRow = memo(function SessionRow({ session, index, last }: {
     </View>
   </View>;
 });
-
-function ProfilePill({ label, icon, selected, disabled, onPress, onDelete, testID }: {
-  label: string; icon?: 'plus' | 'bookmark'; selected?: boolean; disabled: boolean; onPress: () => void; onDelete?: () => void; testID: string;
-}) {
-  const p = usePalette();
-  const fg = selected ? p.onPrimary : onDelete ? p.text : p.primary;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
-    accessibilityHint={onDelete ? '点按应用预设，长按删除。' : undefined}
-    accessibilityActions={onDelete ? [{ name: 'delete', label: '删除预设' }] : undefined}
-    onAccessibilityAction={event => { if (!disabled && event.nativeEvent.actionName === 'delete') onDelete?.(); }}
-    testID={testID} disabled={disabled} onPress={onPress} onLongPress={onDelete}
-    style={({ pressed }) => [styles.pillTarget, { opacity: disabled ? 0.5 : pressed ? 0.7 : 1 }]}
-  >
-    <View style={[styles.pill, {
-      backgroundColor: selected ? p.primary : p.surface,
-      borderColor: selected ? p.primary : p.border,
-      borderStyle: onDelete ? 'solid' : 'dashed',
-    }]}>
-      <Icon name={icon ?? (selected ? 'check' : 'bookmark')} size={13} color={fg} strokeWidth={2} />
-      <Label size={13} weight="medium" style={{ color: fg }}>{label}</Label>
-    </View>
-  </Pressable>;
-}
 
 function AgentCard({ agent, expanded, onToggle, pending, openModel, changeEffort, toggleFast }: {
   agent: Agent; expanded: boolean; onToggle: () => void; pending: boolean; openModel: (slotId?: string) => void;
@@ -540,10 +481,7 @@ const styles = StyleSheet.create({
   block: { gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   wrap: { flexWrap: 'wrap' },
-  profileBar: { gap: 8, alignItems: 'center', paddingVertical: 2 },
   filterBar: { gap: 6, alignItems: 'center' },
-  pillTarget: { minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', alignSelf: 'flex-start' },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, maxWidth: 260 },
   emptyCard: { alignItems: 'center', paddingVertical: 20, gap: 8 },
   emptyCopy: { textAlign: 'center', maxWidth: 280 },
   emptyInline: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
