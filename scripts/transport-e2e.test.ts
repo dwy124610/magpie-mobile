@@ -38,6 +38,42 @@ function bridgeFixture(folder: string, settings: TransportSettings) {
   return { bridge, disk, connected: () => bridge.status().connected };
 }
 
+test('two phones use separate one-time codes and stay connected to the same Mac', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'magpie-transport-two-phones-'));
+  const relay = startRelay({ port: 0 });
+  const address = `ws://127.0.0.1:${relay.port}`;
+  const { bridge, disk, connected } = bridgeFixture(folder, new TransportSettings(folder, undefined, address));
+  const android = phoneFixture();
+  const ios = phoneFixture();
+  try {
+    bridge.start();
+    await until(connected, 'Mac did not connect');
+    const first = await bridge.createPairing();
+    await android.phone.bind(first.uri, 'Android');
+    await until(android.online, 'Android did not connect');
+    await expect(ios.phone.bind(first.uri, 'iPhone')).rejects.toThrow('绑定失败');
+    expect(bridge.status().devices).toHaveLength(1);
+
+    await ios.phone.bind((await bridge.createPairing()).uri, 'iPhone');
+    await until(() => android.online() && ios.online(), 'Both phones did not stay online');
+    expect(bridge.status().devices.map(device => [device.deviceName, device.online])).toEqual([['Android', true], ['iPhone', true]]);
+    const results = await Promise.all([android.phone.run('state.getNow', {}), ios.phone.run('state.getNow', {})]);
+    expect(results.map(result => result.snapshot?.macInfo.macId)).toEqual([disk.current.macId, disk.current.macId]);
+
+    ios.phone.reconnect();
+    await until(() => android.online() && ios.online(), 'iPhone did not reconnect alongside Android');
+    await ios.phone.unbind();
+    expect(bridge.status().devices.map(device => device.deviceName)).toEqual(['Android']);
+    expect((await android.phone.run('state.getNow', {})).snapshot?.macInfo.macId).toBe(disk.current.macId);
+  } finally {
+    android.phone.dispose();
+    ios.phone.dispose();
+    bridge.stop();
+    await relay.stop(true);
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('official KEY gates readiness, meters data, exhausts, renews and revokes on the original binding', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'magpie-transport-key-'));
   const path = join(folder, 'quota.sqlite');

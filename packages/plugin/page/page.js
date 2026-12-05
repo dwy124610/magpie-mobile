@@ -879,7 +879,7 @@ async function loadBinding() {
     if (!data.connected) {
       clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。', { tone: 'warning', symbol: 'alert' });
     } else if (pair && hasNewDevice) {
-      clearPair('手机已绑定', '可在已授权移动设备中查看状态。', { action: '生成新二维码', tone: 'success', symbol: 'check' });
+      clearPair('手机已绑定', '用新配对码绑定下一台手机。', { action: '添加另一台设备', tone: 'success', symbol: 'check' });
     } else if (!wasOnline || routeChanged) {
       void createPair();
     }
