@@ -57,7 +57,7 @@ export function Section({ title, subtitle, icon, action }: {
         )}
         <View style={styles.sectionCopy}>
           <Label weight="bold" size={16}>{title}</Label>
-          {!!subtitle && <Label size={11} tone="muted">{subtitle}</Label>}
+          {!!subtitle && <Label size={12} tone="muted">{subtitle}</Label>}
         </View>
       </View>
       {action}
@@ -79,12 +79,12 @@ export function StatTile({ icon, label, value, sub, tone = 'primary', right, sty
         <View style={[styles.statIcon, { backgroundColor: bg }]}>
           <Icon name={icon} size={14} color={accent} />
         </View>
-        <Label size={11} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{label}</Label>
+        <Label size={12} tone="muted" numberOfLines={1} style={{ flexShrink: 1 }}>{label}</Label>
       </View>
       <View style={styles.statBottom}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Label size={17} weight="bold" numberOfLines={1} tone={tone === 'neutral' ? 'text' : tone}>{value}</Label>
-          {!!sub && <Label size={11} tone="muted" numberOfLines={1}>{sub}</Label>}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Label size={18} weight="bold" numberOfLines={1} tone={tone === 'neutral' ? 'text' : tone}>{value}</Label>
+          {!!sub && <Label size={12} tone="muted" numberOfLines={1}>{sub}</Label>}
         </View>
         {right}
       </View>
@@ -102,8 +102,8 @@ export const BadgePill = memo(function BadgePill({ label, icon, tone = 'neutral'
   const border = surfaceBg ? (tone === 'neutral' ? p.border : p[tone]) : 'transparent';
   return (
     <View style={[styles.badgePill, { backgroundColor: bg, borderColor: border, borderWidth: surfaceBg ? StyleSheet.hairlineWidth : 0 }, style]}>
-      {icon && <Icon name={icon} size={11} color={fg} strokeWidth={2} />}
-      <Label size={11} weight="medium" numberOfLines={1} style={{ color: fg, flexShrink: 1 }}>{label}</Label>
+      {icon && <Icon name={icon} size={12} color={fg} strokeWidth={2} />}
+      <Label size={12} weight="medium" numberOfLines={1} style={{ color: fg, flexShrink: 1 }}>{label}</Label>
     </View>
   );
 });
@@ -131,17 +131,18 @@ export function Chip({ label, displayLabel, icon, onPress, onLongPress, selected
   const background = selected ? p.primary : tone === 'neutral' ? p.surface : p[`${tone}Soft`];
   const pill = (
     <View style={[styles.chip, { borderColor: tone === 'neutral' && !selected ? p.border : background, backgroundColor: background }]}>
-      {icon && <Icon name={icon} size={13} color={foreground} strokeWidth={2} />}
-      <Label weight="medium" size={12} style={{ color: foreground }}>{displayLabel ?? label}</Label>
+      {icon && <Icon name={icon} size={14} color={foreground} strokeWidth={2} />}
+      <Label weight="medium" size={13} style={{ color: foreground, lineHeight: 18 }}>{displayLabel ?? label}</Label>
     </View>
   );
   if (!onPress && !onLongPress) return pill;
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
+      hitSlop={Platform.OS === 'android' ? { top: 7, bottom: 7, left: 6, right: 6 } : { top: 5, bottom: 5, left: 4, right: 4 }}
       onPress={onPress} onLongPress={onLongPress} disabled={disabled}
       style={({ pressed }) => ({
-        justifyContent: 'center', minHeight: Platform.OS === 'android' ? 48 : 44, minWidth: Platform.OS === 'android' ? 48 : 44,
-        opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
+        alignSelf: 'flex-start',
+        opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
       })}>
       {pill}
     </Pressable>
@@ -210,13 +211,13 @@ const styles = StyleSheet.create({
   sectionLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   sectionIcon: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   sectionCopy: { gap: 1, flexShrink: 1 },
-  statTile: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 14, padding: 11, gap: 6 },
+  statTile: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 14, padding: 12, gap: 7 },
   statTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statIcon: { width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   statBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  badgePill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, alignSelf: 'flex-start', maxWidth: '100%' },
+  badgePill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 12, alignSelf: 'flex-start', maxWidth: '100%' },
   button: { flexDirection: 'row', gap: 6, minHeight: Platform.OS === 'android' ? 48 : 44, paddingHorizontal: 13, paddingVertical: 8, borderWidth: 1, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', borderWidth: 1, borderRadius: 20, minHeight: 28, paddingVertical: 4, paddingHorizontal: 10, justifyContent: 'center' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5.5, alignSelf: 'flex-start', borderWidth: 1, borderRadius: 18, minHeight: 34, paddingVertical: 6, paddingHorizontal: 12, justifyContent: 'center' },
   segment: { borderRadius: 24, padding: 3, flexDirection: 'row' },
   segmentItem: { flex: 1, minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, minHeight: Platform.OS === 'android' ? 48 : 44, fontSize: 15 },

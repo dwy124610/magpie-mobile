@@ -41,7 +41,7 @@ function primaryWindowUsage(quota: QuotaAccount): { used: number; name: string }
 
 function Countdown({ until }: { until: string }) {
   const label = useClockValue(now => resetCountdown(until, now));
-  return <Label tone="muted" size={11}>{label}</Label>;
+  return <Label tone="muted" size={12}>{label}</Label>;
 }
 
 function ResetExpiry({ expiry }: { expiry: string }) {
@@ -56,8 +56,8 @@ const QuotaWindow = memo(function QuotaWindow({ window }: { window: QuotaAccount
   return <View style={styles.window}>
     <View style={styles.row}>
       <View style={styles.inlineRow}>
-        <Label weight="medium" size={13}>{window.name || '额度窗口'}</Label>
-        {used !== undefined && tone && <BadgePill label={severityLabel[tone]} tone={tone} />}
+        <Label weight="medium" size={13.5}>{window.name || '额度窗口'}</Label>
+        {used !== undefined && tone && tone !== 'success' && <BadgePill label={severityLabel[tone]} tone={tone} />}
       </View>
       {window.resetsAt && (
         <View style={styles.inlineRow}>
@@ -100,7 +100,7 @@ function ResetControls({ quota, index, disabled, onAutoSpend, onOpen }: {
         <Icon name="ticket" size={15} color={p.primary} />
         <Label weight="bold" size={14} tone="primary">{!resets.byWindow && resets.team !== undefined ? '团队重置卡' : '重置卡'} ×{resets.count}</Label>
       </View>
-      {breakdown.length > 0 && <Label size={11} tone="primary">{breakdown.join(' · ')}</Label>}
+      {breakdown.length > 0 && <Label size={12} tone="primary">{breakdown.join(' · ')}</Label>}
     </View>
     {expiry ? (
       <View style={styles.inlineRow}>
@@ -176,12 +176,11 @@ function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset,
     {header}
     <View style={styles.kpiRow}>
       <StatTile icon="gauge" label="监控账号" value={String(quotas.length)}
-        sub={stats.alerts > 0 ? `${stats.alerts} 项需关注` : '全部充裕'} tone={stats.alerts > 0 ? 'warning' : 'success'} />
-      <StatTile icon="ticket" label="重置卡" value={`${stats.totalResets}`}
-        sub={stats.totalResets > 0 ? '可用于回血' : '暂无可用卡'} tone="primary" />
+        sub={stats.alerts > 0 ? `${stats.alerts} 需关注` : undefined} tone={stats.alerts > 0 ? 'warning' : 'success'} />
+      <StatTile icon="ticket" label="重置卡" value={`${stats.totalResets}`} tone="primary" />
       <StatTile icon="calendar" label="每日签到"
         value={stats.checkinEnabled > 0 ? `${stats.checkedIn}/${stats.checkinEnabled}` : '—'}
-        sub={stats.checkinEnabled > 0 ? (stats.checkedIn === stats.checkinEnabled ? '今日已签完' : '有待签账号') : '暂无支持账号'}
+        sub={stats.checkinEnabled > 0 && stats.checkedIn < stats.checkinEnabled ? '有待签到' : undefined}
         tone={stats.checkinEnabled > 0 && stats.checkedIn === stats.checkinEnabled ? 'success' : 'neutral'} />
     </View>
 
@@ -215,6 +214,7 @@ const QuotaCard = memo(function QuotaCard({ quota, index, disabled, onAutoSpend,
       const identity = formatAccountIdentity(quota);
       const peak = primaryWindowUsage(quota);
       const peakTone = peak ? quotaTone(peak.used) : undefined;
+      const hasStatusBadges = !quota.enabled || quota.signInStatus === 'expired' || Boolean(checkin?.enabled);
       return <Card renderToHardwareTextureAndroid>
         <View style={styles.quotaHead}>
           <BrandBadge id={quota.providerId} label={quota.providerName} size={38} />
@@ -226,29 +226,29 @@ const QuotaCard = memo(function QuotaCard({ quota, index, disabled, onAutoSpend,
             <View style={[styles.accountTagBox, { backgroundColor: p.soft }]}>
               <Icon name={quota.kind === 'key' ? 'key' : 'mail'} size={13} color={p.primary} />
               <View style={styles.accountTagCopy}>
-                <Label size={13} weight="medium" numberOfLines={1}>{identity.primary}</Label>
-                {!!identity.secondary && <Label size={11} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
+                <Label size={13.5} weight="medium" numberOfLines={1}>{identity.primary}</Label>
+                {!!identity.secondary && <Label size={12} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
               </View>
             </View>
           </View>
           {peak && peakTone && (
-            <RingGauge percent={peak.used} size={50} strokeWidth={5} color={p[peakTone]}
-              label={`${Math.round(peak.used)}%`} sublabel={peak.name.slice(0, 4)} />
+            <RingGauge percent={peak.used} size={48} strokeWidth={5} color={p[peakTone]}
+              label={`${Math.round(peak.used)}%`} />
           )}
         </View>
 
-        <View style={[styles.inlineRow, styles.wrap]}>
-          <BadgePill icon={quota.kind === 'key' ? 'key' : 'user'} label={identity.kindLabel} />
-          {!quota.enabled && <BadgePill icon="alert" label="已停用" />}
-          {quota.signInStatus === 'expired' && <BadgePill icon="alert" label="登录已失效" tone="warning" />}
-          {checkin?.enabled && (
-            <BadgePill icon={checkin.checkedInToday ? 'flame' : 'calendar'}
-              tone={checkin.checkedInToday ? 'success' : 'neutral'}
-              label={checkin.checkedInToday ? `今日已签${checkin.streakDays ? ` · 连签 ${checkin.streakDays} 天` : ''}` : '今日待签到'} />
-          )}
-        </View>
+        {hasStatusBadges && (
+          <View style={[styles.inlineRow, styles.wrap]}>
+            {!quota.enabled && <BadgePill icon="alert" label="已停用" />}
+            {quota.signInStatus === 'expired' && <BadgePill icon="alert" label="登录失效 · 请在 Mac 重登" tone="warning" />}
+            {checkin?.enabled && (
+              <BadgePill icon={checkin.checkedInToday ? 'flame' : 'calendar'}
+                tone={checkin.checkedInToday ? 'success' : 'neutral'}
+                label={checkin.checkedInToday ? `今日已签${checkin.streakDays ? ` · 连签 ${checkin.streakDays} 天` : ''}` : '今日待签到'} />
+            )}
+          </View>
+        )}
 
-        {quota.signInStatus === 'expired' && <Label tone="warning" size={12}>登录已失效，请在 Mac 上重新登录该账号。</Label>}
         {quota.windows.map((window, windowIndex) => <QuotaWindow key={`${window.name}-${windowIndex}`} window={window} />)}
         {!quota.windows.length && <Label tone="muted" size={12}>暂无配额窗口</Label>}
         <ResetControls quota={quota} index={index} disabled={disabled}
@@ -287,7 +287,6 @@ function UsageTrend({ days, selectedDate, onSelect }: { days: UsageDay[]; select
   const [showData, setShowData] = useState(false);
   const [metric, setMetric] = useState<TrendMetric>('cost');
   const selected = days.find(day => day.date === selectedDate);
-  const hasUnpriced = metric === 'cost' && days.some(day => completeCost(day) === undefined);
 
   const valueOf = (day: UsageDay): number | undefined => {
     if (metric === 'cost') return completeCost(day);
@@ -319,11 +318,13 @@ function UsageTrend({ days, selectedDate, onSelect }: { days: UsageDay[]; select
           <Chip key={item.key} label={item.label} selected={metric === item.key} onPress={() => setMetric(item.key)} />
         ))}
       </ScrollView>
-      <View accessibilityLiveRegion="polite">
-        <Label size={12} tone={selected ? 'primary' : 'muted'} weight={selected ? 'medium' : 'normal'}>
-          {selected ? `已选 ${selected.date} · ${formatVal(valueOf(selected))} · 再点一次恢复周期汇总` : '点按任意日期柱查看当天详细用量'}
-        </Label>
-      </View>
+      {selected && (
+        <View accessibilityLiveRegion="polite">
+          <Label size={12.5} tone="primary" weight="medium">
+            {`已选 ${selected.date} · ${formatVal(valueOf(selected))}`}
+          </Label>
+        </View>
+      )}
       <TrendBarChart
         items={days.map(day => {
           const val = valueOf(day);
@@ -341,7 +342,6 @@ function UsageTrend({ days, selectedDate, onSelect }: { days: UsageDay[]; select
         avgValue={avg}
         avgLabel={avg !== undefined ? formatVal(avg) : undefined}
       />
-      {hasUnpriced && <Label size={11} tone="muted">— 表示该日部分记录未计价，可切至 Token 或请求数查看全量走势。</Label>}
     </>}
     {showData && <Sheet title="每日消耗明细" onClose={() => setShowData(false)}>
       {days.map(day => <ChoiceRow key={day.date} icon="calendar" label={day.date}
@@ -383,8 +383,8 @@ function Rankings({ title, kind, rows }: {
               return (
                 <View key={seg.key} style={styles.legendRow}>
                   <View style={[styles.swatch, { backgroundColor: seg.color }]} />
-                  <Label size={11} tone="muted" numberOfLines={1} style={{ flex: 1 }}>{seg.label}</Label>
-                  <Label size={11} weight="medium">{share}%</Label>
+                  <Label size={12} tone="muted" numberOfLines={1} style={{ flex: 1 }}>{seg.label}</Label>
+                  <Label size={12} weight="medium">{share}%</Label>
                 </View>
               );
             })}
@@ -401,7 +401,7 @@ function Rankings({ title, kind, rows }: {
               <BrandBadge id={row.id} label={row.name} kind={kind === 'agent' ? 'agent' : 'provider'} size={28} />
               <View style={styles.copy}>
                 <Label weight="medium" numberOfLines={1}>{index + 1}. {displayName}</Label>
-                <Label size={11} tone="muted">{compactCount(row.tokens)} tok · {compactCount(row.calls)} 次 · 占比 {Math.round(share)}%</Label>
+                <Label size={12} tone="muted">{compactCount(row.tokens)} tok · {compactCount(row.calls)} 次</Label>
               </View>
               <Label weight="bold" tone={row.costComplete ? 'text' : 'muted'}>{costLabel(completeCost(row))}</Label>
             </View>
@@ -485,10 +485,7 @@ function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<S
         <View style={[styles.headerBadge, { backgroundColor: p.primarySoft }]}>
           <Icon name={showingQuota ? 'gauge' : 'bar-chart'} size={18} color={p.primary} />
         </View>
-        <View>
-          <Label size={21} weight="bold">{showingQuota ? '额度用量' : '用量账单'}</Label>
-          <Label size={12} tone="muted">{showingQuota ? '按模型家族查看额度与使用记录' : '多周期消耗趋势与占比排行'}</Label>
-        </View>
+        <Label size={21} weight="bold">{showingQuota ? '额度用量' : '用量账单'}</Label>
       </View>
     </View>
     {showingQuota && (
