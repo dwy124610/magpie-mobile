@@ -345,9 +345,6 @@ input[data-changed] {
   display: inline-grid;
   place-items: center;
   border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: 0 2px 8px var(--accent-ring);
 }
 .butler-portrait {
   display: block;
@@ -1738,8 +1735,6 @@ body[data-view="chat"] #chat-tab { display: none; }
   width: 32px;
   height: 32px;
   border-radius: 12px;
-  color: var(--accent);
-  background: var(--accent-soft);
 }
 .chat-layout {
   --chat-width: 1520px;

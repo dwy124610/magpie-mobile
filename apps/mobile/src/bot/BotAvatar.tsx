@@ -1,27 +1,10 @@
 import { memo } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
-import { usePalette } from '../ui';
+import { Image } from 'react-native';
 
 const avatarSource = require('../../assets/bot-avatar.png');
 
-export const BotAvatar = memo(function BotAvatar({ size = 28, halo = false }: { size?: number; halo?: boolean }) {
-  const p = usePalette();
-  const radius = size / 2;
-  const img = (
-    <View style={[styles.frame, { width: size, height: size, borderRadius: radius, borderColor: p.primarySoft, backgroundColor: '#102447' }]}>
-      <Image source={avatarSource} style={{ width: size, height: size, borderRadius: radius }} resizeMode="cover" accessible={false} />
-    </View>
-  );
-  if (!halo) return img;
-  const outer = size + 12;
+export const BotAvatar = memo(function BotAvatar({ size = 28 }: { size?: number }) {
   return (
-    <View style={[styles.halo, { width: outer, height: outer, borderRadius: outer / 2, backgroundColor: p.primarySoft }]}>
-      {img}
-    </View>
+    <Image source={avatarSource} style={{ width: size, height: size, borderRadius: size / 2 }} resizeMode="cover" accessible={false} />
   );
-});
-
-const styles = StyleSheet.create({
-  halo: { alignItems: 'center', justifyContent: 'center' },
-  frame: { overflow: 'hidden', borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
 });

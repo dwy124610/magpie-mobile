@@ -1026,7 +1026,7 @@ export function BotSurface({ companion, visible, anchor, onClose, onNavigate }: 
                 }} /> : (
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.welcome}>
                   <CardEntrance animKey="bot-welcome-hero" variant="bubble" style={styles.hero}>
-                    <BotAvatar size={84} halo />
+                    <BotAvatar size={84} />
                     <Label size={21} weight="bold" style={styles.heroTitle}>你好，我是 Magpie 管家</Label>
                     <Label size={13} tone="muted" style={styles.heroSub}>额度、路由与号池问题随时问我</Label>
                   </CardEntrance>
