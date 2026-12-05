@@ -105,11 +105,13 @@ export class MobileBridge {
     const addressLost = embeddedPort && !hosts.includes(host);
     const { lanHost, lanPort, vpsUrl } = this.settings.preferences;
     return { connected: this.connected && !addressLost, hostname: this.mac.hostname, relay: host,
-      transport: { mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
+      transport: { mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, vpsLatencyMs: this.vpsProbe?.relay === route.pairRelay ? this.vpsProbe.latencyMs : undefined, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
       issue: addressLost ? lanUnavailable : this.connectionIssue || this.issue,
       devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName,
         ...(this.seen.get(mobileId) ?? { online: false, lastSeenAt: pairedAt }) })) };
   }
+  private vpsProbe?: Awaited<ReturnType<typeof probeVps>>;
+
   probeTransport(value: string) { return probeVps(value, this.relayProxy); }
 
   configureTransport(input: TransportDraft) {
@@ -120,7 +122,7 @@ export class MobileBridge {
       const scope = bindingTransport(route);
       const changed = bindingTransport(previous) !== scope;
       if (changed && this.disk.current.pairedMobiles.length && !input.confirmed) return { confirm: true } as const;
-      if (route.kind === 'vps') await this.probeTransport(route.pairRelay);
+      const probe = route.kind === 'vps' ? await this.probeTransport(route.pairRelay) : undefined;
       const oldLan = this.lanRelay;
       const newLan = route.embeddedPort
         ? (oldLan?.port === route.embeddedPort ? oldLan : startLanRelay(route.embeddedPort)) : undefined;
@@ -146,12 +148,13 @@ export class MobileBridge {
         if (reconnect || needsAuthorizationReset) await this.closeTransport(!!oldLan && newLan !== oldLan);
         if (newLan !== oldLan) await oldLan?.stop(true);
       }
+      if (probe) this.vpsProbe = probe;
       if (changed || needsAuthorizationReset) this.seen.clear();
       if (reconnect || needsAuthorizationReset) {
         this.connectionIssue = '';
         this.connect();
       }
-      return { switched: changed, reconnected: reconnect || needsAuthorizationReset, status: this.status() };
+      return { switched: changed, reconnected: reconnect || needsAuthorizationReset, status: this.status(), probe };
     });
   }
   createPairing(): Promise<Pairing> {

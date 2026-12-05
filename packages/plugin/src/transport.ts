@@ -45,21 +45,26 @@ function normalizeVps(value: string) {
   throw new HostError('BAD_REQUEST', '请输入不带路径或查询参数的 wss:// 地址');
 }
 
-export async function probeVps(value: string, proxy?: string) {
+export async function probeVps(value: string, proxy?: string, signal?: AbortSignal) {
   const relay = normalizeVps(value);
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(5_000);
   try {
     const response = await fetch(`${relayHttp(relay)}/health`, {
-      signal: AbortSignal.timeout(5_000), redirect: 'error', proxy: proxy ?? false,
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout, redirect: 'error', proxy: proxy ?? false,
     });
     const result: unknown = await response.json();
     if (response.ok && result && typeof result === 'object' &&
-      'ok' in result && result.ok === true && 'service' in result && result.service === 'magpie-mobile-relay') return relay;
+      'ok' in result && result.ok === true && 'service' in result && result.service === 'magpie-mobile-relay') {
+      return { relay, latencyMs: Math.round(performance.now() - started) };
+    }
     throw new HostError('BAD_REQUEST', '该地址的 /health 未返回 Magpie Mobile 中继状态');
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof HostError) throw error;
     const detail = error as { name?: string; code?: string };
-    const message = detail.name === 'TimeoutError' ? '自建中继测活超时，请检查服务器是否在线'
-      : /CERT|TLS|SSL/.test(detail.code ?? '') ? '自建中继 TLS 校验失败，请检查证书与域名'
+    const message = timeout.aborted || detail.name === 'TimeoutError' ? '自建中继测活超时，请检查服务器是否在线'
+      : /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(detail.code ?? '') ? '自建中继 TLS 校验失败，请检查证书与域名'
       : '无法测活该地址，请确认域名、证书与 /health';
     throw new HostError('UNAVAILABLE', message);
   }

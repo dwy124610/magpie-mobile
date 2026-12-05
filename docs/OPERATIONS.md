@@ -16,6 +16,19 @@ bun test
 - `apps/mobile`：Expo 原生 App。二维码默认指向生产 WSS，配对也支持输入链接。不要打印或截屏尚未使用的配对链接或二维码。
 - 只有宿主必须经代理才能连接线上中继时，才给宿主进程设置 `MAGPIE_MOBILE_RELAY_PROXY`，例如 `http://127.0.0.1:45684`。只接受无凭证的 HTTP(S) 代理地址；未设置时保持直连。此设置只用于插件的 WSS CONNECT，TLS 验证与配对链接的中继域名不变，不能影响本机页面、网关调用或回环 `ws:`。
 
+## 更新 Mac 上已有的本地插件包
+
+从仓库根目录打包，再使用固定入口更新本机 Magpie：
+
+```sh
+bun run plugin:pack
+python3 scripts/install-local-plugin.py dist/npm/magpie-plugin-mobile-1.2.0.tgz
+```
+
+更新脚本适用于已在 `~/.local/share/magpie-mobile/` 安装并启用的本地包。首次把注册迁到 `~/.local/share/magpie-mobile/current`，以后只原子切换该链接指向的发行目录。原有插件选项和配对数据继续使用。脚本等待新进程提供正确的页面资源，验证连接及配对状态，失败时切回之前的包。按实际打包输出替换命令里的安装包文件名。
+
+Magpie 原生侧栏的页面令牌关联注册路径。首次迁移后请打开侧栏「插件」刷新目录，再打开「移动端操控」。如果旧错误提示仍留在窗口，点一次「重试」。本机更新的最后一步是在这个侧栏入口打开设备绑定页，确认已连接和已配对设备可见。
+
 ## npm 发布 Mac 插件
 
 公开包名为 `magpie-plugin-mobile`。构建脚本生成独立 npm 包，将运行依赖、绑定页、第三方许可证和[安装说明](INSTALL.md)打入同一个 tarball。版本号取自 `packages/plugin/package.json`，应用版本和 npm 插件版本可以各自发行。

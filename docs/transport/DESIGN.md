@@ -246,14 +246,26 @@ magpie-mobile-relay key revoke <key_id>
 
 ## 7. 自建 VPS
 
-沿用 `packages/relay` 现有二进制与 `deploy/` Nginx 模板，**不**打开 `REQUIRE_KEY`。绑定页测活：
+沿用 `packages/relay` 的中继实现。手动部署可用 `deploy/` 的 Nginx 模板，无需打开 `REQUIRE_KEY`。点勾保存时，绑定页自动测活：
 
 ```
 GET https://<host>/health
 → { ok: true, service: "magpie-mobile-relay" }
 ```
 
-`wss:` 对应 `https:`。超时 5 秒。测活通过后才允许保存并重连 Bridge。
+`wss:` 对应 `https:`。超时 5 秒。测活通过后保存并重连 Bridge，返回本机完成这次 HTTPS 健康检查的毫秒数。检测失败保留填写的地址与当前连接。已授权设备的切换确认发生在测活前。
+
+「如何配置」中的 Agent 安装分别选择 Magpie 供应商、该供应商的模型和本机 CLI。执行时使用单次配置，将所选模型的推理请求送到本机 Magpie 网关。所选 CLI 通过受限工具触发插件内置安装器。表单提交 IP 或域名以及供应商、模型和 CLI ID。SSH 沿用本机配置，要求可信主机指纹、密钥登录以及 root 或免密 sudo。安装器在支持 systemd 的 Debian、Ubuntu 和 CentOS 上建立独立 Docker 中继和 Caddy 代理。CentOS Stream 9/10 可自动安装 Docker，较旧 CentOS 需预装可运行的 Docker，使用公网 80/443；遇到已占用端口或不属于本安装器的同名服务会停止。域名需要正确的公网 DNS，裸 IP 需要公网地址，可用 Let's Encrypt 的短期证书。安装完成前会从本机复测 TLS 和 `/health`，地址回填后由用户保存连接。
+
+| 本机绑定页 API | 请求 | 成功响应 |
+| --- | --- | --- |
+| `GET /api/relay-setup/catalog` | 无 | `{ providers: [{ id, name, models }], clis: [{ id, name }] }` |
+| `POST /api/relay-setup/check` | `{ host }`，自动识别 IP 或域名 | `{ reachable: true }` |
+| `POST /api/relay-setup/install` | 同上加 `providerId`、`model` 和 `cliId` | HTTP 202，`{ job }` |
+| `GET /api/relay-setup/job` | 无 | `{ job }`，尚无任务时为 `null` |
+| `POST /api/relay-setup/stop` | `{ id }` | `{ job }`，先显示正在终止，随后读回结果 |
+
+接口复用绑定页的会话校验。同一宿主只运行一个安装任务，终端刷新后可恢复查看正在运行的任务。终止会关闭本次安装的 SSH 流，已完成的服务器变更保留。
 
 ## 8. 页面详细 UI 与控件映射
 
@@ -264,15 +276,15 @@ GET https://<host>/health
 | 区域 | 控件与 `id` / `testID` | 交互 | 数据源 |
 | :--- | :--- | :--- | :--- |
 | 顶部胶囊 | `#relay` | 在线绿点 + 第 7 节 PRD 文案 | `GET /api/status` 的 `connected` / `transport` |
-| 方式分段 | `#transport-mode` 三个按钮 `official` / `vps` / `lan` | 切换仅改草稿；点「保存连接方式」才生效 | `transport.mode` |
+| 方式分段 | `#transport-mode` 三个按钮 `official` / `vps` / `lan` | 切换仅改草稿；字段内点勾保存才生效 | `transport.mode` |
 | 官方 KEY | `#official-key` `type=password` | 显示为掩码；空则保留已存 KEY | `officialKey` 只回显是否已保存，不回显明文 |
 | 官方余量 | `#official-quota` 进度条 | 只读；未计量时隐藏 | `status.transport.quota` |
 | 自建地址 | `#vps-url` | 占位 `wss://` | `vpsUrl` |
-| 自建测活 | `#vps-probe` | 调 `POST /api/transport/probe` | `/health` 结果 |
+| 自建测活 | `#vps-feedback` | 点勾后自动测活，显示结果和延迟 | 保存响应和中继状态 |
 | 局域网地址 | `#lan-host` 单选 | 刷新网卡列表 | `os.networkInterfaces` |
 | 局域网端口 | `#lan-port` | 默认 18787，范围 1024–65535 | `lanPort` |
 | 同网说明 | `#lan-hint` | 只读四条约束 | 静态文案 |
-| 保存 | `#transport-save` | 方式或配对地址变化且有授权设备时先确认；仅换 KEY 不要求重扫 | `POST /api/transport` |
+| 保存 / 取消 | 字段内的勾与叉 | 方式或配对地址变化且有授权设备时先确认；仅换 KEY 不要求重扫 | `POST /api/transport` |
 | 原二维码区 | 现有 `#qr` 等 | 中继未连上时禁用刷新 | 现有 `createPairing` |
 
 `GET /api/status` 扩展：
