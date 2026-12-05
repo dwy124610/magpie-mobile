@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ORIGINAL_BOT_CHAT, randomId } from '@magpie-mobile/protocol';
 import type { BotChatEvent, BotChatRequest } from '@magpie-mobile/protocol';
 import { BotUpstreamError } from '../packages/plugin/src/bot/agent';
-import { harnessPaths } from '../packages/plugin/src/bot/harness';
 import type { Harness } from '../packages/plugin/src/bot/harness';
 import { BotService } from '../packages/plugin/src/bot/service';
 import { addMessage, BotStore } from '../packages/plugin/src/bot/store';
@@ -40,7 +39,7 @@ const reply = (content: string) => ({ choices: [{ message: { content }, finish_r
 type ModelInput = { messages: Array<{ role: string; content: string; tool_call_id?: string }>;
   tools?: Array<{ function: { name: string } }> };
 
-test.skipIf(!existsSync(harnessPaths().jar))('real Harness plans, loads a Skill, delegates, changes and streams through the host', async () => {
+test('real Harness plans, loads a Skill, delegates, changes and streams through the host', async () => {
   const qa = newFixture();
   const calls: string[] = [];
   let usedSkill = false;
@@ -105,7 +104,7 @@ test.skipIf(!existsSync(harnessPaths().jar))('real Harness plans, loads a Skill,
   } finally { qa.close(); }
 }, 20_000);
 
-test.skipIf(!existsSync(harnessPaths().jar))('stopping releases the real worker while a model response is pending', async () => {
+test('stopping releases the real worker while a model response is pending', async () => {
   const qa = newFixture();
   const started = Promise.withResolvers<void>();
   const response = Promise.withResolvers<undefined>();
@@ -247,7 +246,7 @@ test('v1 history opens in the original conversation and a submitted write is rea
   } finally { qa.close(); }
 });
 
-test.skipIf(!existsSync(harnessPaths().jar))('streams reasoning_content, inline think tags and final markdown without requiring finish_answer', async () => {
+test('streams reasoning_content, inline think tags and final markdown without requiring finish_answer', async () => {
   const qa = newFixture();
   qa.fixture.host.bot.complete = async (_target, payload, _timeout, stream) => {
     const { messages } = payload as ModelInput;

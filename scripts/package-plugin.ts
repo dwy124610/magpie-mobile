@@ -1,11 +1,12 @@
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import plugin from '../packages/plugin/package.json';
-import { packageHarness } from './package-harness';
+import { fileURLToPath } from 'node:url';
 
 const repo = resolve(import.meta.dir, '..');
 const pluginRoot = join(repo, 'packages', 'plugin');
+const maxArchiveBytes = 10 * 1024 * 1024;
 const output = resolve(process.env.MAGPIE_PLUGIN_OUTPUT_DIR || join(repo, 'dist', 'npm'));
 
 async function copyNotices(packageRoot: string, inputPaths: string[]) {
@@ -22,12 +23,19 @@ async function copyNotices(packageRoot: string, inputPaths: string[]) {
   const notices = ['# Bundled third-party dependencies', ''];
   for (const root of [...roots].sort()) {
     const { name, version } = await Bun.file(join(root, 'package.json')).json() as { name: string; version: string };
-    const files = (await readdir(root)).filter(file => /^(license|notice|copying)/i.test(file)).sort();
+    const files = (await readdir(root)).filter(file => /^(license|notice|copying)/i.test(file)).sort().map(file => join(root, file));
+    // These npm archives omit their release's upstream LICENSE.
+    if (!files.length && version === '1.8.0' && /^@earendil-works\/pi-(agent-core|ai|schema)$/.test(name)) {
+      files.push(join(pluginRoot, 'licenses', 'pi-1.8.0-LICENSE'));
+      if (name === '@earendil-works/pi-schema') files.push(join(root, 'THIRD_PARTY_NOTICES', 'typebox-LICENSE'));
+    }
+    if (!files.length && name === 'saxes' && version === '6.0.0') files.push(join(pluginRoot, 'licenses', 'saxes-6.0.0-LICENSE'));
     if (!files.length) throw new Error(`Missing redistribution notices for ${name}@${version}`);
     const links: string[] = [];
-    for (const file of files) {
+    for (const path of files) {
+      const file = path.split(sep).at(-1)!;
       const filename = `${name.replace(/^@/, '').replace('/', '-')}-${version}-${file}.txt`;
-      await Bun.write(join(packageRoot, 'licenses', filename), Bun.file(join(root, file)));
+      await Bun.write(join(packageRoot, 'licenses', filename), Bun.file(path));
       links.push(`[${file}](${filename})`);
     }
     notices.push(`- ${name} ${version} (${links.join(', ')})`);
@@ -44,7 +52,8 @@ try {
     target: 'bun',
     format: 'esm',
     env: 'disable',
-    allowUnresolved: [],
+    // Pi contains a computed lazy import. Missing static imports still fail the build.
+    allowUnresolved: [''],
     metafile: true,
   });
   const [entry] = result.outputs;
@@ -76,6 +85,23 @@ try {
   await Bun.write(join(packageRoot, 'src', 'relay', 'relay.js'), relay.outputs[0]);
   await Bun.write(join(packageRoot, 'src', 'relay', 'install.sh'), Bun.file(join(pluginRoot, 'relay', 'install.sh')));
 
+  const attachment = await Bun.build({
+    entrypoints: [join(pluginRoot, 'src', 'bot', 'attachmentWorker.ts')],
+    target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [''], metafile: true,
+  });
+  if (!attachment.success || attachment.outputs.length !== 1 || !attachment.outputs[0] || !attachment.metafile) {
+    throw new Error('Expected a bundled attachment worker and its build metadata');
+  }
+  const botRoot = join(packageRoot, 'src', 'bot');
+  await Bun.write(join(botRoot, 'attachmentWorker.js'), attachment.outputs[0]);
+  const pdfDist = resolve(fileURLToPath(import.meta.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../../..');
+  const pdfAssets = ['legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm', 'iccs', 'LICENSE'];
+  for (const asset of pdfAssets) {
+    const destination = join(botRoot, 'pdfjs', asset);
+    await mkdir(resolve(destination, '..'), { recursive: true });
+    await cp(join(pdfDist, asset), destination, { recursive: true });
+  }
+
   const manifest = {
     name: plugin.name,
     version: plugin.version,
@@ -87,14 +113,20 @@ try {
   };
   await Bun.write(join(packageRoot, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await Bun.write(join(packageRoot, 'README.md'), Bun.file(join(repo, 'docs', 'INSTALL.md')));
-  await copyNotices(packageRoot, Object.keys(result.metafile.inputs));
-  await packageHarness(pluginRoot, packageRoot);
+  const bundledInputs = [result.metafile, attachment.metafile].flatMap(meta => Object.values(meta.outputs)
+    .flatMap(file => Object.entries(file.inputs).flatMap(([path, info]) => info.bytesInOutput > 0 ? [path] : [])));
+  await copyNotices(packageRoot, [...bundledInputs, join(pdfDist, 'LICENSE')]);
 
   await mkdir(output, { recursive: true });
-  const resultPack = Bun.spawnSync(['npm', 'pack', packageRoot, '--pack-destination', output, '--ignore-scripts'], {
+  const resultPack = Bun.spawnSync(['npm', 'pack', packageRoot, '--pack-destination', staging, '--ignore-scripts'], {
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   if (resultPack.exitCode !== 0) throw new Error('npm pack failed');
+  const filename = `${plugin.name}-${plugin.version}.tgz`;
+  const archive = join(staging, filename);
+  const { size } = await stat(archive);
+  if (size > maxArchiveBytes) throw new Error(`Plugin archive is ${size} bytes, exceeds the ${maxArchiveBytes}-byte limit`);
+  await copyFile(archive, join(output, filename));
 } finally {
   await rm(staging, { recursive: true, force: true });
 }

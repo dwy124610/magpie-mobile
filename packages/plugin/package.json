@@ -12,6 +12,6 @@
       "allowedProvider": ""
     }
   },
-  "dependencies": { "@magpie-mobile/protocol": "workspace:*", "@magpie-mobile/relay": "workspace:*", "qrcode": "^1.5.4", "zod": "^4.0.0" },
-  "devDependencies": { "@types/qrcode": "^1.5.5" }
+  "dependencies": { "@earendil-works/pi-agent-core": "1.8.0", "@earendil-works/pi-ai": "1.8.0", "@thednp/dommatrix": "3.1.5", "fflate": "0.8.3", "jpeg-js": "0.4.4", "pdfjs-dist": "6.5.438", "pngjs": "7.0.0", "saxes": "6.0.0", "@magpie-mobile/protocol": "workspace:*", "@magpie-mobile/relay": "workspace:*", "qrcode": "^1.5.4", "zod": "^4.0.0" },
+  "devDependencies": { "@types/pngjs": "6.0.5", "@types/qrcode": "^1.5.5" }
 }

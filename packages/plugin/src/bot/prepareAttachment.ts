@@ -1,10 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { BotAttachmentFormat } from '@magpie-mobile/protocol';
 import { HostError } from '../hostContract';
-import { harnessPaths } from './harness';
 
 const textLimit = 32_000;
 const unreadable = () => new HostError('BAD_REQUEST', '无法读取附件，请检查文件格式或是否已损坏。');
@@ -18,14 +17,15 @@ export async function prepareAttachment(source: string, format: BotAttachmentFor
     if (text.length > textLimit) throw new HostError('BAD_REQUEST', '附件文字超过 32,000 字，请拆分后重试。');
     return text;
   }
-  const { java, jar } = harnessPaths();
-  if (!existsSync(jar)) throw new HostError('UNAVAILABLE', 'Mac 上的附件运行时未就绪。');
+  const compiled = join(import.meta.dir, '../bot/attachmentWorker.js');
+  const worker = existsSync(compiled) ? compiled : join(import.meta.dir, 'attachmentWorker.ts');
+  if (!existsSync(worker)) throw new HostError('UNAVAILABLE', '本机的附件运行时未就绪。');
   const cwd = await mkdtemp(join(tmpdir(), 'magpie-attachment-'));
   try {
     const output = join(cwd, 'prepared');
-    const child = Bun.spawn([java, '-Xmx160m', '-Djava.io.tmpdir=.', '-jar', resolve(jar), 'prepare-attachment', format, source, output], {
+    const child = Bun.spawn([process.execPath, 'run', '--no-install', worker, format, source, output], {
       cwd, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
-      env: { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'en_US.UTF-8' },
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', LANG: 'en_US.UTF-8', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
     });
     let timedOut = false;
     const deadline = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 15_000);

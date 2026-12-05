@@ -12,6 +12,12 @@ magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
 "$magpie_cli" plugin add npm:magpie-plugin-mobile
 ```
 
+   中国大陆网络下载慢时，可以只为本次安装指定腾讯云 npm 镜像。镜像同步存在延迟，安装后用 `magpie plugin list` 核对版本。 [Magpie 镜像说明](https://usemagpie.ai/docs/zh/plugins)
+
+   ```sh
+   BUN_CONFIG_REGISTRY=https://mirrors.cloud.tencent.com/npm/ "$magpie_cli" plugin add npm:magpie-plugin-mobile
+   ```
+
 3. 运行 `magpie plugin list`，确认当前插件已启用。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
 4. 要从手机「号池管理」启停账号或修改备注，请在 Mac 的 Magpie 中打开 **设置 → 网络与共享 → 浏览器访问**，选择 **本机**。已为插件配置网关管理密钥的用户可跳过这一步。
 

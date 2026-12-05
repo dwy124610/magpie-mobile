@@ -404,7 +404,7 @@ export class BotChat {
       await harness({ id, prompt, history, text: refs.userText(ask) || '请分析这些附件。', tools: chatTools(readOnly), readOnly,
         ...(attachments.length ? { hasAttachments: true } : {}) }, {
         signal,
-        model: async (body, chunk, attachmentIndex) => {
+        model: async (body, chunk, attachmentIndex, modelSignal = signal) => {
           try {
             if (attachments.length && attachmentIndex !== undefined) {
               body = withAttachments(body, attachmentIndex, attachments);
@@ -414,9 +414,10 @@ export class BotChat {
           } catch (error) { modelError = error; throw error; }
           if (++modelCalls > 20) throw new HostError('UNAVAILABLE', '这次任务已达到模型调用上限。');
           const complete = async (chosen: BotTarget) => {
-            signal.throwIfAborted();
+            modelSignal.throwIfAborted();
             this.options.validate(chosen, await this.options.snapshot());
-            const result = await this.options.host.complete(chosen, body, BOT_UPSTREAM_TIMEOUT_MS, { signal, chunk });
+            const result = await this.options.host.complete(chosen, body, BOT_UPSTREAM_TIMEOUT_MS, { signal: modelSignal, chunk });
+            modelSignal.throwIfAborted();
             if (result !== undefined) chunk(result);
             servedModel = chosen.model;
           };
@@ -425,12 +426,12 @@ export class BotChat {
           chunk = value => { emitted = true; broadcast(value); };
           try { await complete(target); }
           catch (first) {
-            if (!emitted && !backupUsed && backup && (target.model !== backup.model || target.accountPin !== backup.accountPin) &&
+            if (!modelSignal.aborted && !emitted && !backupUsed && backup && (target.model !== backup.model || target.accountPin !== backup.accountPin) &&
               first instanceof BotUpstreamError && first.retryable && !signal.aborted) {
               backupUsed = true;
               target = backup;
               try { await complete(target); } catch (last) { modelError = last; throw last; }
-            } else { modelError = first; throw first; }
+            } else { if (!modelSignal.aborted) modelError = first; throw first; }
           }
         },
         tool: async (name, input, child) => {

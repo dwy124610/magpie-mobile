@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { strToU8, zipSync } from 'fflate';
 import { BOT_ATTACHMENT_CHUNK, downloadBotAttachment, randomId, uploadBotAttachment } from '@magpie-mobile/protocol';
 import type { BotAttachmentCall, BotChatRequest, BotChatResult, RpcResult } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
 import { DESKTOP_CHAT_ID } from '../packages/plugin/src/bot/desktopChat';
-import { harnessPaths } from '../packages/plugin/src/bot/harness';
 import { prepareAttachment } from '../packages/plugin/src/bot/prepareAttachment';
 import { MobileBridge } from '../packages/plugin/src/bridge';
 import { IdentityStore } from '../packages/plugin/src/identity';
 import { serveBindingPage } from '../packages/plugin/src/page';
 import { startRelay } from '../packages/relay/src/server';
-import { botFixture, FIXTURE_PRIMARY, fixtureMac } from './bot-fixture';
+import { botFixture, chinesePdf, chinesePdfText, FIXTURE_PRIMARY, fixtureMac } from './bot-fixture';
 
 async function until<T>(read: () => T | Promise<T>, check: (value: T) => boolean, message: string): Promise<T> {
   const until = Date.now() + 8500;
@@ -24,7 +24,7 @@ async function until<T>(read: () => T | Promise<T>, check: (value: T) => boolean
   throw new Error(message);
 }
 
-test.skipIf(!existsSync(harnessPaths().jar))('local desktop and paired phone share history, search cursors, and verified originals', async () => {
+test('local desktop and paired phone share history, search cursors, and verified originals', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'magpie-chat-e2e-'));
   const relay = startRelay({ port: 0 });
   const disk = new IdentityStore(dir);
@@ -191,38 +191,28 @@ test.skipIf(!existsSync(harnessPaths().jar))('local desktop and paired phone sha
   }
 }, 35_000);
 
-test.skipIf(!existsSync(harnessPaths().jar))('extracts PDF and DOCX body text and rejects damaged documents', async () => {
+test('extracts PDF and DOCX body text and rejects damaged documents', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'magpie-doc-e2e-'));
   try {
-    const marker = 'Attachment body 482716';
-    const text = 'BT /F1 18 Tf 36 740 Td (' + marker + ') Tj ET';
-    const objects = [
-      '<< /Type /Catalog /Pages 2 0 R >>',
-      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-      '<< /Length ' + text.length + ' >>\nstream\n' + text + '\nendstream',
-    ];
-    let pdf = '%PDF-1.4\n';
-    const offsets: number[] = [];
-    for (const [i, object] of objects.entries()) {
-      offsets.push(pdf.length);
-      pdf += (i + 1) + ' 0 obj\n' + object + '\nendobj\n';
-    }
-    const xref = pdf.length;
-    pdf += 'xref\n0 6\n0000000000 65535 f \n' + offsets.map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('');
-    pdf += 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
     const pdfPath = join(dir, 'sample.pdf');
-    writeFileSync(pdfPath, pdf);
-    expect(await prepareAttachment(pdfPath, 'pdf')).toContain(marker);
+    writeFileSync(pdfPath, chinesePdf());
+    expect(await prepareAttachment(pdfPath, 'pdf')).toContain(chinesePdfText);
 
-    mkdirSync(join(dir, 'word'));
-    writeFileSync(join(dir, '[Content_Types].xml'), '<Types />');
-    writeFileSync(join(dir, 'word', 'document.xml'), '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      '<w:body><w:p><w:r><w:t>' + marker + '</w:t></w:r></w:p></w:body></w:document>');
     const docxPath = join(dir, 'sample.docx');
-    expect(Bun.spawnSync(['zip', '-q', docxPath, '[Content_Types].xml', 'word/document.xml'], { cwd: dir }).exitCode).toBe(0);
+    const marker = '测试附件正文 482716';
+    const document = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>' + marker + '</w:t></w:r></w:p></w:body></w:document>';
+    const writeDocx = (bytes: Uint8Array) => writeFileSync(docxPath, zipSync({
+      '[Content_Types].xml': strToU8('<Types />'), 'word/document.xml': bytes,
+    }));
+    writeDocx(strToU8(document));
     expect(await prepareAttachment(docxPath, 'docx')).toBe(marker);
+    writeDocx(Buffer.from('\ufeff' + document, 'utf16le'));
+    expect(await prepareAttachment(docxPath, 'docx')).toBe(marker);
+    writeDocx(strToU8('<!DOCTYPE w:document [<!ENTITY x "forbidden">]>' + document));
+    await expect(prepareAttachment(docxPath, 'docx')).rejects.toThrow('无法读取附件');
+    writeDocx(strToU8(document.replace(marker, '字'.repeat(32_001))));
+    await expect(prepareAttachment(docxPath, 'docx')).rejects.toThrow('附件内容过大');
 
     writeFileSync(pdfPath, 'damaged file');
     await expect(prepareAttachment(pdfPath, 'pdf')).rejects.toThrow('无法读取附件');

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parsePairUri } from '@magpie-mobile/protocol';
+import { parsePairUri, randomId, uploadBotAttachment } from '@magpie-mobile/protocol';
+import { botAttachmentResultSchema } from '@magpie-mobile/protocol';
+import { chinesePdf, chinesePdfText } from './bot-fixture';
 import pluginManifest from '../packages/plugin/package.json';
 
 // The package runs as shipped. Only interface discovery/hostname are supplied by the
@@ -37,13 +39,19 @@ async function verify() {
   await Promise.all(reservations.map(server => server.stop(true)));
   let processChild: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
   try {
+    const started = performance.now();
+    const compressedBytes = statSync(archive).size;
+    assert(compressedBytes <= 10 * 1024 * 1024, 'Plugin package exceeds 10 MiB');
     const unpack = Bun.spawnSync(['tar', '-xzf', archive, '-C', temporary]);
     assert.equal(unpack.exitCode, 0, 'Could not unpack the built plugin archive');
+    const unpackMs = Math.round(performance.now() - started);
     const packageRoot = join(temporary, 'package');
+    assert(!readdirSync(packageRoot, { recursive: true }).some(path => /(^|[\\/])(?:java(?:\.exe)?|[^\\/]+\.jar|harness)(?:[\\/]|$)/i.test(String(path))),
+      'Plugin package still includes Java artifacts');
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
     assert.equal(manifest.version, pluginManifest.version);
     for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js',
-      'src/page/chat.js', 'src/relay/relay.js', 'src/relay/install.sh', 'harness/worker.jar', 'harness/darwin-arm64/bin/java', 'harness/darwin-x64/bin/java']) {
+      'src/page/chat.js', 'src/relay/relay.js', 'src/relay/install.sh', 'src/bot/attachmentWorker.js', 'src/bot/pdfjs/legacy/build/pdf.worker.mjs']) {
       assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
     }
     const pluginRoot = join(import.meta.dir, '..', 'packages', 'plugin');
@@ -52,13 +60,14 @@ async function verify() {
         await Bun.file(join(pluginRoot, 'page', file)).text(), `Packaged ${file} must match the current source`);
     }
     const bundle = await Bun.build({ entrypoints: [join(pluginRoot, 'src', 'index.ts')],
-      target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [], metafile: true });
+      target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [''], metafile: true });
     assert(bundle.success && bundle.outputs.length === 1);
     assert.equal(await Bun.file(join(packageRoot, 'src', 'host', 'index.js')).text(),
       await bundle.outputs[0]!.text(), 'The package bundle must match the current plugin and embedded relay');
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of ['MAGPIE_ADDR', 'MAGPIE_EXE', 'MAGPIE_MOBILE_RELAY_PROXY', 'MAGPIE_MOBILE_ONLY_PROVIDER',
       'MAGPIE_MOBILE_ADMIN_KEY', 'MAGPIE_MOBILE_WEB_URL', 'MAGPIE_WEB_KEY']) delete env[key];
+    const launchStarted = performance.now();
     processChild = Bun.spawn([process.execPath, import.meta.path, '--child', packageRoot, join(temporary, 'config'), String(pagePort), String(relayPort)],
       { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
     const origin = `http://127.0.0.1:${pagePort}`;
@@ -78,6 +87,7 @@ async function verify() {
       await Bun.sleep(30);
     }
     assert(status?.connected, 'Packaged plugin did not authenticate with its embedded LAN relay');
+    const bindingReadyMs = Math.round(performance.now() - launchStarted);
     assert.equal(status.transport.mode, 'lan');
     assert.equal(status.transport.host, '192.168.20.4');
     const health = await fetch(`http://127.0.0.1:${relayPort}/health`).then(response => response.json());
@@ -89,7 +99,23 @@ async function verify() {
     const pair = await pairResponse.json() as { uri: string; qr: string };
     assert.equal(parsePairUri(pair.uri).relay, `ws://192.168.20.4:${relayPort}`);
     assert(pair.qr.startsWith('data:image/png;base64,'));
-    console.log(JSON.stringify({ package: `${pluginManifest.name}@${manifest.version}`, unpacked: true,
+    const input = chinesePdf();
+    const attachmentStarted = performance.now();
+    await uploadBotAttachment(async params => {
+      const response = await fetch(origin + '/api/bot/chat', {
+        method: 'POST', headers: { 'x-magpie-bridge': csrf, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ method: 'bot.attachment', params }),
+      });
+      const reply = await response.json();
+      assert.equal(response.status, 200, JSON.stringify({ kind: params.kind, error: reply.error }));
+      return botAttachmentResultSchema.parse(reply.botAttachment);
+    }, randomId(), { name: 'fixture.pdf', size: input.length, read: async (offset, size) => input.subarray(offset, offset + size) },
+    () => {});
+    const [prepared] = readdirSync(join(temporary, 'config', 'mobile-bot-attachments')).filter(path => path.endsWith('.input'));
+    assert(prepared);
+    assert(readFileSync(join(temporary, 'config', 'mobile-bot-attachments', prepared), 'utf8').includes(chinesePdfText));
+    const attachmentMs = Math.round(performance.now() - attachmentStarted);
+    console.log(JSON.stringify({ package: `${pluginManifest.name}@${manifest.version}`, unpacked: true, compressedBytes, unpackMs, bindingReadyMs, attachmentMs,
       bindingPage: true, embeddedLanRelay: true, pairingUsesLanAddress: true, botEntry: true,
       interfaceSource: 'test fixture; physical Mac/phone not exercised' }));
   } finally {
