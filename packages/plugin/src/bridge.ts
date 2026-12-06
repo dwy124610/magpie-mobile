@@ -59,12 +59,15 @@ export class MobileBridge {
   private quota?: TransportQuota;
   private lanRelay?: ReturnType<typeof startLanRelay>;
   private readonly settings: TransportSettings;
+  private readonly legacySelection: boolean;
 
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
     private readonly arena?: ReturnType<typeof createArenaCaller>) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
+    // Upgrades keep an already paired device on its existing relay until the user changes the transport.
+    this.legacySelection = typeof relay === 'string' || this.disk.current.pairedMobiles.length > 0;
     if (host.bot) try {
       this.bot = new BotService({
         path: join(dirname(disk.path), 'mobile-bot-state.json'),
@@ -87,10 +90,13 @@ export class MobileBridge {
     } catch { this.issue = '本机管家数据无法读取'; }
   }
 
+  private get transportSelected() { return this.settings.hasSelection || this.legacySelection; }
+
   start() {
     if (this.running) return;
     this.running = true;
     this.bot?.start();
+    if (!this.transportSelected) return;
     const route = this.settings.resolve();
     try {
       if (route.embeddedPort) this.lanRelay = startLanRelay(route.embeddedPort);
@@ -113,7 +119,7 @@ export class MobileBridge {
     const addressLost = embeddedPort && !hosts.includes(host);
     const { lanHost, lanPort, vpsUrl } = this.settings.preferences;
     return { connected: this.connected && !addressLost, hostname: this.mac.hostname, relay: host,
-      transport: { mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, vpsLatencyMs: this.vpsProbe?.relay === route.pairRelay ? this.vpsProbe.latencyMs : undefined, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
+      transport: { selected: this.transportSelected, mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, vpsLatencyMs: this.vpsProbe?.relay === route.pairRelay ? this.vpsProbe.latencyMs : undefined, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
       issue: addressLost ? lanUnavailable : this.connectionIssue || this.issue,
       devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName,
         ...(this.seen.get(mobileId) ?? { online: false, lastSeenAt: pairedAt }) })) };
@@ -134,7 +140,7 @@ export class MobileBridge {
       const oldLan = this.lanRelay;
       const newLan = route.embeddedPort
         ? (oldLan?.port === route.embeddedPort ? oldLan : startLanRelay(route.embeddedPort)) : undefined;
-      const reconnect = changed || previous.connectRelay !== route.connectRelay || newLan !== oldLan ||
+      const reconnect = !this.transportSelected || changed || previous.connectRelay !== route.connectRelay || newLan !== oldLan ||
         (route.kind === 'official' && next.officialKey !== this.settings.officialKey);
       try { this.settings.save(next); }
       catch (error) {
@@ -167,6 +173,7 @@ export class MobileBridge {
   }
   createPairing(): Promise<Pairing> {
     return this.serial.run(async () => {
+      if (!this.transportSelected) throw new HostError('UNAVAILABLE', '请先选择并保存连接方式');
       if (!this.connected) throw stopped;
       const route = this.settings.resolve();
       if (route.embeddedPort && !lanHosts().includes(route.host)) throw new HostError('UNAVAILABLE', lanUnavailable);
@@ -243,7 +250,7 @@ export class MobileBridge {
   }
 
   private connect() {
-    if (!this.running) return;
+    if (!this.running || !this.transportSelected) return;
     const { connectRelay, kind } = this.settings.resolve();
     const endpoint = `${connectRelay}/ws/mac/${this.mac.macId}`;
     // Bun supports CONNECT options beyond the standard WebSocket constructor.

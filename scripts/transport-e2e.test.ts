@@ -29,8 +29,9 @@ function phoneFixture() {
   return { phone, vault, state: () => phone.store.getState(), online: () => phone.store.getState().status === 'online' };
 }
 
-function bridgeFixture(folder: string, settings: TransportSettings) {
+function bridgeFixture(folder: string, settings: TransportSettings, select = true) {
   const disk = new IdentityStore(folder);
+  if (select) settings.save(settings.draft({ mode: 'official' }));
   const mac = { macId: disk.current.macId, hostname: 'Transport QA', magpieVersion: 'QA', gatewayPort: 3425 };
   const bridge = new MobileBridge(settings, mac, disk, {
     async collect(info, revision) { return probeSnapshot(info, revision); },
@@ -39,6 +40,53 @@ function bridgeFixture(folder: string, settings: TransportSettings) {
   }, undefined, createArenaCaller(folder, disk.current.exchangeKey, 'example'));
   return { bridge, disk, connected: () => bridge.status().connected };
 }
+
+test('a fresh plugin sends no relay request until the first transport is saved', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'magpie-transport-opt-in-'));
+  let requests = 0;
+  const listener = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() {
+    requests++;
+    return new Response(null, { status: 503 });
+  } });
+  const settings = new TransportSettings(folder, undefined, `ws://127.0.0.1:${listener.port}`);
+  const { bridge } = bridgeFixture(folder, settings, false);
+  try {
+    bridge.start();
+    expect(bridge.status().transport.selected).toBe(false);
+    await expect(bridge.createPairing()).rejects.toThrow('请先选择并保存连接方式');
+    await Bun.sleep(60);
+    expect(requests).toBe(0);
+    expect(await bridge.configureTransport({ mode: 'official' })).toMatchObject({
+      switched: false, reconnected: true, status: { transport: { selected: true } },
+    });
+    await until(() => requests > 0, 'A saved official transport did not connect');
+    expect(new TransportSettings(folder).hasSelection).toBe(true);
+  } finally {
+    bridge.stop();
+    await listener.stop(true);
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a previously paired Mac without saved transport keeps its existing relay', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'magpie-transport-legacy-'));
+  const relay = startRelay({ port: 0 });
+  const createSettings = () => new TransportSettings(folder, undefined, `ws://127.0.0.1:${relay.port}`);
+  const old = bridgeFixture(folder, createSettings(), false);
+  const mobileId = randomUUID();
+  old.disk.add({ mobileId, deviceName: 'Existing phone', mobilePubKey: randomBytes(32).toString('base64url'),
+    authHash: randomBytes(32).toString('base64url'), pairedAt: new Date().toISOString() });
+  const { bridge, connected } = bridgeFixture(folder, createSettings(), false);
+  try {
+    bridge.start();
+    await until(connected, 'Previously paired Mac did not reconnect');
+    expect(bridge.status().devices.map(device => device.mobileId)).toEqual([mobileId]);
+  } finally {
+    bridge.stop();
+    await relay.stop(true);
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 
 test.skipIf(process.platform !== 'darwin')('the paired phone carries Arena requests to the fixed Mac runtime', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'magpie-arena-transport-'));

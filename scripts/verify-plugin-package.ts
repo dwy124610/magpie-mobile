@@ -22,12 +22,11 @@ async function child() {
   assert(packageRoot && configDir && pagePort && relayPort);
   mkdirSync(configDir, { recursive: true, mode: 0o700 });
   writeFileSync(join(configDir, 'gateway.json'), JSON.stringify({ pid: process.ppid, addr: '127.0.0.1:9', version: 'package-fixture' }));
-  writeFileSync(join(configDir, 'mobile-transport.json'), JSON.stringify({ v: 1, mode: 'lan', lanHost: '192.168.20.4', lanPort: Number(relayPort) }), { mode: 0o600 });
   const { default: plugin } = await import(pathToFileURL(join(packageRoot, 'src', 'index.js')).href);
   assert.equal(plugin.id, 'magpie-plugin-mobile');
   const keepAlive = setInterval(() => {}, 1_000);
   process.once('SIGTERM', () => { clearInterval(keepAlive); process.exit(0); });
-  await plugin.server({ directory: configDir }, { port: Number(pagePort) });
+  await plugin.server({ directory: configDir }, { port: Number(pagePort), relayUrl: `ws://127.0.0.1:${relayPort}` });
 }
 
 async function verify() {
@@ -50,6 +49,8 @@ async function verify() {
       'Plugin package still includes Java artifacts');
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
     assert.equal(manifest.version, pluginManifest.version);
+    assert.deepEqual(manifest.repository, pluginManifest.repository);
+    assert.equal(manifest.license, pluginManifest.license);
     for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js',
       'src/page/chat.js', 'src/relay/relay.js', 'src/relay/install.sh', 'src/bot/attachmentWorker.js', 'src/bot/pdfjs/legacy/build/pdf.worker.mjs']) {
       assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
@@ -72,7 +73,10 @@ async function verify() {
       { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
     const origin = `http://127.0.0.1:${pagePort}`;
     let csrf = '';
-    let status: { connected: boolean; transport: { mode: string; host: string } } | undefined;
+    type Status = { connected: boolean; transport: { selected: boolean; mode: string; host: string } };
+    const readStatus = async () => await fetch(`${origin}/api/status`, { headers: { 'x-magpie-bridge': csrf } })
+      .then(response => response.json()) as Status;
+    let status: Status | undefined;
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
       if (processChild.exitCode !== null) throw new Error(`Packaged plugin exited: ${await new Response(processChild.stderr).text()}`);
@@ -81,12 +85,24 @@ async function verify() {
         assert(html.includes('id="transport-mode"'));
         assert(html.includes('id="bot-tab"'));
         csrf = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1] ?? '';
-        status = await fetch(`${origin}/api/status`, { headers: { 'x-magpie-bridge': csrf } }).then(response => response.json()) as typeof status;
-        if (status?.connected) break;
+        status = await readStatus();
+        if (status?.transport) break;
       } catch { /* Wait for the packaged plugin's deferred server startup. */ }
       await Bun.sleep(30);
     }
-    assert(status?.connected, 'Packaged plugin did not authenticate with its embedded LAN relay');
+    assert.equal(status?.transport.selected, false, 'Fresh pack should wait for a saved transport');
+    assert.equal(status.connected, false);
+    const saved = await fetch(`${origin}/api/transport`, {
+      method: 'POST', headers: { 'x-magpie-bridge': csrf, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'lan', lanHost: '192.168.20.4', lanPort: relayPort }),
+    });
+    assert.equal(saved.status, 200);
+    const connectedDeadline = Date.now() + 5_000;
+    while (!status.connected && Date.now() < connectedDeadline) {
+      status = await readStatus();
+      if (!status.connected) await Bun.sleep(30);
+    }
+    assert(status.connected, 'Packaged plugin did not authenticate with its embedded LAN relay');
     const bindingReadyMs = Math.round(performance.now() - launchStarted);
     assert.equal(status.transport.mode, 'lan');
     assert.equal(status.transport.host, '192.168.20.4');

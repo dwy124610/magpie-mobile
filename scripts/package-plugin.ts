@@ -105,6 +105,8 @@ try {
   const manifest = {
     name: plugin.name,
     version: plugin.version,
+    repository: plugin.repository,
+    license: plugin.license,
     description: 'Pair the Magpie Mobile companion with Magpie on macOS and Windows.',
     type: plugin.type,
     main: './src/index.js',

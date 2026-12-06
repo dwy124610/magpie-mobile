@@ -155,6 +155,7 @@
             </div>
 
             <div class="pair-info-col">
+              <p class="inline-note">配对设备可查看额度和请求记录，并使用桌面端授予的账号与路由管理权限。请仅配对你信任的设备。</p>
               <ol class="compact-steps" aria-label="配对步骤">
                 <li>
                   <span class="step-num">1</span>
@@ -327,11 +328,13 @@
             </div>
           </div>
 
+          <p id="transport-opt-in" class="inline-note" hidden>选择并保存连接方式后，插件才会连接中继。</p>
+
           <div class="form-rows">
             <div class="form-row" data-transport="official">
               <div class="form-label">
                 <label for="official-key">官方 KEY</label>
-                <small id="official-key-hint">官方中继启用 KEY 校验时填写</small>
+                <small id="official-key-hint">由 Magpie Mobile 维护者运营。可见连接 IP、设备标识、公钥和流量元数据。使用维护者提供的 KEY。</small>
               </div>
               <div class="form-control">
                 <div class="transport-edit">
@@ -744,7 +747,7 @@ sudo docker run -d --name magpie-manual-caddy --network magpie-manual --restart 
         <label for="relay-host">服务器地址</label>
         <textarea id="relay-host" rows="2" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="500" placeholder="my-vps，或 ssh -p 2222 ubuntu@203.0.113.10" aria-describedby="relay-host-help"></textarea>
         <small class="dialog-subtitle" id="relay-host-help">可以填写 IP、域名、SSH 别名或连接说明。点安装后，Agent 会使用本机 SSH 配置和密钥尝试连接。SSH 地址与公网中继域名不同时，可以一起写在这里。请勿填写密码或私钥。</small>
-        <small class="dialog-subtitle">安装支持使用 systemd 的 Debian、Ubuntu 和 CentOS，需要 root 或免密 sudo，并开放公网 TCP 80、443。</small>
+        <small class="dialog-subtitle">安装器会在你指定的服务器上用 root 或免密 sudo 安装 Docker 和中继，并拉取容器镜像。支持使用 systemd 的 Debian、Ubuntu 和 CentOS。</small>
       </div>
       <section id="relay-terminal" aria-label="安装终端" hidden>
         <div class="relay-address-label">

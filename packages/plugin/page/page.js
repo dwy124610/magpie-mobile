@@ -169,7 +169,8 @@ const transportInputs = ['official-key', 'vps-url', 'lan-host', 'lan-port'].map(
 const gib = bytes => (bytes / 1024 ** 3).toFixed(1);
 
 function relayLabel(data) {
-  const { mode: transportMode, host, quota } = data.transport;
+  const { selected, mode: transportMode, host, quota } = data.transport;
+  if (selected === false) return '未选择连接方式';
   const label = transportMode === 'official' ? '官方中继' : transportMode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
   return data.connected && quota ? `${label} · 余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB` : label;
 }
@@ -180,6 +181,8 @@ function routeKey({ mode: transportMode, host, vpsUrl, lanPort }) {
 
 function renderTransport() {
   const config = bindingState?.transport;
+  const unselected = config?.selected === false;
+  $('transport-opt-in').hidden = !unselected;
   if (config) {
     if (!draftEdited) {
       mode = config.mode;
@@ -207,7 +210,7 @@ function renderTransport() {
   const disabled = transportBusy || !bindingReachable;
   for (const input of [...modeButtons, ...transportInputs, $('relay-setup-open')]) input.disabled = disabled;
   for (const actions of editActions) {
-    actions.parentElement.toggleAttribute('data-draft', draftEdited && actions.dataset.editFor === mode);
+    actions.parentElement.toggleAttribute('data-draft', (draftEdited || unselected) && actions.dataset.editFor === mode);
     for (const button of actions.children) button.disabled = disabled;
   }
   const notice = vpsNotice ?? (!draftEdited && config?.mode === 'vps'
@@ -867,16 +870,19 @@ async function loadBinding() {
     $('hostname').textContent = data.hostname;
     $('hostname').title = data.hostname;
     const detail = relayLabel(data);
-    $('relay-label').textContent = data.connected ? '中继已连接' : '等待中继';
+    const unselected = data.transport.selected === false;
+    $('relay-label').textContent = unselected ? '未选择连接方式' : data.connected ? '中继已连接' : '等待中继';
     $('relay').dataset.tone = data.connected ? 'success' : 'warning';
     $('relay').title = `${data.connected ? '已连接' : '等待连接'} · ${detail}${data.transport?.host ? ` (${data.transport.host})` : ''}`;
     feedback($('binding-status'), data.connected && !data.issue ? 'success' : 'warning',
-      data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || detail);
+      unselected ? '请选择连接方式' : data.connected ? '已连接加密中继' : '暂时无法连接中继', data.issue || detail);
     if (routeChanged) {
       pairGeneration++;
       clearPair('连接方式已更新', '请使用当前中继的二维码。');
     }
-    if (!data.connected) {
+    if (unselected) {
+      clearPair('请先保存连接方式', '连接中继后可以生成配对码。');
+    } else if (!data.connected) {
       clearPair('暂时无法生成二维码', '中继恢复连接后即可继续配对。', { tone: 'warning', symbol: 'alert' });
     } else if (pair && hasNewDevice) {
       clearPair('手机已绑定', '用新配对码绑定下一台手机。', { action: '添加另一台设备', tone: 'success', symbol: 'check' });

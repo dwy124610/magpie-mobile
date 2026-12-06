@@ -88,6 +88,8 @@ export class TransportSettings {
     this.legacyRelay = normalizeRelay(this.config ? officialRelay : legacyRelay || officialRelay);
   }
 
+  get hasSelection() { return this.config !== undefined; }
+
   get officialKey() { return this.config?.officialKey; }
 
   get preferences(): Config {
