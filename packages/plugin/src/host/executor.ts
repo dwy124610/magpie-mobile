@@ -4,12 +4,12 @@ import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { MagpieHost } from '../hostContract';
 import type { HostOptions } from './access';
-import { executeAccountTest, executeQuotaRefresh, executeSpendReset } from './executeGateway';
+import { executeAccountTest, executeQuotaRefresh, executeSeatUnrest, executeSpendReset } from './executeGateway';
 import { executeProfileDelete, executeSetAutoReset } from './executeFiles';
 import { executeAccountUpdate, executeAddApiKey, executePoolAndPolicy } from './executeAdmin';
 import { executeGroupCreate, executeGroupDelete, executeGroupUpdate } from './executeGroups';
 import { executeAgentEffort, executeAgentModel, executeCheckin, executeProfileCLI } from './executeCli';
-import { executeAgentServiceTier, executeSeatUnrest } from './nativeWeb';
+import { executeAgentServiceTier } from './nativeWeb';
 
 export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'> {
   const serial = new Serial();

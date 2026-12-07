@@ -2,7 +2,7 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import type { ActionParams, RpcResult } from '@magpie-mobile/protocol';
 import { HostError } from '../hostContract';
-import { loopbackGateway } from './access';
+import { loopbackGateway, requestJSON } from './access';
 import type { HostOptions } from './access';
 import { readProfiles } from './executeFiles';
 import { asObject, requireUnrestricted } from './executeGateway';
@@ -108,6 +108,40 @@ function agentField(agentId: string, slotId: string | undefined): { slot: string
   return { slot, effort: slots.get(slot) };
 }
 
+async function callSettingsTool(options: HostOptions, name: 'get_config' | 'set_agent_model', args: Record<string, string>) {
+  const reply = asObject(await requestJSON(options, '/mcp/magpie/settings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  }));
+  const result = asObject(reply?.result);
+  const part = Array.isArray(result?.content) && result.content.length === 1 ? asObject(result.content[0]) : undefined;
+  if (reply?.jsonrpc !== '2.0' || reply.id !== 1 || reply.error || result?.isError === true ||
+      part?.type !== 'text' || typeof part.text !== 'string') {
+    throw new HostError('HOST_ERROR', '本机 Magpie 未确认 Agent 设置，请刷新检查');
+  }
+  try { return asObject(JSON.parse(part.text)); }
+  catch { throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法核对的 Agent 设置'); }
+}
+
+async function setAgentFieldThroughGateway(options: HostOptions, agent: string, field: string, value: string) {
+  let config: Awaited<ReturnType<typeof callSettingsTool>>;
+  try { config = await callSettingsTool(options, 'get_config', {}); }
+  catch (error) {
+    if (error instanceof HostError && error.code === 'NOT_FOUND') return false;
+    throw error;
+  }
+  if (!Array.isArray(config?.agents)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法核对的 Agent 列表');
+  const match = config.agents.map(asObject).find(row => row?.id === agent);
+  // The settings tool can change eligible fields of already connected agents.
+  if (match?.wired !== true || !Array.isArray(match.fields) ||
+      !match.fields.map(asObject).some(row => row?.key === field && row.settable === true)) return false;
+  const changed = await callSettingsTool(options, 'set_agent_model', { agent, field, value });
+  if (changed?.agent !== agent || changed.field !== field || typeof changed.now !== 'string') {
+    throw new HostError('HOST_ERROR', '本机 Magpie 未确认 Agent 设置，请刷新检查');
+  }
+  return true;
+}
+
 export async function executeAgentModel(options: HostOptions, { agentId, slotId, model }: ActionParams<'agent.setModel'>): Promise<RpcResult> {
   requireUnrestricted(options, '修改 Agent 可能连接网关并同步其他供应商模型，无法在白名单模式安全执行');
   const { slot } = agentField(agentId, slotId);
@@ -125,6 +159,7 @@ export async function executeAgentModel(options: HostOptions, { agentId, slotId,
     // which can disconnect it. The magpie/ prefix instead requires an
     // exact native choice for this field, including agent visibility.
     if (!modelRef.test(model) || model.startsWith('magpie/')) throw new HostError('BAD_REQUEST', '请从本机列表选择完整的供应商/模型 ID');
+    if (await setAgentFieldThroughGateway(options, agentId, slot, model)) return {};
     args = [agentId, slot, `magpie/${model}`];
   }
   await runCLI(options, args, '本机 Magpie 未确认模型已切换，请刷新并检查该 Agent 的可用模型');
@@ -136,6 +171,7 @@ export async function executeAgentEffort(options: HostOptions, { agentId, slotId
   const field = agentField(agentId, slotId).effort;
   if (!field) throw new HostError('UNAVAILABLE', '本机没有此 Agent 槽位的推理档位设置');
   if (!(agentId === 'codex' ? codexEfforts : efforts).has(effort)) throw new HostError('BAD_REQUEST', '推理档位不正确');
+  if (effort !== 'default' && await setAgentFieldThroughGateway(options, agentId, field, effort)) return {};
   await runCLI(options, [agentId, field, effort], '本机 Magpie 未确认推理档位已修改，请刷新并检查此模型支持的档位');
   return {};
 }

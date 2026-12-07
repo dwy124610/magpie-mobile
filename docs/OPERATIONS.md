@@ -170,8 +170,11 @@ magpie-mobile-relay key revoke <key_id>
 
 - 真实联调允许操作 Command Code Plan 和 OpenAI 的 `openai/gpt-6-luna`，其他供应商及 OpenAI 其他模型只读。正常流程、测试后还原和旧单供应商启动配置的处理统一见 [联调范围与执行约定](INTEGRATION_SCOPE.md)。不再要求为本次正常联调设置 `allowedProvider: "commandcode-plan"`。
 - 部分原生操作需要宿主明确配置的管理能力。如使用网关 Admin key，只由本地进程通过 `MAGPIE_MOBILE_ADMIN_KEY` 提供，不把凭证放进插件选项、客户端、仓库或终端日志；该 key 不会把仅存在于原生 GUI 的接口变成网关接口。
-- 账号启停和改名优先使用显式配置的 Admin key。未配置时，插件使用 Magpie「设置 → 网络与共享 → 浏览器访问」中已开启的本机 Web 接口，通过桌面端的单账号操作修改并核对状态。
-- Fast 和解除冷却也使用本机原生 Web 桥。插件默认从 `web-page.json` 读取配置，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`；Web trace 没有顶层 PID，且 `trace.mine` 可能包含代理结果，不能用它单独证明当前 Web 进程拥有网关。白名单模式不读取该凭证，也不执行这些接口。
+- 账号启停和改名使用本机管理网关。通过宿主进程的 `MAGPIE_MOBILE_ADMIN_KEY` 配置拥有本机管理权限的网关键。未配置时，手机仍可查看账号，启停和改名需要在 Mac 上操作。
+- 已接入 Magpie 且宿主标记可写的 Agent 字段，通过网关的 Settings MCP 切换模型和推理档位。本机命令行仍处理连接或恢复默认、从属槽位跟随及未提供 Settings MCP 的宿主。网关写入失败时不会转由命令行重试。
+- 解除单席位冷却使用本机网关的 `/v1/magpie/unrest`。插件从实时网关轨迹核对席位，旧版网关若未提供此接口会提示升级 Magpie。
+- Fast 仍使用本机原生 Web 桥。插件仅在执行此操作时读取 `web-page.json`，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。Cookie 只用于本机 Web 接口。写前核对网页服务确实拥有当前网关。白名单模式不调用该接口。
+- 市场版仍缺少的宿主能力和配对授权范围见 [Magpie #9320](https://github.com/yetone/magpie/issues/9320)。
 - 验收任选一个获准目标完成正常流程即可。真实账号缺少签到、重置卡或新增 Key 等数据时，使用下面的合成夹具验证交互，报告中注明实际环境；无需为两个目标重复全套验收。
 
 ```sh

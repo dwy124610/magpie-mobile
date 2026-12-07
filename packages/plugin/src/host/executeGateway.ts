@@ -4,6 +4,8 @@ import type { ActionParams, RpcResult } from '@magpie-mobile/protocol';
 import { HostError } from '../hostContract';
 import { readAccounts, readJSON, requestJSON } from './access';
 import type { HostAccount, HostOptions } from './access';
+import { Accounts } from './collectAccounts';
+import { collectRestingSeats } from './collectTrace';
 
 type Row = Record<string, unknown>;
 const providerId = /^[a-z0-9][a-z0-9._-]{0,127}$/;
@@ -235,4 +237,28 @@ export async function executeSpendReset(options: HostOptions, { accountPin, wind
     case 'already_used': throw new HostError('CONFLICT', '重置卡已被使用，请先刷新配额');
     default: throw new HostError('HOST_ERROR', '未确认重置结果，请先刷新配额再检查');
   }
+}
+
+export async function executeSeatUnrest(options: HostOptions, { restKey }: ActionParams<'seat.unrest'>): Promise<RpcResult> {
+  requireUnrestricted(options, '本机席位恢复接口无法在白名单模式安全执行');
+  if (!opaqueId.test(restKey)) throw new HostError('NOT_FOUND', '找不到此席位，请刷新状态');
+  const [trace, accounts] = await Promise.all([
+    requestJSON(options, '/v1/magpie/trace'), readAccounts(options),
+  ]);
+  const rests = collectRestingSeats(options, trace, new Accounts(accounts, undefined, undefined), new Date());
+  const match = [...rests].find(([, value]) => value.seat.restKey === restKey);
+  if (!match) throw new HostError('NOT_FOUND', '此席位的冷却已结束或状态已变化，请刷新');
+  requireProvider(options, match[1].seat.providerId);
+  try {
+    const result = asObject(await requestJSON(options, '/v1/magpie/unrest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: match[0] }),
+    }));
+    if (result?.lifted !== true) throw new HostError('CONFLICT', '本机未解除此席位的冷却，请刷新状态');
+  } catch (error) {
+    if (error instanceof HostError && error.code === 'NOT_FOUND') {
+      throw new HostError('UNAVAILABLE', '当前 Magpie 网关不支持解除冷却，请升级 Magpie');
+    }
+    throw error;
+  }
+  return {};
 }

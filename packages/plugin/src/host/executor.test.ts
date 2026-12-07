@@ -36,6 +36,7 @@ async function fixture(run: (f: {
       case `/v1/magpie/accounts?models=1&provider=${provider}`: return Response.json(models);
       case '/v1/magpie/accounts?models=1&provider=codex': return Response.json(codex);
       case '/v1/chat/completions': return Response.json({ choices: [{ message: { content: dummyValue } }] });
+      case '/mcp/magpie/settings': return new Response(null, { status: 404 });
       case `/v1/magpie/quotas/refresh?provider=${provider}`: return Response.json({ data: [{ provider, fake: dummyValue }] });
       default: return Response.json({ error: dummyValue }, { status: 501 });
     }
@@ -367,47 +368,51 @@ test('account edits validate a live disabled key and send only its fingerprint t
   ]);
 }));
 
-test('account switches use the owning local Web page without an Admin key and confirm only the selected account', () => fixture(async ({ options, calls, write, respond }) => {
-  const config = { ...options, allowedProvider: undefined };
-  const port = Number(new URL(options.gatewayUrl).port);
-  write('gateway.json', { pid: 42 });
-  write('web-page.json', { mode: 'local', port, key: dummyValue });
-  const owner = { mine: true, running: true, url: options.gatewayUrl };
+test('account switches require the Admin gateway even when browser access is configured', () => fixture(async ({ options, calls, write, respond }) => {
+  write('web-page.json', { mode: 'local', port: Number(new URL(options.gatewayUrl).port), key: dummyValue });
   const key = { id: models.data[0]!.id, on: true };
   const login = { ...codex.data[0]!, on: true };
   const other = { ...login, id: 'other', pin: 'codex/other', user: otherUser };
   const providers = [{ id: 'codex', account: { agent: 'codex' } }, { id: provider, keyList: [key] }];
   let saveLogin = true;
+  let adminAllowed = false;
   respond(({ path, headers, body }) => {
-    if (headers.get('cookie') !== (path.startsWith('/api/') ? `magpie_web_${port}=${dummyValue}` : null)) return unsupported();
-    if (path === '/api/providers') return Response.json({ gateway: owner, providers });
-    if (path === '/v1/magpie/trace') return Response.json({ pid: 42 });
+    expect(headers.has('cookie')).toBe(false);
+    if (path.startsWith(admin)) expect(headers.get('authorization')).toBe(`Bearer ${dummyValue}`);
+    if (path === `${admin}/providers`) return Response.json({ providers }, { status: adminAllowed ? 200 : 403 });
     if (path === accountList || path === `${accountList}&provider=codex`) return Response.json({ data: [login, other, { ...models.data[0], on: key.on }] });
-    if (path === '/api/login/off' || path === '/api/login/on') {
+    if (path === `${admin}/login/off` || path === `${admin}/login/on`) {
       expect(body).toEqual({ agent: 'codex', user: codexUser });
       if (saveLogin) login.on = path.endsWith('/on');
-    } else if (path === '/api/keys/off' || path === '/api/keys/on') {
+    } else if (path === `${admin}/keys/off` || path === `${admin}/keys/on`) {
       expect(body).toEqual({ id: provider, ref: key.id });
       key.on = path.endsWith('/on');
     } else return unsupported();
     return Response.json({ providers });
   });
-  const { execute } = createExecutor(config);
-  const toggle = (pin: string, enabled: boolean) => execute({ method: 'account.update', params: { accountPin: opaquePin(options, pin), enabled } });
+  const action = (pin: string, enabled: boolean) => ({
+    method: 'account.update' as const, params: { accountPin: opaquePin(options, pin), enabled },
+  });
+  await expect(createExecutor({ ...options, allowedProvider: undefined }).execute(action(codexPin, false)))
+    .rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  expect(calls).toHaveLength(0);
+
+  const { execute } = createExecutor(unrestricted(options));
+  await expect(execute(action(codexPin, false))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(calls.map(call => call.path)).toEqual([`${admin}/providers`]);
+  adminAllowed = true;
   for (const pin of [codexPin, rawPin]) {
-    await toggle(pin, false);
-    await toggle(pin, false);
+    await execute(action(pin, false));
+    await execute(action(pin, false));
     expect(other.on).toBe(true);
-    await toggle(pin, true);
+    await execute(action(pin, true));
   }
-  expect(calls.filter(call => call.method === 'POST').map(call => call.path)).toEqual(['/api/login/off', '/api/login/on', '/api/keys/off', '/api/keys/on']);
+  expect(calls.filter(call => call.method === 'POST').map(call => call.path)).toEqual([
+    `${admin}/login/off`, `${admin}/login/on`, `${admin}/keys/off`, `${admin}/keys/on`,
+  ]);
   saveLogin = false;
-  await expect(toggle(codexPin, false)).rejects.toMatchObject({ code: 'HOST_ERROR' });
-  owner.mine = false;
-  const writes = calls.filter(call => call.method === 'POST').length;
-  await expect(toggle(codexPin, false)).rejects.toMatchObject({ code: 'CONFLICT' });
-  expect(calls.filter(call => call.method === 'POST')).toHaveLength(writes);
-  expect(calls.every(call => !call.path.startsWith(admin) && !call.headers.has('authorization'))).toBe(true);
+  await expect(execute(action(codexPin, false))).rejects.toMatchObject({ code: 'HOST_ERROR' });
+  expect(calls.every(call => call.path.startsWith('/v1/'))).toBe(true);
 }));
 
 test('signed-in account alias and toggle preserve the exact user and detect partial failure', () => fixture(async ({ options, calls, respond }) => {
@@ -574,8 +579,37 @@ test('native CLI adapter uses explicit model and effort fields, profile verbs an
   await execute({ method: 'profile.apply', params: { name } });
   expect(argv()).toEqual(['use', name]);
   expect(readFileSync(join(config.configDir, 'applied'), 'utf8')).toBe(`${name}\n`);
-  expect(calls).toHaveLength(0);
+  expect(calls.map(call => call.path)).toEqual(Array(3).fill('/mcp/magpie/settings'));
 })));
+
+test('eligible Agent model and effort writes go through settings MCP without CLI replay', () => fixture(async ({ options, respond, calls }) => {
+  const path = '/mcp/magpie/settings';
+  const agent = { id: 'codex', wired: true, fields: [{ key: 'model', settable: true }, { key: 'effort', settable: true }] };
+  let save = true;
+  respond(({ path: asked, body }) => {
+    expect(asked).toBe(path);
+    const { params } = body as { params: { name: string; arguments: Row } };
+    const answer = params.name === 'get_config'
+      ? { agents: [agent] }
+      : { agent: params.arguments.agent, field: params.arguments.field, now: params.arguments.value };
+    const isError = !save && params.name === 'set_agent_model';
+    return Response.json({ jsonrpc: '2.0', id: 1, result: {
+      isError, content: [{ type: 'text', text: isError ? dummyValue : JSON.stringify(answer) }],
+    } });
+  });
+  const { execute } = createExecutor({ ...unrestricted(options), exe: '/missing-fixture-cli' });
+  await execute({ method: 'agent.setModel', params: { agentId: 'codex', model: `${provider}/tiny` } });
+  const level = { method: 'agent.setEffort', params: { agentId: 'codex', effort: 'high' } } as const;
+  await execute(level);
+  save = false;
+  await expect(execute(level)).rejects.toMatchObject({ code: 'HOST_ERROR', message: expect.not.stringContaining(dummyValue) });
+  const writes = calls.map(call => (call.body as { params: Row }).params).filter(params => params.name === 'set_agent_model');
+  expect(writes.map(params => params.arguments)).toEqual([
+    { agent: 'codex', field: 'model', value: `${provider}/tiny` },
+    { agent: 'codex', field: 'effort', value: 'high' },
+    { agent: 'codex', field: 'effort', value: 'high' },
+  ]);
+}));
 
 test('CLI refuses mismatched config, helper flags and unknown fields without starting the process', () => fixture(async ({ options }) => fakeCli(options, async ({ config }) => {
   const { execute } = createExecutor(config);

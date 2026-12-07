@@ -67,7 +67,7 @@ export function prepareWrite(snapshot: Snapshot, action: BotWrite, caps: BotCapa
     case 'account.update': {
       const p = action.params;
       const q = quotaFor(snapshot, p.accountPin);
-      permit(!snapshot.allowedProvider && snapshot.canUpdateAccounts === true, '本机暂不支持修改此账号，请在 Mac 上检查浏览器访问');
+      permit(!snapshot.allowedProvider && snapshot.canUpdateAccounts === true, '本机暂不支持修改此账号，请在 Mac 上检查管理网关键');
       title = `${short(q.displayLabel).slice(0, 120)}的账号设置`;
       if (p.enabled !== undefined) field('账号状态', status(q.enabled), status(p.enabled), state => {
         const enabled = account(p.accountPin, state)?.enabled;

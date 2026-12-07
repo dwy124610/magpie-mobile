@@ -36,7 +36,6 @@ async function fixture(run: (ctx: {
     calls.push(call);
     if (path.startsWith('/api/') && call.cookie !== `magpie_web_${server.port}=${key}`) return new Response(null, { status: 401 });
     if (path === '/v1/magpie/trace') return Response.json({ ...trace, pid: 42 });
-    if (path === '/api/gateway/trace') return Response.json(trace);
     if (path === '/api/state') return Response.json(state);
     if (path === '/api/providers') return Response.json({ gateway: { url: server.url.origin, ...owner } });
     if (path === '/api/agent-fast' && call.body && !reply.error && reply.fast === call.body.fast && reply.ultra === call.body.ultra) {
@@ -54,7 +53,7 @@ async function fixture(run: (ctx: {
     }
     if (path === '/v1/magpie/accounts') return Response.json({ data: [{ provider, id: 'fixture-account', pin: rawPin, user,
       kind: 'account', on: true, models: ['tiny'] }] });
-    if (request.method === 'POST' && ['/api/agent-fast', '/api/gateway/unrest'].includes(path)) return Response.json(reply);
+    if (request.method === 'POST' && ['/api/agent-fast', '/v1/magpie/unrest'].includes(path)) return Response.json(reply);
     return new Response(null, { status: 501 });
   } });
   const configure = (data: Row) => writeFile(join(configDir, 'web-page.json'), JSON.stringify(data));
@@ -101,12 +100,14 @@ test('native writes refuse stale eligibility, another gateway and restricted hos
   expect(calls.some(call => call.method === 'POST')).toBe(false);
 }));
 
-test('unrest resolves a current opaque rest selector and requires a native lift', () => fixture(async ({ options, calls, response }) => {
+test('unrest resolves an opaque seat on the gateway without reading GUI credentials', () => fixture(async ({ options, calls, response, configure }) => {
   const { execute } = createExecutor(options);
   const action = { method: 'seat.unrest', params: { restKey: opaquePin(options, `rest\0${restKey}`) } } as const;
+  await configure({ Mode: 'local', Port: 3430, Key: 'bad;cookie' });
   response({ lifted: true });
   expect(await execute(action)).toEqual({});
-  expect(calls.find(call => call.path === '/api/gateway/unrest')?.body).toEqual({ key: restKey });
+  expect(calls.find(call => call.path === '/v1/magpie/unrest')?.body).toEqual({ key: restKey });
+  expect(calls.every(call => call.path.startsWith('/v1/') && call.cookie === null)).toBe(true);
   await expect(execute({ method: 'seat.unrest', params: { restKey } })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   response({ lifted: false });
   await expect(execute(action)).rejects.toMatchObject({ code: 'CONFLICT' });
