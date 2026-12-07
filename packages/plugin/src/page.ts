@@ -1,14 +1,10 @@
-import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { count, equalSecret, id, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
+import { equalSecret, randomSecret, transportId } from '@magpie-mobile/protocol';
 import pluginPackage from '../package.json';
-import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
 import { transportDraftSchema } from './transport';
-import { relayBundle } from './relayDeploy';
-import { relayInstallSchema, relayStopSchema, type RelaySetup } from './relaySetup';
 
 export interface AppDownloadConfig {
   apkUrl?: string;
@@ -45,15 +41,12 @@ function extractFilename(url: URL): string | null {
   }
 }
 
-const chatBodyLimit = 384 * 1024;
-const desktopActions = z.strictObject({
-  method: z.enum(['bot.chat', 'bot.attachment', 'bot.runQuickAction', 'bot.confirmAction', 'bot.markRead']),
-  params: z.unknown(), requestId: transportId.optional(),
-});
+const bodyLimit = 2048;
+const pairingScope = z.strictObject({ shareUsage: z.literal(true) });
 
 class BodyTooLarge extends Error {}
 
-async function readJson(request: Request, limit = 2048): Promise<unknown> {
+async function readJson(request: Request, limit = bodyLimit): Promise<unknown> {
   if (Number(request.headers.get('content-length')) > limit) throw new BodyTooLarge();
   if (!request.body) throw new Error('Expected a JSON body');
   const reader = request.body.getReader();
@@ -71,17 +64,11 @@ async function readJson(request: Request, limit = 2048): Promise<unknown> {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig, relaySetup?: RelaySetup) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
   const asset = (name: string) => Bun.file(new URL(`../page/${name}`, import.meta.url));
-  let botAvatarData: Promise<string> | undefined;
-  const getBotAvatarData = () => botAvatarData ??= (async () => {
-    const packaged = asset('bot-avatar.png');
-    const file = await packaged.exists() ? packaged : Bun.file(new URL('../../../apps/mobile/assets/bot-avatar.png', import.meta.url));
-    return 'data:image/png;base64,' + Buffer.from(await file.arrayBuffer()).toString('base64');
-  })();
   const qrCache = new Map<string, Promise<string>>();
   const qrDataUrl = (target: string) => {
     let cached = qrCache.get(target);
@@ -92,16 +79,6 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     }
     return cached;
   };
-  let chatScript: Promise<Blob> | undefined;
-  const getChatScript = () => chatScript ??= (async () => {
-    const packaged = asset('chat.js');
-    if (await packaged.exists()) return packaged;
-    const result = await Bun.build({
-      entrypoints: [fileURLToPath(new URL('../page/chat.ts', import.meta.url))], target: 'browser', format: 'iife',
-    });
-    if (!result.success || !result.outputs[0]) throw new Error('Could not build the chat page script');
-    return result.outputs[0];
-  })();
   const headers = {
     'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': `default-src 'none'; script-src 'self' ${origin}; style-src 'self' ${origin}; img-src data: blob:; connect-src 'self' ${origin}; frame-ancestors 'self' http://127.0.0.1:* http://localhost:* app: wails://localhost http://wails.localhost; base-uri 'none'; form-action 'none'`,
@@ -110,37 +87,18 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
   // CORS is allowed for API responses only; neither HTML (which contains the token) nor assets use it.
   const cors = { ...headers, 'Access-Control-Allow-Origin': 'null', Vary: 'Origin' };
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: cors });
-  const failed = (error: unknown, message = '没有完成管家操作，请稍后重试') => {
-    if (error instanceof BodyTooLarge) return json({ error: '提交的数据过大', code: 'BAD_REQUEST' }, 413);
-    const code = error instanceof HostError ? error.code : 'HOST_ERROR';
-    return json({ error: error instanceof HostError ? error.message : message, code },
-      code === 'BAD_REQUEST' ? 400 : code === 'FORBIDDEN' ? 403 : code === 'NOT_FOUND' ? 404 : code === 'CONFLICT' ? 409 : 503);
-  };
-  return Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: chatBodyLimit, async fetch(request) {
+  return Bun.serve({ hostname: '127.0.0.1', port, maxRequestBodySize: bodyLimit, async fetch(request) {
     const hostname = request.headers.get('host');
     if (hostname !== localHost) return new Response('Forbidden', { status: 403 });
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') {
       const theme = url.searchParams.get('theme');
       const html = (await asset('page.html').text()).replace('{{CSRF}}', csrf)
-        .replace('{{THEME}}', theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto')
-        .replace('{{BOT_AVATAR}}', await getBotAvatarData());
+        .replace('{{THEME}}', theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto');
       return new Response(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
     }
     if (request.method === 'GET' && (url.pathname === '/page.css' || url.pathname === '/page.js')) {
       return new Response(asset(url.pathname.slice(1)), { headers });
-    }
-    if (request.method === 'GET' && url.pathname === '/chat.js') {
-      try { return new Response(await getChatScript(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } }); }
-      catch { chatScript = undefined; return new Response('Unable to open chat', { status: 503, headers }); }
-    }
-    if (request.method === 'GET' && url.pathname === '/magpie-mobile-relay.js') {
-      try {
-        return new Response(await relayBundle(), { headers: { ...headers, 'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="magpie-mobile-relay.js"' } });
-      } catch {
-        return new Response('中继文件暂时不可下载', { status: 503, headers });
-      }
     }
     const suppliedOrigin = request.headers.get('origin');
     if (!url.pathname.startsWith('/api/') || (suppliedOrigin && suppliedOrigin !== 'null' && suppliedOrigin !== origin)) return new Response('Not found', { status: 404 });
@@ -149,50 +107,6 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     } });
     if (!equalSecret(request.headers.get('x-magpie-bridge') ?? '', csrf)) {
       return json({ error: '绑定页会话已失效，请重新打开绑定页', code: 'SESSION_EXPIRED' }, 403);
-    }
-    if (url.pathname === '/api/bot/chat' && request.method === 'POST') {
-      let raw: unknown;
-      try { raw = await readJson(request, chatBodyLimit); }
-      catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '聊天请求格式不正确', code: 'BAD_REQUEST' }, 400); }
-      const parsed = desktopActions.safeParse(raw);
-      if (!parsed.success) return json({ error: '聊天请求无效', code: 'BAD_REQUEST' }, 400);
-      const action = parseAction(parsed.data.method, parsed.data.params);
-      if (!action || !isBotAction(action)) return json({ error: '聊天参数无效', code: 'BAD_REQUEST' }, 400);
-      if (action.method === 'bot.chat' && (action.params.kind === 'send' || action.params.kind === 'regenerate') && !parsed.data.requestId) {
-        return json({ error: '聊天请求缺少发送标识', code: 'BAD_REQUEST' }, 400);
-      }
-      try { return json(await bridge.requestBot(action, parsed.data.requestId, DESKTOP_OWNER)); }
-      catch (error) { return failed(error); }
-    }
-    if (url.pathname === '/api/bot/chat/events' && request.method === 'GET') {
-      const after = count.safeParse(Number(url.searchParams.get('after') ?? '0'));
-      if (!after.success) return json({ error: '聊天事件游标无效', code: 'BAD_REQUEST' }, 400);
-      try { return json(bridge.desktopChatUpdates(url.searchParams.get('epoch'), after.data)); }
-      catch (error) { return failed(error); }
-    }
-    if (url.pathname === '/api/bot/chat/quota' && request.method === 'GET') {
-      const accountPin = id.safeParse(url.searchParams.get('accountPin'));
-      if (!accountPin.success) return json({ error: '额度账号无效', code: 'BAD_REQUEST' }, 400);
-      try { return json(await bridge.botQuotaDetail(accountPin.data)); }
-      catch (error) { return failed(error); }
-    }
-    const botMethod = url.pathname === '/api/bot/state' && request.method === 'GET' ? 'bot.getState'
-      : url.pathname === '/api/bot/config' && request.method === 'POST' ? 'bot.configure'
-      : url.pathname === '/api/bot/self-test' && request.method === 'POST' ? 'bot.selfTest' : undefined;
-    if (botMethod) {
-      let raw: unknown = {};
-      try { if (request.method === 'POST') raw = await readJson(request); }
-      catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '管家设置格式不正确' }, 400); }
-      const action = parseAction(botMethod, raw);
-      if (!action || !isBotAction(action)) return json({ error: '请检查模型或提醒设置' }, 400);
-      try {
-        const result = await bridge.requestBot(action);
-        if (result.botState) {
-          const { messages, ...state } = result.botState;
-          return json({ ...state, messages: messages.filter(message => message.role === 'system_alert') });
-        }
-        return json(result.botSelfTest);
-      } catch (error) { return failed(error); }
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
     if (url.pathname === '/api/app-download' && request.method === 'GET') {
@@ -228,30 +142,10 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
         return json({ error: '暂时无法生成移动端下载信息，请稍后重试' }, 503);
       }
     }
-    if (url.pathname.startsWith('/api/relay-setup/') && relaySetup) {
-      try {
-        if (request.method === 'GET' && url.pathname === '/api/relay-setup/catalog') return json(await relaySetup.choices());
-        if (request.method === 'GET' && url.pathname === '/api/relay-setup/job') return json({ job: relaySetup.status() ?? null });
-        if (request.method === 'POST') {
-          const action = url.pathname.slice('/api/relay-setup/'.length);
-          let body: unknown;
-          try { body = await readJson(request); }
-          catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '安装请求格式不正确', code: 'BAD_REQUEST' }, 400); }
-          if (action === 'install') {
-            const parsed = relayInstallSchema.safeParse(body);
-            if (parsed.success) return json({ job: await relaySetup.start(parsed.data) }, 202);
-          } else if (action === 'stop') {
-            const parsed = relayStopSchema.safeParse(body);
-            if (parsed.success) return json({ job: relaySetup.stop(parsed.data.id) });
-          } else return new Response('Not found', { status: 404 });
-          return json({ error: '请检查服务器地址和 Agent 选项', code: 'BAD_REQUEST' }, 400);
-        }
-      } catch (error) { return failed(error, '自建中继操作未完成，请稍后重试'); }
-    }
     if (request.method === 'POST' && ['/api/transport', '/api/transport/probe'].includes(url.pathname)) {
       let body: unknown;
       try { body = await readJson(request); }
-      catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '连接设置格式不正确' }, 400); }
+      catch (error) { return json({ error: '连接设置格式不正确' }, error instanceof BodyTooLarge ? 413 : 400); }
       const parsed = transportDraftSchema.safeParse(body);
       if (!parsed.success) return json({ error: '请检查地址、端口或 KEY 格式' }, 400);
       try {
@@ -265,6 +159,10 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       }
     }
     if (url.pathname === '/api/pair/create' && request.method === 'POST') {
+      let scope: unknown;
+      try { scope = await readJson(request); }
+      catch (error) { return json({ error: '配对请求无效' }, error instanceof BodyTooLarge ? 413 : 400); }
+      if (!pairingScope.safeParse(scope).success) return json({ error: '请先确认向该设备共享用量汇总' }, 400);
       try {
         const pair = await bridge.createPairing();
         return json({ ...pair, qr: await QRCode.toDataURL(pair.uri, { width: 240, margin: 3, errorCorrectionLevel: 'M' }) });
@@ -273,7 +171,7 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     if (url.pathname === '/api/device/unbind' && request.method === 'POST') {
       let body: { mobileId?: string };
       try { body = await readJson(request) as typeof body; }
-      catch (error) { return error instanceof BodyTooLarge ? failed(error) : json({ error: '设备无效' }, 400); }
+      catch (error) { return json({ error: '设备无效' }, error instanceof BodyTooLarge ? 413 : 400); }
       const id = transportId.safeParse(body?.mobileId);
       if (!id.success) return json({ error: '设备无效' }, 400);
       try { await bridge.unbind(id.data); return json({ ok: true }); }

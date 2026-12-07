@@ -1,71 +1,20 @@
-# 安装 Magpie Mobile
+# Magpie Mobile 社区上架候选版
 
-Magpie Mobile 由桌面插件和手机 App 组成。本指南适用于 1.3 系列。
+此页面插件用于将手机与 macOS 或 Windows 上的 Magpie 配对，查看网关请求数、Token、缓存命中和费用汇总。费用仅在网关确认完整时显示。账号、逐条请求、模型和 Agent 明细保留在桌面端。手机可以移除自己的配对。
 
-## Mac 端 · 安装插件
+## 安装与配对
 
-1. 安装并打开 macOS 版 Magpie。终端运行 `magpie status`，确认网关正在运行。 [Magpie 官网](https://usemagpie.ai/)
-2. 打开终端，从 npm 安装最新版插件。 [npm 安装页](https://www.npmjs.com/package/magpie-plugin-mobile)
+1. 安装并启动 Magpie。在项目的 `codex/mobile-marketplace` 分支运行 `bun install --frozen-lockfile` 和 `bun run plugin:pack`，用 `magpie plugin add <本地 tgz 路径>` 安装候选包。候选版和全功能版使用同一个插件名，建议用一个独立 Magpie 配置验收。
+2. 打开「插件 → 移动端操控」，选择局域网、已有的自建中继或官方中继并保存。新安装等到这一步才尝试连接中继。局域网配对要求手机与电脑处于同一网络。
+3. 在桌面端确认共享内容，点「授权并生成二维码」。在手机 App 扫码或粘贴一次性配对链接。全功能版已有的设备需要重新配对，候选版使用单独的设备和传输设置。
+4. 可在桌面插件的「设备管理」撤销任意手机的绑定，也可从已连接的手机解绑自身。
 
-```sh
-magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
-"$magpie_cli" plugin add npm:magpie-plugin-mobile
-```
+支持识别只读模式的手机客户端直接显示「网关用量」。旧客户端可在「额度用量 → 用量账单」查看汇总；管理操作会被桌面插件拒绝。
 
-   中国大陆网络下载慢时，可以只为本次安装指定腾讯云 npm 镜像。镜像同步存在延迟，安装后用 `magpie plugin list` 核对版本。 [Magpie 镜像说明](https://usemagpie.ai/docs/zh/plugins)
+官方中继由 Magpie Mobile 维护者运营。官方中继可要求发布者分发的 KEY 并按流量计费。任何中继都能看到连接 IP、设备标识、公钥、通信时序和密文大小。业务数据在设备间加密。配对码只交给需要授权的人。
 
-   ```sh
-   BUN_CONFIG_REGISTRY=https://mirrors.cloud.tencent.com/npm/ "$magpie_cli" plugin add npm:magpie-plugin-mobile
-   ```
+## 分支维护
 
-3. 运行 `magpie plugin list`，确认当前插件已启用。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
-4. 要从手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
-
-## Windows 端 · 安装插件
-
-1. 安装并打开 Windows 原生版 Magpie。 [Magpie 官网](https://usemagpie.ai/)
-2. Windows 配对需要插件 1.3.2 或更新版本。在 PowerShell 中运行以下命令。若 `magpie.exe` 未加入 PATH，使用 Windows 版 `magpie.exe` 的完整路径。
-
-```powershell
-magpie.exe plugin add npm:magpie-plugin-mobile
-```
-
-3. 从 Magpie 侧栏打开「插件 → 移动端操控」。在手机 Magpie Mobile 中点「扫描配对二维码」，扫描一次性配对码并确认绑定。手机 App 若仍显示「绑定 Mac」，也可用于绑定 Windows。
-
-## iPhone · 通过 TestFlight 安装
-
-1. 从 App Store 安装 TestFlight。 [下载 TestFlight](https://apps.apple.com/app/testflight/id899247664)
-2. 首次使用请联系发布者开通 TestFlight **Core Testers** 内部测试权限。
-3. 在 iPhone 上接受测试邀请，然后在 TestFlight 中打开 **Magpie Mobile**，安装或更新至可见的 1.3 系列版本。
-
-## Android · 通过签名 APK 安装
-
-1. 在 Mac 插件打开「设备绑定 → 获取手机 App → Android」，扫描下载二维码获取签名 APK。 [直接下载 Android APK](https://magpie.dwy520ryj.xin/downloads/magpie-mobile.apk)
-2. 在 Android 手机下载 APK，从浏览器的下载列表或文件管理器打开并安装。若系统提示需要允许该应用安装来自此来源的应用，只对本次打开 APK 的浏览器或文件管理器开启该权限。
-3. 安装完成后打开 **Magpie Mobile**。已有旧版时，直接安装同一签名的新版本即可更新。
-
-## 配对
-
-从 1.3.4 起，新安装在电脑的「设备绑定 → 连接方式」选择并保存后才会连接中继。已有连接设置和配对可继续使用。连接后用手机扫描该页的二维码，或粘贴配对链接。手机会先显示中继类型，确认后提交绑定。绑定成功后，电脑会显示已授权设备。使用时保持电脑上的 Magpie 运行。
-
-| 方式 | 电脑上的设置 |
-| --- | --- |
-| 官方服务器 | 由 Magpie Mobile 维护者运营 `magpie.dwy520ryj.xin`。如提示需要 KEY，在电脑端填写维护者提供的 KEY。已保存的 KEY 留空即可保留。 |
-| 自建 VPS | 填写带有效 TLS 证书的 `wss://` 地址，点「测活」并保存。参见 [自建中继](OPERATIONS.md#自建中继)。 |
-| 局域网 | 选择电脑在同一 Wi-Fi 下的 IPv4，保存后扫码。路由器需关闭 AP 隔离，绑定时让手机使用 Wi-Fi 并允许本地网络访问。若系统防火墙提示，请允许 Magpie 的入站连接。 |
-
-更换方式或中继地址后，已授权的手机需要重新扫码。官方流量用尽时，在电脑端更新 KEY 后点手机上的「重新连接」，原绑定可以继续使用。KEY 只在电脑端填写。一次性二维码只交给要授权的设备。
-
-## 重新绑定验收
-
-1. 从 TestFlight 安装或更新 Magpie Mobile。如果已有绑定，在顶栏点当前 Mac，选择「解绑此 Mac」并确认。解绑最后一台后，手机会打开配对页。
-2. 在 Mac 的「移动端操控」生成新二维码。二维码只给正在验收的手机。
-3. 用手机相机扫描新二维码。绑定成功后，Mac 显示该设备，手机进入在线控制台。
-4. 杀进程后从主屏打开，应自动回到在线控制台。退到后台 10 秒再回来，同样应自动恢复。
-5. 切换四个 Tab，滚动实时请求与号池，确认业务画面可用。
-
-## 开启 Bot 管家
-
-1. 在 Mac 插件中切到「Bot 管家」，开启巡检。手机离线期间，Mac 仍会按设置记录提醒。
-2. 如需自由提问，从已接入的供应商中选择主模型。可以固定账号、先测试连接，再保存。备用模型可选。体检、额度、配置和历史测速无需选择模型。
-3. 手机从任意业务页顶栏打开「管家」。提醒可跳到对应账号的额度页，也可从原卡办理。使用重置卡、删除路由组和删除 Profile 时，请在卡片中确认具体对象和影响。
+- `codex/mobile-full` 保留完整产品能力。适用于两版的协议和手机端改动先提交到这里。
+- `codex/mobile-marketplace` 基于全功能分支，维护独立安装包和只读入口。同步全功能分支后，重新运行类型检查、测试、`bun run plugin:pack` 和 `bun scripts/verify-plugin-package.ts`。保留包内检查，防止桌面管理接口、浏览器密钥或自动部署脚本重新进入候选包。
+- 需要把账号额度、签到、路由或其他管理能力加回市场版时，以 [上游授权接口讨论](https://github.com/yetone/magpie/issues/9320) 和实际支持范围为准。

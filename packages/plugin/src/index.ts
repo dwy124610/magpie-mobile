@@ -4,21 +4,16 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
 import { MobileBridge } from './bridge';
-import { loopbackGateway } from './host/access';
-import { createMagpieHost } from './host';
+import { loopbackGateway, requestJSON } from './host/access';
+import { createMarketplaceHost } from './host/marketplace';
 import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
 import { TransportSettings } from './transport';
-import { createRelayAgentCatalog } from './relayAgents';
-import { createRelayDeployment } from './relayDeploy';
-import { RelaySetup } from './relaySetup';
-import { createArenaCaller } from './arena';
 
 interface Options {
   relayUrl?: string;
   port?: number;
-  allowedProvider?: string;
   apkUrl?: string;
   appVersion?: string;
   iosPublicUrl?: string;
@@ -28,21 +23,20 @@ const later = (fn: () => void, delay: number) => (setTimeout(fn, delay) as unkno
 
 async function start(configDir: string, options: Options, attempts = 20): Promise<void> {
   try {
-    let gateway: { addr?: string; pid?: number; version?: string } | undefined;
-    try { gateway = JSON.parse(await readFile(join(configDir, 'gateway.json'), 'utf8')); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    // One-shot magpie commands also load the plugin, but must never take the bridge from the serving process.
-    if (gateway?.pid !== process.ppid) {
+    const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || '127.0.0.1:3425');
+    const gateway = await requestJSON({ gatewayUrl }, '/api/hello').catch(() => null) as { name?: string; version?: string } | null;
+    if (gateway?.name !== 'magpie') {
       if (attempts > 0) later(() => void start(configDir, options, attempts - 1), 500);
       return;
     }
-    const release = lockBridge(configDir);
+    // Start with separate pairing and connection records. Prior full-edition phones need a new invitation.
+    const folder = join(configDir, 'mobile-marketplace');
+    const release = lockBridge(folder);
     if (!release) {
       if (attempts > 0) later(() => void start(configDir, options, attempts - 1), 500);
       return;
     }
     try {
-      const gatewayUrl = loopbackGateway(process.env.MAGPIE_ADDR || gateway.addr || '127.0.0.1:3425');
       const proxyAddress = process.env.MAGPIE_MOBILE_RELAY_PROXY?.trim();
       const relayProxy = proxyAddress ? new URL(proxyAddress) : undefined;
       if (relayProxy && (!['http:', 'https:'].includes(relayProxy.protocol) || relayProxy.pathname !== '/' ||
@@ -51,18 +45,12 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       }
       const port = Number(options.port ?? 45673);
       if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid binding page port');
-      const allowedProvider = (process.env.MAGPIE_MOBILE_ONLY_PROVIDER || options.allowedProvider)?.trim() || undefined;
-      const disk = new IdentityStore(configDir);
-      const hostOptions = { configDir, gatewayUrl, allowedProvider, pinSalt: disk.current.exchangeKey,
-        exe: process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY,
-        webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
-      const host = createMagpieHost(hostOptions);
-      const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),
-        createRelayDeployment(relayProxy?.origin), gatewayUrl);
-      const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
+      const disk = new IdentityStore(folder);
+      const host = createMarketplaceHost(gatewayUrl);
+      const bridge = new MobileBridge(new TransportSettings(folder, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
-      }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider));
+      }, disk, host, relayProxy?.origin);
       // An open native frame can keep the previous page script after an update.
       const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
@@ -72,8 +60,8 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
         appVersion: process.env.MAGPIE_MOBILE_APP_VERSION || options.appVersion,
         iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
         tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
-      }, relaySetup);
-      process.once('exit', () => { relaySetup.shutdown(); void page.stop(true); bridge.stop(); release(); });
+      });
+      process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
       bridge.start();
     } catch (error) { release(); throw error; }
   } catch {

@@ -8,7 +8,7 @@ import { startRelay } from '../../relay/src/server';
 import { MobileBridge } from './bridge';
 import { IdentityStore } from './identity';
 import { serveBindingPage } from './page';
-import { botFixture, FIXTURE_PRIMARY, fixtureMac } from '../../../scripts/bot-fixture';
+import { botFixture, fixtureMac } from '../../../scripts/bot-fixture';
 
 async function freePort(): Promise<number> {
   const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
@@ -17,7 +17,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-test('binding page session survives plugin restarts, enforces strict CSP, and exposes 4-item desktop form UI', async () => {
+test('binding page session survives plugin restarts, enforces strict CSP, and exposes the read-only pairing UI', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'magpie-page-session-'));
   const disk = new IdentityStore(dir);
   const mac = { ...fixtureMac, macId: disk.current.macId };
@@ -40,25 +40,22 @@ test('binding page session survives plugin restarts, enforces strict CSP, and ex
     expect(csp).not.toContain('https://');
 
     const html = await res.text();
-    const avatar = /href="data:image\/png;base64,([a-zA-Z0-9+/=]+)"/.exec(html)?.[1] ?? '';
-    const mobileAvatar = await Bun.file(new URL('../../../apps/mobile/assets/bot-avatar.png', import.meta.url)).arrayBuffer();
-    expect(Buffer.from(avatar, 'base64').equals(Buffer.from(mobileAvatar))).toBeTrue();
     const token = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1];
     expect(token).toBe(sessionSecret);
     expect(html).toContain('<html lang="zh-CN" data-theme="auto">');
-    expect(html).toContain('id="primary-nav"');
+    expect(html).toContain('请求数、Token 和费用汇总');
     expect(html).toContain('id="theme-toggle"');
-    expect(html).toContain('id="sticky-save-bar"');
+    expect(html).not.toContain('id="relay-setup-open"');
     expect(html).toContain('id="dl-tab-android"');
     expect(html).toContain('id="dl-tab-ios"');
-    expect(html).toContain('与管家聊');
+    expect(html).not.toContain('与管家聊');
     expect(html).not.toContain('data-panel="chooser"');
     expect(html).not.toContain('class="columns"');
 
     const js = await (await fetch(`${origin}/page.js`)).text();
     expect(js).not.toContain("$('bot-nav').hidden");
     expect(js).toContain('SESSION_EXPIRED');
-    expect(js).toContain('createCombobox');
+    expect(js).toContain('{ shareUsage: true }');
     expect(js).toContain("api('app-download')");
 
     const css = await (await fetch(`${origin}/page.css`)).text();
@@ -79,28 +76,12 @@ test('binding page session survives plugin restarts, enforces strict CSP, and ex
     bridge2 = new MobileBridge('ws://127.0.0.1:1', mac, disk, fake.host);
     page2 = serveBindingPage(port, bridge2, sessionSecret);
 
-    // Existing token from before restart still works for status, bot state/config/self-test.
     const statusRes = await fetch(`${origin}/api/status`, { headers: { 'X-Magpie-Bridge': token! } });
     expect(statusRes.status).toBe(200);
-
-    const toggleRes = await fetch(`${origin}/api/bot/config`, {
-      method: 'POST',
-      headers: { 'X-Magpie-Bridge': token!, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ enabled: true, primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a' }),
-    });
-    expect(toggleRes.status).toBe(200);
-    const botState = await toggleRes.json() as { config: { enabled: boolean; primaryModel?: string }; models: unknown[] };
-    expect(botState.config.enabled).toBe(true);
-    expect(botState.config.primaryModel).toBe(FIXTURE_PRIMARY);
-    expect(botState.models.length).toBeGreaterThan(0);
-
-    const testRes = await fetch(`${origin}/api/bot/self-test`, {
-      method: 'POST',
-      headers: { 'X-Magpie-Bridge': token!, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slot: 'primary', target: { model: FIXTURE_PRIMARY, accountPin: 'seat-a' } }),
-    });
-    expect(testRes.status).toBe(200);
-    expect(await testRes.json()).toMatchObject({ ok: true });
+    for (const removed of ['/chat.js', '/api/bot/config', '/api/relay-setup/catalog']) {
+      const response = await fetch(`${origin}${removed}`, { headers: { 'X-Magpie-Bridge': token! } });
+      expect(response.status).toBe(404);
+    }
 
     const unbindBad = await fetch(`${origin}/api/device/unbind`, {
       method: 'POST',
@@ -268,11 +249,15 @@ test('binding page creates 5-minute pairing QR codes and renders minute-second c
     expect(bindingPage.headers.get('content-security-policy')).toMatch(/frame-ancestors [^;]*\bhttp:\/\/wails\.localhost;/);
     const html = await bindingPage.text();
     const token = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1]!;
+    const refused = await fetch(`${origin}/api/pair/create`, {
+      method: 'POST', headers: { 'X-Magpie-Bridge': token, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    expect(refused.status).toBe(400);
     const before = Date.now();
     const pairRes = await fetch(`${origin}/api/pair/create`, {
       method: 'POST',
       headers: { 'X-Magpie-Bridge': token, 'Content-Type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify({ shareUsage: true }),
     });
     expect(pairRes.status).toBe(200);
     const pair = await pairRes.json() as { uri: string; expiresAt: string; qr: string };
@@ -338,91 +323,6 @@ test('pairing retries with 60 seconds when an older external relay ignores longe
   } finally {
     bridge.stop();
     await relay.stop(true);
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('relay setup starts the Agent with free-form SSH details, then connects, stops and retries', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'magpie-relay-setup-'));
-  const disk = new IdentityStore(dir);
-  const mac = { ...fixtureMac, macId: disk.current.macId };
-  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const { RelaySetup } = await import('./relaySetup');
-  const { HostError } = await import('./hostContract');
-  const target = { host: 'ssh -p 2222 ubuntu@lab-vps\n公网中继域名 example.com', providerId: 'test', model: 'test/fixture', cliId: 'codex' } as const;
-  const connection = { sshHost: 'lab-vps', sshUser: 'ubuntu', sshPort: 2222, relayHost: 'example.com' };
-  const provider = { id: 'test', name: '测试供应商', models: [{ id: target.model, name: '测试模型' }] };
-  let connections = 0;
-  let deployment = 0;
-  const relay = new RelaySetup(async () => ({ agents: [{ id: 'codex', name: '测试 CLI', exe: '/test' }], providers: [provider] }),
-    async (chosenTarget, host, signal, log) => {
-      expect(chosenTarget).toEqual(connection);
-      expect(host).toBe('example.com');
-      log('启动中继');
-      deployment++;
-      if (deployment === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
-      if (deployment === 2) throw new HostError('UNAVAILABLE', 'TLS 校验失败');
-      return { relay: 'wss://example.com', latencyMs: 31 };
-    }, 'http://127.0.0.1:3425', async chosenTarget => {
-      connections++;
-      if (chosenTarget.sshUser === undefined) throw new HostError('UNAVAILABLE', 'SSH 登录失败');
-      expect(chosenTarget).toEqual(connection);
-      return 'example.com';
-    }, async (agent, model, gateway, details, connect) => {
-      expect(agent.id).toBe(target.cliId);
-      expect(model).toBe(target.model);
-      expect(gateway).toBe('http://127.0.0.1:3425');
-      expect(details).toBe(target.host);
-      await expect(connect({ sshHost: 'other.example.com' })).rejects.toThrow('明确给出的 SSH 主机');
-      await expect(connect({ sshHost: 'lab-vps' })).rejects.toThrow('SSH 登录失败');
-      await connect(connection);
-      await expect(connect(connection)).rejects.toThrow('已有连接');
-    });
-  const page = serveBindingPage(port, bridge, 'fixture-session', undefined, relay);
-  const request = (path: string, data?: unknown) => fetch(`${origin}/api/relay-setup/${path}`, {
-    method: data ? 'POST' : 'GET', headers: { 'X-Magpie-Bridge': 'fixture-session', 'Content-Type': 'application/json' },
-    body: data ? JSON.stringify(data) : undefined,
-  });
-  async function waitFor(state: string, contains?: string) {
-    for (let i = 0; i < 40; i++) {
-      const { job } = await (await request('job')).json();
-      if (job?.state === state && (!contains || job.logs.some((line: { text: string }) => line.text === contains))) return job;
-      await Bun.sleep(15);
-    }
-    throw new Error(`Job never reached ${state}`);
-  }
-  try {
-    expect((await fetch(`${origin}/api/relay-setup/job`)).status).toBe(403);
-    expect(await (await request('catalog')).json()).toEqual({ clis: [{ id: 'codex', name: '测试 CLI' }], providers: [provider] });
-    expect((await request('check', { host: '192.0.2.1' })).status).toBe(404);
-    expect((await request('install', { ...target, host: ' ' })).status).toBe(400);
-
-    expect((await request('install', { ...target, command: 'unsupported' })).status).toBe(400);
-    expect((await request('install', { ...target, providerId: 'other' })).status).toBe(400);
-    expect((await request('install', { ...target, model: 'test/hidden' })).status).toBe(400);
-    expect((await request('install', { ...target, cliId: 'claude' })).status).toBe(403);
-    expect(connections).toBe(0);
-    expect((await request('install', target)).status).toBe(202);
-    const running = await waitFor('running', '启动中继');
-    expect((await request('install', target)).status).toBe(409);
-    expect((await request('stop', { id: '00000000-0000-4000-8000-000000000001' })).status).toBe(404);
-    expect(await (await request('stop', { id: running.id })).json()).toMatchObject({ job: { state: 'stopping' } });
-    await waitFor('stopped');
-
-    expect((await request('install', target)).status).toBe(202);
-    await waitFor('failed', 'TLS 校验失败');
-    expect((await request('install', target)).status).toBe(202);
-    expect(await waitFor('succeeded')).toMatchObject({ relay: 'wss://example.com', latencyMs: 31 });
-    expect(connections).toBe(6);
-    const bundle = await fetch(`${origin}/magpie-mobile-relay.js`);
-    expect(bundle.headers.get('content-disposition')).toContain('magpie-mobile-relay.js');
-    expect(await bundle.text()).toContain('Magpie Mobile relay listening');
-  } finally {
-    relay.shutdown();
-    await page.stop(true);
-    bridge.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });
