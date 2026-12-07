@@ -5,7 +5,6 @@ import { readAccounts, requestJSON } from './access';
 import type { HostAccount, HostOptions } from './access';
 import { executeProviderFilePolicy } from './executeFiles';
 import { asObject, pinRequired, requireProvider, requireUnrestricted, resolveLiveAccount } from './executeGateway';
-import { openWebAccountEditor } from './nativeWeb';
 
 type Row = Record<string, unknown>;
 const fingerprint = (key: string): string => createHash('sha256').update(key).digest('hex').slice(0, 10);
@@ -67,10 +66,8 @@ export async function executeAccountUpdate(options: HostOptions, { accountPin, a
   if (alias === undefined && enabled === undefined) throw new HostError('BAD_REQUEST', '请指定要修改的账号设置');
   if (alias !== undefined && control.test(alias)) throw new HostError('BAD_REQUEST', '备注名不能包含控制字符');
   pinRequired(accountPin);
-  // Select one transport before editing. A failed write may already have been applied.
-  const { state, post } = options.adminKey ? {
-    state: await requestAdmin(options, '/providers'), post: (path: string, body: Row) => requestAdmin(options, path, body),
-  } : await openWebAccountEditor(options);
+  const state = await requestAdmin(options, '/providers');
+  const post = (path: string, body: Row) => requestAdmin(options, path, body);
   const account = resolveLiveAccount(await readAccounts(options), accountPin);
   const id = requireProvider(options, account.provider);
   const existing = providerFrom(state, id);

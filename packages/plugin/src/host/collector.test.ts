@@ -140,7 +140,7 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect(state.quotas[0]?.windows[1]?.aside).toBe(true);
   expect(state.quotas[1]).toMatchObject({ displayLabel: codexUser, accountHint: codexUser, signInStatus: 'expired', windows: [], resets: { count: 2, byWindow: true, team: 2, weekly: 2, autoSpendExpiring: true } });
   expect(state.quotas[2]).toMatchObject({ providerId: 'openai', kind: 'key', displayLabel: 'sk-f…port', accountHint: 'sk-f…port' });
-  expect(state.seatHealth.find((s) => s.state === 'resting')).toMatchObject({ accountPin: opaquePin(options, commandPin), displayLabel: 'Work seat', accountHint: commandUser, modelId: 'small', restUntil: until, canUnrest: false });
+  expect(state.seatHealth.find((s) => s.state === 'resting')).toMatchObject({ accountPin: opaquePin(options, commandPin), displayLabel: 'Work seat', accountHint: commandUser, modelId: 'small', restUntil: until, canUnrest: true });
   expect(state.seatHealth.find((s) => s.state === 'busy')).toMatchObject({ accountPin: opaquePin(options, codexPin), displayLabel: codexUser, accountHint: codexUser, loadPercent: 50 });
   expect(state.seatHealth).toHaveLength(2);
   const batch = traceBatchSchema.parse(await host.traces());
@@ -158,7 +158,7 @@ test('collector emits only sanitized, protocol-valid live and cached projections
   expect(state.canUpdateAccounts).toBe(false);
   expect(state.groupTemplates.map((template) => template.ready)).toEqual([false, false, false]);
   await put('web-page.json', { mode: 'local', key: 'fixture-local-web-access' });
-  expect((await host.collect(mac, 2)).canUpdateAccounts).toBe(true);
+  expect((await host.collect(mac, 2)).canUpdateAccounts).toBe(false);
 }));
 
 test('live accounts recover display identity only from an exact cached account ID', () => isolated(async ({ options, respond }) => {

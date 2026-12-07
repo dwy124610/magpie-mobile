@@ -367,47 +367,12 @@ test('account edits validate a live disabled key and send only its fingerprint t
   ]);
 }));
 
-test('account switches use the owning local Web page without an Admin key and confirm only the selected account', () => fixture(async ({ options, calls, write, respond }) => {
+test('account writes require management authorization even when browser access is enabled', () => fixture(async ({ options, calls, write }) => {
   const config = { ...options, allowedProvider: undefined };
-  const port = Number(new URL(options.gatewayUrl).port);
-  write('gateway.json', { pid: 42 });
-  write('web-page.json', { mode: 'local', port, key: dummyValue });
-  const owner = { mine: true, running: true, url: options.gatewayUrl };
-  const key = { id: models.data[0]!.id, on: true };
-  const login = { ...codex.data[0]!, on: true };
-  const other = { ...login, id: 'other', pin: 'codex/other', user: otherUser };
-  const providers = [{ id: 'codex', account: { agent: 'codex' } }, { id: provider, keyList: [key] }];
-  let saveLogin = true;
-  respond(({ path, headers, body }) => {
-    if (headers.get('cookie') !== (path.startsWith('/api/') ? `magpie_web_${port}=${dummyValue}` : null)) return unsupported();
-    if (path === '/api/providers') return Response.json({ gateway: owner, providers });
-    if (path === '/v1/magpie/trace') return Response.json({ pid: 42 });
-    if (path === accountList || path === `${accountList}&provider=codex`) return Response.json({ data: [login, other, { ...models.data[0], on: key.on }] });
-    if (path === '/api/login/off' || path === '/api/login/on') {
-      expect(body).toEqual({ agent: 'codex', user: codexUser });
-      if (saveLogin) login.on = path.endsWith('/on');
-    } else if (path === '/api/keys/off' || path === '/api/keys/on') {
-      expect(body).toEqual({ id: provider, ref: key.id });
-      key.on = path.endsWith('/on');
-    } else return unsupported();
-    return Response.json({ providers });
-  });
-  const { execute } = createExecutor(config);
-  const toggle = (pin: string, enabled: boolean) => execute({ method: 'account.update', params: { accountPin: opaquePin(options, pin), enabled } });
-  for (const pin of [codexPin, rawPin]) {
-    await toggle(pin, false);
-    await toggle(pin, false);
-    expect(other.on).toBe(true);
-    await toggle(pin, true);
-  }
-  expect(calls.filter(call => call.method === 'POST').map(call => call.path)).toEqual(['/api/login/off', '/api/login/on', '/api/keys/off', '/api/keys/on']);
-  saveLogin = false;
-  await expect(toggle(codexPin, false)).rejects.toMatchObject({ code: 'HOST_ERROR' });
-  owner.mine = false;
-  const writes = calls.filter(call => call.method === 'POST').length;
-  await expect(toggle(codexPin, false)).rejects.toMatchObject({ code: 'CONFLICT' });
-  expect(calls.filter(call => call.method === 'POST')).toHaveLength(writes);
-  expect(calls.every(call => !call.path.startsWith(admin) && !call.headers.has('authorization'))).toBe(true);
+  write('web-page.json', { mode: 'local', port: Number(new URL(options.gatewayUrl).port), key: dummyValue });
+  await expect(createExecutor(config).execute({ method: 'account.update', params: { accountPin: opaquePin(options, rawPin), enabled: false } }))
+    .rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  expect(calls).toHaveLength(0);
 }));
 
 test('signed-in account alias and toggle preserve the exact user and detect partial failure', () => fixture(async ({ options, calls, respond }) => {

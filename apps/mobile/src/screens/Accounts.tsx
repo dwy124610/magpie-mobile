@@ -392,7 +392,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
           <Label tone="muted" size={12} style={{ flex: 1 }}>
             {allowedProvider
               ? '当前 Mac 的供应商白名单限制了账号启停和改名。'
-              : '要启停账号或改名，请在 Mac 的 Magpie 中打开「设置 → 网络与共享 → 浏览器访问」，选择「本机」。'}
+              : '要启停账号或改名，请为桌面插件配置具备本机管理权限的网关键。'}
           </Label>
         </View>
       </Card>
