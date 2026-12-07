@@ -11,7 +11,7 @@ import type { RunAction } from '../screenProps';
 import { BadgePill, Card, Label, usePalette } from '../ui';
 import { formatAccountIdentity } from './accountDisplay';
 import { QuotaWindowDetail, quotaNumber } from './QuotaWindowDetail';
-import { familyEstimate, quotaFamilies, windowLabel } from './quotaFamilies';
+import { familyEstimates, quotaFamilies, WEEKLY_WINDOW_MINUTES, windowLabel } from './quotaFamilies';
 import type { QuotaEstimate, QuotaFamily } from './quotaFamilies';
 import type { QuotaAccount } from './quotaUsage';
 
@@ -28,28 +28,29 @@ function estimateValue(estimate: QuotaEstimate) {
     : `${quotaNumber.format(estimate.remaining)} ${estimate.unit}`;
 }
 
-function estimateScope(estimate: QuotaEstimate) {
-  return [`当前 ${windowLabel(estimate.minutes)}`, estimate.lane, `${estimate.accounts} 个账号`].filter(Boolean).join(' · ');
-}
-
-function Estimate({ group, summary }: { group: QuotaFamily; summary?: boolean }) {
+function Estimates({ group, summary }: { group: QuotaFamily; summary?: boolean }) {
   const p = usePalette();
   const now = Number(useClockValue(value => String(Math.floor(value / 30_000) * 30_000)));
-  const estimate = familyEstimate(group.accounts, now || Date.now());
-  if (!estimate) return <Label size={12} tone="muted">{summary ? '暂无同窗口的额度读数' : `${group.accounts.length} 个账号`}</Label>;
-  const meter = <ProportionBar segments={[{ key: 'remaining', color: p.primary, value: estimate.remaining },
-    { key: 'used', color: p.track, value: estimate.limit - estimate.remaining }]} height={6} />;
-  if (!summary) return <>
-    <Label size={12} tone="muted">{estimateScope(estimate)} · {estimate.relative ? '平均剩余' : '预计剩余'}</Label>
-    {meter}
-    <Label size={15} weight="bold" tone="primary">{estimateValue(estimate)}</Label>
-  </>;
-  return <>
-    <Label size={13} tone="muted">{estimate.relative ? '账号平均剩余比例' : '预计剩余额度'}</Label>
-    <Label size={26} weight="bold" tone="primary">{estimateValue(estimate)}</Label>
-    {meter}
-    <Label size={12} tone="muted">{estimateScope(estimate)}{estimate.relative ? '' : ` · 合计 ${quotaNumber.format(estimate.limit)} ${estimate.unit}`}</Label>
-  </>;
+  const estimates = familyEstimates(group.accounts, now || Date.now());
+  if (!estimates.length) return <Label size={12} tone="muted">{summary ? '暂无同窗口的额度读数' : `${group.accounts.length} 个账号`}</Label>;
+  return estimates.map((estimate, index) => {
+    const period = estimate.minutes === WEEKLY_WINDOW_MINUTES ? '周额度' : `当前 ${windowLabel(estimate.minutes)}`;
+    const scope = [estimate.lane, `${estimate.accounts} 个账号`].filter(Boolean).join(' · ');
+    const meter = <ProportionBar segments={[{ key: 'remaining', color: p.primary, value: estimate.remaining },
+      { key: 'used', color: p.track, value: estimate.limit - estimate.remaining }]} height={6} />;
+    return <View key={estimate.minutes} style={[styles.estimate, index > 0 && styles.estimateDivider, { borderColor: p.border }]}>
+      {summary ? <>
+        <Label size={13} tone="muted">{period} · {estimate.relative ? '账号平均剩余比例' : '预计剩余额度'}</Label>
+        <Label size={26} weight="bold" tone="primary">{estimateValue(estimate)}</Label>
+        {meter}
+        <Label size={12} tone="muted">{scope}{estimate.relative ? '' : ` · 合计 ${quotaNumber.format(estimate.limit)} ${estimate.unit}`}</Label>
+      </> : <>
+        <Label size={12} tone="muted">{period} · {scope} · {estimate.relative ? '平均剩余' : '预计剩余'}</Label>
+        {meter}
+        <Label size={15} weight="bold" tone="primary">{estimateValue(estimate)}</Label>
+      </>}
+    </View>;
+  });
 }
 
 export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllowed, historySupported, onNestedChange }: {
@@ -179,7 +180,7 @@ export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllo
             <Label size={16} weight="bold" style={styles.grow}>{entry.name}</Label>
             <Icon name="chevron-right" size={18} color={p.muted} />
           </View>
-          <Estimate group={entry} />
+          <Estimates group={entry} />
         </Card>
       </Pressable>)}
     </ScrollView>)}
@@ -191,7 +192,7 @@ export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllo
             <Label size={24} weight="bold">{group.name}</Label>
             <Label size={13} tone="muted">{group.accounts.length} 个账号</Label>
           </View>
-          <Card><Estimate group={group} summary /></Card>
+          <Card><Estimates group={group} summary /></Card>
           <Label size={17} weight="bold">按账号查看</Label>
           {group.accounts.map((entry, index) => {
             const identity = formatAccountIdentity(entry);
@@ -246,5 +247,7 @@ const styles = StyleSheet.create({
   reading: { flexShrink: 1 },
   back: { minHeight: 46, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 13 },
   empty: { alignItems: 'center', paddingVertical: 20 },
+  estimate: { gap: 10 },
+  estimateDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   window: { minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 5 },
 });

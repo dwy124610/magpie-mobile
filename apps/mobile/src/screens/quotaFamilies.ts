@@ -3,6 +3,7 @@ import type { QuotaAccount } from './quotaUsage';
 
 export type QuotaFamily = { key: string; name: string; brand: string; accounts: QuotaAccount[] };
 export type QuotaEstimate = { minutes: number; unit: string; lane: string; limit: number; remaining: number; accounts: number; relative: boolean };
+export const WEEKLY_WINDOW_MINUTES = 7 * 24 * 60;
 
 export function quotaFamilies(quotas: readonly QuotaAccount[]): QuotaFamily[] {
   const result = new Map<string, QuotaFamily>();
@@ -29,7 +30,7 @@ export function windowLabel(minutes: number) {
   return `${minutes} 分钟`;
 }
 
-export function familyEstimate(accounts: readonly QuotaAccount[], now: number): QuotaEstimate | undefined {
+export function familyEstimates(accounts: readonly QuotaAccount[], now: number): QuotaEstimate[] {
   const estimates = new Map<string, { estimate: QuotaEstimate; pools: Set<string>; accounts: Set<string> }>();
   for (const account of accounts) {
     if (!account.enabled || account.signInStatus === 'expired') continue;
@@ -38,10 +39,13 @@ export function familyEstimate(accounts: readonly QuotaAccount[], now: number): 
       const capacity = window.capacity;
       const reset = Date.parse(window.resetsAt ?? '');
       if (!minutes || window.aside || !(reset > now && reset <= now + minutes * 60_000)) continue;
+      const weekly = minutes === WEEKLY_WINDOW_MINUTES;
       const lane = window.lane ?? '';
       const readings = [];
-      if (capacity) readings.push({ ...capacity, unit: quotaUnit(capacity.unit), relative: false });
-      if (window.usedPercent !== undefined) readings.push({ unit: '%', limit: 100, remaining: 100 - window.usedPercent, relative: true });
+      if (capacity && !weekly) readings.push({ ...capacity, unit: quotaUnit(capacity.unit), relative: false });
+      const remainingPercent = window.usedPercent !== undefined ? 100 - window.usedPercent
+        : weekly && capacity ? capacity.remaining / capacity.limit * 100 : undefined;
+      if (remainingPercent !== undefined) readings.push({ unit: '%', limit: 100, remaining: remainingPercent, relative: true });
       for (const reading of readings) {
         const { unit, relative } = reading;
         const key = JSON.stringify([minutes, unit, lane, relative]);
@@ -60,7 +64,11 @@ export function familyEstimate(accounts: readonly QuotaAccount[], now: number): 
       }
     }
   }
-  return [...estimates.values()].map(entry => entry.estimate).sort((a, b) =>
+  const ranked = [...estimates.values()].map(entry => entry.estimate).sort((a, b) =>
     Number(b.minutes === 300) - Number(a.minutes === 300) || Number(a.relative) - Number(b.relative) ||
-    b.accounts - a.accounts || a.minutes - b.minutes)[0];
+    b.accounts - a.accounts || a.minutes - b.minutes);
+  const [primary] = ranked;
+  if (!primary) return [];
+  const weekly = ranked.find(estimate => estimate.minutes === WEEKLY_WINDOW_MINUTES);
+  return weekly && weekly !== primary ? [primary, weekly] : [primary];
 }

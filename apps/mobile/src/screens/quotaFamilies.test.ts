@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { QuotaAccount } from './quotaUsage';
-import { familyEstimate, quotaFamilies } from './quotaFamilies';
+import { familyEstimates, quotaFamilies } from './quotaFamilies';
 
 const now = Date.parse('2026-12-05T08:00:00Z');
 const fiveHours = { name: '5h', resetsAt: '2026-12-05T10:00:00Z', usedPercent: 20,
@@ -21,12 +21,30 @@ test('combines current comparable GPT quotas once per account and pool, retainin
     account('g', [{ ...fiveHours, lane: 'special' }]),
   ];
   expect(quotaFamilies(accounts).map(group => group.name)).toEqual(['GPT']);
-  expect(familyEstimate(accounts, now)).toEqual({ minutes: 300, unit: '次', lane: '', remaining: 122, limit: 400,
-    accounts: 2, relative: false });
+  expect(familyEstimates(accounts, now)).toEqual([
+    { minutes: 300, unit: '次', lane: '', remaining: 122, limit: 400, accounts: 2, relative: false },
+    { minutes: 10080, unit: '%', lane: '', remaining: 80, limit: 100, accounts: 1, relative: true },
+  ]);
 });
 
 test('uses a clearly relative reading if subscriptions only report percentages', () => {
   const onlyPercent = { ...fiveHours, capacity: undefined };
-  const estimate = familyEstimate([account('a', [onlyPercent]), account('b', [{ ...onlyPercent, usedPercent: 80 }])], now);
-  expect(estimate).toMatchObject({ accounts: 2, remaining: 100, limit: 200, relative: true });
+  const estimates = familyEstimates([account('a', [onlyPercent]), account('b', [{ ...onlyPercent, usedPercent: 80 }])], now);
+  expect(estimates).toMatchObject([{ minutes: 300, accounts: 2, remaining: 100, limit: 200, relative: true }]);
+});
+
+test('averages the current weekly readings separately and shows a weekly-only family once', () => {
+  const weekly = { name: 'Weekly', resetsAt: '2026-12-10T08:00:00Z', usedPercent: 40 };
+  const accounts = [
+    account('a', [fiveHours, weekly, weekly]),
+    account('b', [{ ...weekly, name: '7 天', usedPercent: undefined, capacity: { unit: '次', limit: 50, remaining: 10 } }]),
+    account('c', [{ ...weekly, resetsAt: '2026-12-05T08:00:00Z' }]),
+  ];
+  expect(familyEstimates(accounts, now)).toMatchObject([
+    { minutes: 300, accounts: 1, remaining: 80, limit: 100, relative: false },
+    { minutes: 10080, accounts: 2, remaining: 80, limit: 200, relative: true },
+  ]);
+  expect(familyEstimates([account('a', [weekly])], now)).toMatchObject([
+    { minutes: 10080, accounts: 1, remaining: 60, limit: 100, relative: true },
+  ]);
 });
