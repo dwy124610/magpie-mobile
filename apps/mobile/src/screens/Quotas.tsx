@@ -413,7 +413,7 @@ function Rankings({ title, kind, rows }: {
   </Card>;
 }
 
-function UsageLedger({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
+function UsageLedger({ usage, aggregateOnly }: { usage: MagpieStateSnapshot['usage']; aggregateOnly?: boolean }) {
   const p = usePalette();
   const [period, setPeriod] = useState<UsagePeriod>('7d');
   const [selectedDate, setSelectedDate] = useState<string>();
@@ -439,11 +439,21 @@ function UsageLedger({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
       <StatTile icon="coins" label={`${prefix}花费`} value={costLabel(details.costUsd)}
         tone={details.costUsd === undefined ? 'neutral' : 'warning'} />
     </View>
-    <Rankings kind="model" title={details.costUsd === undefined ? '模型 Token 排行' : '模型消耗排行'}
-      rows={details.models.map(row => ({ ...row, id: row.model, name: row.model || '未命名模型' }))} />
-    <Rankings kind="agent" title={details.costUsd === undefined ? 'Agent Token 排行' : 'Agent 消耗排行'}
-      rows={details.agents.map(row => ({ ...row, id: row.agent, name: row.name || '未命名 Agent' }))} />
+    {!aggregateOnly && <>
+      <Rankings kind="model" title={details.costUsd === undefined ? '模型 Token 排行' : '模型消耗排行'}
+        rows={details.models.map(row => ({ ...row, id: row.model, name: row.model || '未命名模型' }))} />
+      <Rankings kind="agent" title={details.costUsd === undefined ? 'Agent Token 排行' : 'Agent 消耗排行'}
+        rows={details.agents.map(row => ({ ...row, id: row.agent, name: row.name || '未命名 Agent' }))} />
+    </>}
   </>;
+}
+
+export function SharedUsage({ usage }: { usage: MagpieStateSnapshot['usage'] }) {
+  return <ScrollView style={styles.screen} contentContainerStyle={styles.content} testID="shared-gateway-usage">
+    <View accessible accessibilityRole="header"><Label size={21} weight="bold">网关用量</Label></View>
+    <Label size={12} tone="muted">这台电脑共享的请求、Token 和费用汇总</Label>
+    <UsageLedger usage={usage} aggregateOnly />
+  </ScrollView>;
 }
 
 function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<ScreenProps, 'snapshot' | 'run' | 'quotaFocus' | 'onQuotaNestedChange'>) {
