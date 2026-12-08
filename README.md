@@ -10,7 +10,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square)
 ![App](https://img.shields.io/badge/App-1.3.0-blue?style=flat-square)
-![Plugin](https://img.shields.io/badge/Plugin-1.3.4-4f46e5?style=flat-square)
+![Plugin](https://img.shields.io/badge/Plugin-1.3.5-4f46e5?style=flat-square)
 ![Runtime](https://img.shields.io/badge/runtime-Bun%20%2B%20Expo-black?style=flat-square)
 ![E2EE](https://img.shields.io/badge/E2EE-X25519%20%2B%20AES--256--GCM-059669?style=flat-square)
 

@@ -132,7 +132,7 @@ test('blocks pre-pin dependencies: provider fallbacks, careful quota, remotes, p
 test('allows the installed full package through the provider isolation check', () => fixture(async ({ options, write }) => {
   const { execute } = createExecutor(options);
   const action = { method: 'account.test', params: { accountPin: opaquePin(options, rawPin) } } as const;
-  for (const spec of [manifest.name, `${manifest.name}@${manifest.version}`]) {
+  for (const spec of [manifest.name, `${manifest.name}@latest`, `${manifest.name}@${manifest.version}`]) {
     write('plugins.json', { plugins: [{ spec }] });
     await expect(execute(action)).resolves.toMatchObject({ ok: true });
   }
