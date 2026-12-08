@@ -48,6 +48,7 @@ async function verify() {
     assert(!readdirSync(packageRoot, { recursive: true }).some(path => /(^|[\\/])(?:java(?:\.exe)?|[^\\/]+\.jar|harness)(?:[\\/]|$)/i.test(String(path))),
       'Plugin package still includes Java artifacts');
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+    assert.equal(manifest.name, pluginManifest.name);
     assert.equal(manifest.version, pluginManifest.version);
     assert.deepEqual(manifest.repository, pluginManifest.repository);
     assert.equal(manifest.license, pluginManifest.license);

@@ -10,7 +10,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square)
 ![App](https://img.shields.io/badge/App-1.3.0-blue?style=flat-square)
-![Plugin](https://img.shields.io/badge/Plugin-1.3.3-4f46e5?style=flat-square)
+![Plugin](https://img.shields.io/badge/Plugin-1.3.4-4f46e5?style=flat-square)
 ![Runtime](https://img.shields.io/badge/runtime-Bun%20%2B%20Expo-black?style=flat-square)
 ![E2EE](https://img.shields.io/badge/E2EE-X25519%20%2B%20AES--256--GCM-059669?style=flat-square)
 
@@ -129,7 +129,7 @@ Bun Workspaces Monorepo，四个包：
 | :--- | :--- |
 | `packages/protocol` | 共享数据模型、Zod 校验、配对 URI 与端到端加解密协议（`@noble` X25519 + AES-256-GCM） |
 | `packages/relay` | 端到端加密 WebSocket 转发中继（Bun / Node），生产部署于自托管域名 |
-| `packages/plugin` | Magpie 桌面插件，提供侧边栏配对页和 Bun 宿主（npm `magpie-plugin-mobile`） |
+| `packages/plugin` | Magpie 桌面插件，提供侧边栏配对页和 Bun 宿主（npm `magpie-plugin-mobile-full`） |
 | `apps/mobile` | Expo（React Native + TypeScript）iOS & Android 客户端 |
 
 ```
@@ -154,7 +154,7 @@ Bun Workspaces Monorepo，四个包：
 
 ### 1. 桌面端安装插件
 
-从项目维护者处获取自用安装包，在单独的 Magpie 配置中安装。具体步骤见 [安装与配对指南](./docs/INSTALL.md)。安装后打开 **插件 → 移动端操控**。
+在自用的 Magpie 配置中运行 `magpie plugin add npm:magpie-plugin-mobile-full`。具体步骤见 [安装与配对指南](./docs/INSTALL.md)。安装后打开 **插件 → 移动端操控**。
 
 > 若需在手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
 

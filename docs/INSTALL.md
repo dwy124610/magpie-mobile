@@ -5,9 +5,11 @@ Magpie Mobile 由桌面插件和手机 App 组成。本指南适用于 1.3 系�
 ## 电脑端 · 安装自用插件
 
 1. 安装并打开 macOS 或 Windows 版 Magpie，使用自用版的独立配置。 [Magpie 官网](https://usemagpie.ai/)
-2. 使用维护者提供的本地安装包。macOS 运行 `magpie plugin add <安装包路径>`，Windows 运行 `magpie.exe plugin add <安装包路径>`。如果命令不在 PATH 中，请使用 Magpie 可执行文件的完整路径。
+2. macOS 运行 `magpie plugin add npm:magpie-plugin-mobile-full`，Windows 运行 `magpie.exe plugin add npm:magpie-plugin-mobile-full`。如果命令不在 PATH 中，请使用 Magpie 可执行文件的完整路径。
 3. 运行 `magpie plugin list` 核对插件已启用，再从侧栏「插件 → 移动端操控」打开配对页。
-4. 如需在手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
+4. 如需在手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。配对设备可以使用这台电脑已开放的管理功能。
+
+已经安装过旧自用版的用户，可以先停用旧安装，再装此包。继续使用原来的 Magpie 数据目录可保留配对。若原安装有自定义插件选项，在新安装中填入对应设置。每套 Magpie 配置启用一个 Magpie Mobile 插件。
 
 ## iPhone · 通过 TestFlight 安装
 

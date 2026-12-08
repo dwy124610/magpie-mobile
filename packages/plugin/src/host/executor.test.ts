@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Action, ActionParams } from '@magpie-mobile/protocol';
+import manifest from '../../package.json';
 import { opaquePin } from './access';
 import type { HostOptions } from './access';
 import { createExecutor } from './executor';
@@ -126,6 +127,17 @@ test('blocks pre-pin dependencies: provider fallbacks, careful quota, remotes, p
   write('plugins.json', { plugins: [{ spec: 'fixture-rewriting-plugin' }] });
   await expect(execute(action)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+}));
+
+test('allows the installed full package through the provider isolation check', () => fixture(async ({ options, write }) => {
+  const { execute } = createExecutor(options);
+  const action = { method: 'account.test', params: { accountPin: opaquePin(options, rawPin) } } as const;
+  for (const spec of [manifest.name, `${manifest.name}@${manifest.version}`]) {
+    write('plugins.json', { plugins: [{ spec }] });
+    await expect(execute(action)).resolves.toMatchObject({ ok: true });
+  }
+  write('plugins.json', { plugins: [{ spec: `${manifest.name}-lookalike` }] });
+  await expect(execute(action)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
 }));
 
 test('probe reports safe failure text, never an upstream error or response value', () => fixture(async ({ options, respond }) => {

@@ -14,7 +14,8 @@ import time
 import urllib.request
 
 
-PACKAGE_NAME = 'magpie-plugin-mobile'
+PACKAGE_NAME = 'magpie-plugin-mobile-full'
+LEGACY_PACKAGE_NAME = 'magpie-plugin-mobile'
 CLIENT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -134,7 +135,7 @@ def install(archive):
             if not target.is_relative_to(releases.resolve()) and not legacy_release:
                 raise ValueError('固定入口指向非 Magpie Mobile 发行目录')
         manifest = json.loads((previous / 'package.json').read_bytes())
-        if manifest.get('name') != PACKAGE_NAME:
+        if manifest.get('name') not in (PACKAGE_NAME, LEGACY_PACKAGE_NAME):
             raise ValueError('当前本地目录对应的插件不是 Magpie Mobile')
         old_release = entry.resolve() if entry.is_symlink() else None
         port = int((registered.get('options') or {}).get('port', 45673))

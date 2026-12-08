@@ -107,7 +107,7 @@ try {
     version: plugin.version,
     repository: plugin.repository,
     license: plugin.license,
-    description: 'Pair the Magpie Mobile companion with Magpie on macOS and Windows.',
+    description: 'Pair Magpie Mobile with your own desktop to view quotas and manage accounts, models and routes.',
     type: plugin.type,
     main: './src/index.js',
     magpie: plugin.magpie,

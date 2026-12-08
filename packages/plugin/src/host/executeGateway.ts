@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActionParams, RpcResult } from '@magpie-mobile/protocol';
+import manifest from '../../package.json';
 import { HostError } from '../hostContract';
 import { readAccounts, readJSON, requestJSON } from './access';
 import type { HostAccount, HostOptions } from './access';
@@ -83,6 +84,7 @@ export async function checkScope(options: HostOptions, operation: 'probe' | 'ref
         if (nativeField(plugin, 'off') === true) return false;
         const spec = nativeField(plugin, 'spec');
         return typeof spec !== 'string' || !(spec === 'magpie-plugin-mobile' ||
+          spec === manifest.name || spec === `${manifest.name}@${manifest.version}` ||
           (spec.startsWith('/') || spec.startsWith('file:///')) && resolve(spec.replace(/^file:\/\//, '')) === mobilePackage);
       })) {
         throw new HostError('UNAVAILABLE', '无法确认其他 Magpie 插件不会改变供应商范围');

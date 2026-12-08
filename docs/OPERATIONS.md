@@ -22,7 +22,7 @@ bun test
 
 ```sh
 bun run plugin:pack
-package="dist/npm/magpie-plugin-mobile-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
+package="dist/npm/magpie-plugin-mobile-full-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
 bun scripts/verify-plugin-package.ts "$package"
 python3 scripts/install-local-plugin.py "$package"
 ```
@@ -31,20 +31,20 @@ python3 scripts/install-local-plugin.py "$package"
 
 每次更新都在原生 Magpie 中打开侧栏「插件 → 移动端操控」。Magpie 原生侧栏的页面令牌关联注册路径，切换安装来源时旧页面可能返回 404 或提示「页面没有响应」。先回「插件」刷新目录，再进入「移动端操控」点「重试」。确认设备绑定页显示正确的中继、配对设备与本次更新入口，再切回「插件」并重新打开「移动端操控」。验收以两次打开原生页面的结果为准。
 
-## 自用高权限版本本地交付
+## 自用高权限版 npm 发布
 
-从已验收的自用版提交构建。自用包通过本地安装或私有测试渠道分发，公开 npm 包由社区上架版构建。
+在 `codex/mobile-full` 从已验收的提交构建 `magpie-plugin-mobile-full`。社区版 `magpie-plugin-mobile` 由 `main` 单独发布。
 
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
 bun test
 bun run plugin:pack
-package="dist/npm/magpie-plugin-mobile-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
+package="dist/npm/magpie-plugin-mobile-full-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
 bun scripts/verify-plugin-package.ts "$package"
 ```
 
-在独立的 Magpie 配置中用本地路径安装，打开「移动端操控」，核对配对和高权限入口。更新已登记的自用本地包时可用上面的本机安装流程。
+预检通过后运行 `npm publish "$package" --access public`。发布后核对 `npm view magpie-plugin-mobile-full dist-tags version`，在独立 Magpie 配置用 `magpie plugin add npm:magpie-plugin-mobile-full` 安装，再打开「移动端操控」，核对配对和高权限入口。走本地安装时先解包，再用包含 `package.json` 的目录安装。更新已登记的自用本地包时使用上面的本机安装流程。
 
 ## 订阅额度后台通知
 
