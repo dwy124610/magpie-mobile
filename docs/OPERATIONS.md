@@ -2,7 +2,7 @@
 
 ## 本地开发
 
-`main` 维护社区上架版并构建公开 npm 包。`codex/mobile-full` 继续维护自用高权限版的账号、模型和路由管理、管家巡检、签到及自动部署中继，并使用独立的本地构建和安装渠道。两版的维护及验收规则见 [AGENTS.md](../AGENTS.md)。
+`main` 维护社区上架版并构建 npm 包 `magpie-plugin-mobile`。`codex/mobile-full` 维护独立的 npm 包 `magpie-plugin-mobile-full`，提供账号、模型和路由管理、管家巡检、签到及自动部署中继。两版的发行版本各自递增。两版的维护及验收规则见 [AGENTS.md](../AGENTS.md)。
 
 ```sh
 bun install --frozen-lockfile
