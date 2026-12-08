@@ -1,4 +1,5 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
+import { isAlertableCooldown } from '@magpie-mobile/protocol';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
@@ -579,6 +580,10 @@ function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapsh
   const [error, setError] = useState('');
   const { routingGroups, seatHealth, groupTemplates } = snapshot;
   const readOnly = !!snapshot.allowedProvider;
+  const seatGroups = [
+    { title: '冷却席位', seats: seatHealth.filter(seat => seat.state === 'resting'), icon: 'clock' },
+    { title: '运行中席位', seats: seatHealth.filter(seat => seat.state === 'busy'), icon: 'activity' },
+  ] as const;
 
   async function create(kind: CreateKind) {
     const trimmed = name.trim();
@@ -596,40 +601,44 @@ function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapsh
   return <>
     <ScrollView style={styles.screen} contentContainerStyle={styles.stateList} keyboardShouldPersistTaps="handled" testID="routing-state-list">
       <View>{header}</View>
-      <Card style={seatHealth.length > 0 ? { backgroundColor: p.warningSoft, borderColor: p.warning } : undefined}>
-        <View style={styles.inlineRow}>
-          <Icon name={seatHealth.length > 0 ? 'alert' : 'check-circle'} size={17} color={seatHealth.length > 0 ? p.warning : p.success} />
-          <Label weight="bold" tone={seatHealth.length > 0 ? 'warning' : 'text'}>异常与冷却席位（{seatHealth.length}）</Label>
-        </View>
-        {seatHealth.length === 0 && <Label tone="muted" size={13}>全部号池席位健康，暂无冷却或过载账号。</Label>}
-        {seatHealth.map((seat, index) => {
-          const identity = formatAccountIdentity(snapshot.quotas.find(quota => quota.accountPin === seat.accountPin) ?? seat);
-          return <View key={seat.restKey} style={[styles.seat, index > 0 && { borderTopColor: p.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 }]}>
-            <BrandBadge id={seat.providerId} label={seat.providerName} size={32} />
-            <View style={styles.seatCopy}>
-              <Label weight="bold" numberOfLines={1}>{seat.providerName || seat.providerId} · {identity.primary}</Label>
-              {!!identity.secondary && <Label size={12} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
-              <View style={[styles.chips, styles.wrap]}>
-                <BadgePill icon={seat.state === 'resting' ? 'clock' : 'flame'} surfaceBg
-                  label={[seat.state === 'resting' ? '冷却中' : '繁忙', seat.reason].filter(Boolean).join(' · ')}
-                  tone="warning" />
-                {!!seat.modelId && <BadgePill label={shortModelName(seat.modelId)} surfaceBg />}
+      {seatGroups.map(({ title, seats, icon }) => {
+        if (icon === 'activity' && seats.length === 0) return null;
+        const warning = seats.some(isAlertableCooldown);
+        return <Card key={title} style={warning ? { backgroundColor: p.warningSoft, borderColor: p.warning } : undefined}>
+          <View style={styles.inlineRow}>
+            <Icon name={warning ? 'alert' : icon} size={17} color={warning ? p.warning : p.muted} />
+            <Label weight="bold" tone={warning ? 'warning' : 'text'}>{title}（{seats.length}）</Label>
+          </View>
+          {seats.length === 0 && <Label tone="muted" size={13}>暂无冷却席位。</Label>}
+          {seats.map((seat, index) => {
+            const identity = formatAccountIdentity(snapshot.quotas.find(quota => quota.accountPin === seat.accountPin) ?? seat);
+            const seatWarning = isAlertableCooldown(seat);
+            return <View key={seat.restKey} style={[styles.seat, index > 0 && { borderTopColor: p.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 }]}>
+              <BrandBadge id={seat.providerId} label={seat.providerName} size={32} />
+              <View style={styles.seatCopy}>
+                <Label weight="bold" numberOfLines={1}>{seat.providerName || seat.providerId} · {identity.primary}</Label>
+                {!!identity.secondary && <Label size={12} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
+                <View style={[styles.chips, styles.wrap]}>
+                  <BadgePill icon={icon} surfaceBg tone={seatWarning ? 'warning' : 'neutral'}
+                    label={[seat.state === 'resting' ? '冷却中' : '运行中', seatWarning && seat.reason].filter(Boolean).join(' · ')} />
+                  {!!seat.modelId && <BadgePill label={shortModelName(seat.modelId)} surfaceBg />}
+                </View>
+                {seat.restUntil && <Label size={12} tone="muted">预计 {dateTimeLabel(seat.restUntil)} 恢复</Label>}
               </View>
-              {seat.restUntil && <Label size={12} tone="muted">预计 {dateTimeLabel(seat.restUntil)} 恢复</Label>}
-            </View>
-            <View style={styles.seatRight}>
-              {seat.loadPercent !== undefined && (
-                <RingGauge percent={seat.loadPercent} size={42} strokeWidth={4.5} color={p.warning} label={`${Math.round(seat.loadPercent)}%`} />
-              )}
-              {!readOnly && seat.canUnrest && (
-                <Button icon="refresh" label="恢复" disabled={pending} testID={`routing-unrest-${index}`}
-                  onPress={() => { void execute('无法恢复席位', 'seat.unrest', { restKey: seat.restKey }); }} />
-              )}
-            </View>
-          </View>;
-        })}
-        {pending && !creating && <ActivityIndicator color={p.primary} accessibilityLabel="正在同步到 Mac" />}
-      </Card>
+              <View style={styles.seatRight}>
+                {seat.loadPercent !== undefined && (
+                  <RingGauge percent={seat.loadPercent} size={42} strokeWidth={4.5} color={p.primary} label={`${Math.round(seat.loadPercent)}%`} />
+                )}
+                {!readOnly && seat.canUnrest && (
+                  <Button icon="refresh" label="恢复" disabled={pending} testID={`routing-unrest-${index}`}
+                    onPress={() => { void execute('无法恢复席位', 'seat.unrest', { restKey: seat.restKey }); }} />
+                )}
+              </View>
+            </View>;
+          })}
+          {icon === 'clock' && pending && !creating && <ActivityIndicator color={p.primary} accessibilityLabel="正在同步到 Mac" />}
+        </Card>;
+      })}
 
       <Section title="路由组" icon="git-branch"
         action={!readOnly ? <Chip icon="plus" label="新建路由组" tone="primary" disabled={pending} testID="routing-create-group"

@@ -1,4 +1,5 @@
 import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
+import { isAlertableCooldown } from '@magpie-mobile/protocol';
 import { type ComponentProps, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { EmptyIllustration, LatencySignal, ProportionBar, RingGauge } from '../charts';
@@ -55,7 +56,8 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
   const identity = formatAccountIdentity(account);
   const firstWindow = account.windows.find(w => w.usedPercent !== undefined && !w.aside) ?? account.windows.find(w => w.usedPercent !== undefined);
   const winTone = firstWindow?.usedPercent !== undefined ? quotaTone(firstWindow.usedPercent) : undefined;
-  const statusColor = !account.enabled ? p.muted : account.signInStatus === 'expired' ? p.danger : seat ? p.warning : p.success;
+  const seatWarning = !!seat && isAlertableCooldown(seat);
+  const statusColor = !account.enabled ? p.muted : account.signInStatus === 'expired' ? p.danger : seatWarning ? p.warning : p.success;
 
   return <View renderToHardwareTextureAndroid={!expanded} style={[styles.account, { borderColor: p.border }]}>
     <View style={styles.accountRowMain}>
@@ -72,7 +74,8 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
             {!!identity.planBadge && <BadgePill label={identity.planBadge} tone="primary" />}
             {weightMode && <BadgePill icon="scale" label={`权重 ${account.weight ?? 1}`} tone="primary" />}
             {account.signInStatus === 'expired' && <BadgePill icon="alert" label="登录失效" tone="danger" />}
-            {seat && <BadgePill icon="clock" label={seat.state === 'resting' ? '冷却中' : '繁忙'} tone="warning" />}
+            {seat && <BadgePill icon={seat.state === 'resting' ? 'clock' : 'activity'}
+              label={seat.state === 'resting' ? '冷却中' : '运行中'} tone={seatWarning ? 'warning' : 'neutral'} />}
             {firstWindow && firstWindow.usedPercent !== undefined && winTone && (
               <BadgePill label={`${firstWindow.name} ${Math.round(firstWindow.usedPercent)}%`} tone={winTone} />
             )}
@@ -126,8 +129,8 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
         </View>
       )}
       {seat && (
-        <Label size={12} tone="warning">
-          席位状态：{seat.state === 'resting' ? '冷却中' : '高负载繁忙'}{seat.reason ? `（${seat.reason}）` : ''}
+        <Label size={12} tone={seatWarning ? 'warning' : 'muted'}>
+          席位状态：{seat.state === 'resting' ? '冷却中' : '运行中'}{seatWarning && seat.reason ? `（${seat.reason}）` : ''}
         </Label>
       )}
     </CollapsibleSection>

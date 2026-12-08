@@ -1588,7 +1588,7 @@ function discardModelDrafts() {
 // P-M3: Rules & Inline Linked Thresholds
 // ============================================================================
 const botRules = [
-  ['cooldownAlert', '席位冷却', '账号因限流或服务异常进入冷却时提醒。', []],
+  ['cooldownAlert', '席位冷却', '席位因限流进入冷却，或发生导致请求失败的服务冷却时提醒。', []],
   ['quotaLowAlert', '额度预警', '额度用量达到预警阈值或耗尽时提醒。', ['quotaLowThreshold']],
   ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。', ['resetLeadMinutes', 'resetUnderusedMax']],
   ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。', ['resetCardLeadHours']],

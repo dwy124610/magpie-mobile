@@ -147,7 +147,7 @@ export interface BotMessage {
 
 | 规则类别 | 触发判定逻辑 | 边沿去重指纹（`dedupeKey`） | 卡片自带确定性快捷按钮 |
 | :--- | :--- | :--- | :--- |
-| **1. 冷却/限流**（US-B03） | 启用账号席位在 `seatHealth` 中出现 `state === "resting"` | `rest:${restKey}:${restUntil ?? "indef"}` | `[立即解除冷却]`（若 `canUnrest`）、`[给替代建议]` |
+| **1. 冷却/限流**（US-B03） | 启用账号席位在 `seatHealth` 中出现 `state === "resting"` 且允许提醒。服务异常冷却需要有同一冷却周期内的终态 5xx 证据 | `rest:${restKey}:${restUntil ?? "indef"}` | `[立即解除冷却]`（若 `canUnrest`）、`[给替代建议]` |
 | **2. 额度见底**（US-B04） | 启用账号的业务窗口达到预警值（默认 90%）或耗尽 | 账号、窗口、周期标识同一张卡，90% → 100% 只升级一次 | 有可用卡和执行能力时提供用卡入口，也可查看其他可用账号 |
 | **3. 快重置余量**（US-B05） | 距重置大于 0 且不足 30 分钟，同时已用低于 70% | 账号、窗口、重置时间 | 查看该号额度。池支持 `pace-drain` 时可选择「将此号池切为临期优先」 |
 | **4a. 登录过期**（US-B06） | 启用账号（`enabled === true`）出现 `signInStatus === "expired"` | `expired:${accountPin}`（重新变为 `ok` 或被停用后清除） | `[先停用该故障号]`（`account.update`），正文提示回 Mac 完成 OAuth 重登 |

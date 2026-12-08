@@ -1,4 +1,4 @@
-import { accountRef, allowedQuotas, beijingTime, botCardSchema, botModelIdSchema, businessWindows, quotaLink, randomId, timeLabel } from '@magpie-mobile/protocol';
+import { accountRef, allowedQuotas, beijingTime, botCardSchema, botModelIdSchema, businessWindows, isAlertableCooldown, quotaLink, randomId, timeLabel } from '@magpie-mobile/protocol';
 import type { BotAccountRef, BotCard, BotConfig, BotQuickAction } from '@magpie-mobile/protocol';
 import { addMessage, amendMessage } from './store';
 import type { BotStore, Dedupe } from './store';
@@ -46,7 +46,7 @@ export function inspect(snapshot: Snapshot, rules: BotConfig['rules'], capabilit
   const signals: Signal[] = [];
   if (rules.cooldownAlert) for (const seat of snapshot.seatHealth) {
     const q = accounts.get(seat.accountPin);
-    if (!q || seat.state !== 'resting' || (seat.restUntil && Date.parse(seat.restUntil) <= now)) continue;
+    if (!q || !isAlertableCooldown(seat) || (seat.restUntil && Date.parse(seat.restUntil) <= now)) continue;
     const model = seat.modelId && (seat.modelId.startsWith(`${q.providerId}/`) ? seat.modelId : `${q.providerId}/${seat.modelId}`);
     const target = accountRef(q, undefined, botModelIdSchema.safeParse(model).data);
     const actions = new CardActions();
