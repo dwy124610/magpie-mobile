@@ -2,35 +2,12 @@
 
 Magpie Mobile 由桌面插件和手机 App 组成。本指南适用于 1.3 系列。
 
-## Mac 端 · 安装插件
+## 电脑端 · 安装自用插件
 
-1. 安装并打开 macOS 版 Magpie。终端运行 `magpie status`，确认网关正在运行。 [Magpie 官网](https://usemagpie.ai/)
-2. 打开终端，从 npm 安装最新版插件。 [npm 安装页](https://www.npmjs.com/package/magpie-plugin-mobile)
-
-```sh
-magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
-"$magpie_cli" plugin add npm:magpie-plugin-mobile
-```
-
-   中国大陆网络下载慢时，可以只为本次安装指定腾讯云 npm 镜像。镜像同步存在延迟，安装后用 `magpie plugin list` 核对版本。 [Magpie 镜像说明](https://usemagpie.ai/docs/zh/plugins)
-
-   ```sh
-   BUN_CONFIG_REGISTRY=https://mirrors.cloud.tencent.com/npm/ "$magpie_cli" plugin add npm:magpie-plugin-mobile
-   ```
-
-3. 运行 `magpie plugin list`，确认当前插件已启用。若同时看到旧版，禁用旧版插件条目。重新打开 Magpie，选择「移动端操控」。
-4. 要从手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
-
-## Windows 端 · 安装插件
-
-1. 安装并打开 Windows 原生版 Magpie。 [Magpie 官网](https://usemagpie.ai/)
-2. Windows 配对需要插件 1.3.2 或更新版本。在 PowerShell 中运行以下命令。若 `magpie.exe` 未加入 PATH，使用 Windows 版 `magpie.exe` 的完整路径。
-
-```powershell
-magpie.exe plugin add npm:magpie-plugin-mobile
-```
-
-3. 从 Magpie 侧栏打开「插件 → 移动端操控」。在手机 Magpie Mobile 中点「扫描配对二维码」，扫描一次性配对码并确认绑定。手机 App 若仍显示「绑定 Mac」，也可用于绑定 Windows。
+1. 安装并打开 macOS 或 Windows 版 Magpie，使用自用版的独立配置。 [Magpie 官网](https://usemagpie.ai/)
+2. 使用维护者提供的本地安装包。macOS 运行 `magpie plugin add <安装包路径>`，Windows 运行 `magpie.exe plugin add <安装包路径>`。如果命令不在 PATH 中，请使用 Magpie 可执行文件的完整路径。
+3. 运行 `magpie plugin list` 核对插件已启用，再从侧栏「插件 → 移动端操控」打开配对页。
+4. 如需在手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
 
 ## iPhone · 通过 TestFlight 安装
 
@@ -69,3 +46,7 @@ magpie.exe plugin add npm:magpie-plugin-mobile
 1. 在 Mac 插件中切到「Bot 管家」，开启巡检。手机离线期间，Mac 仍会按设置记录提醒。
 2. 如需自由提问，从已接入的供应商中选择主模型。可以固定账号、先测试连接，再保存。备用模型可选。体检、额度、配置和历史测速无需选择模型。
 3. 手机从任意业务页顶栏打开「管家」。提醒可跳到对应账号的额度页，也可从原卡办理。使用重置卡、删除路由组和删除 Profile 时，请在卡片中确认具体对象和影响。
+
+## 查看订阅预测
+
+电脑可在「已授权移动设备」为当前手机开启「共享订阅额度」。手机从「额度用量 → 订阅额度」打开预测页，选择「5 小时」或「周额度」后可点账号查看实际读数、预计变化和重置标记。

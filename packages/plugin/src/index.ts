@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
 import { MobileBridge } from './bridge';
 import { loopbackGateway } from './host/access';
+import { createSubscriptionReader } from './host/subscriptions';
+import { SubscriptionPush } from './subscriptionPush';
 import { createMagpieHost } from './host';
 import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
@@ -57,12 +59,17 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
         exe: process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY,
         webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
       const host = createMagpieHost(hostOptions);
+      const subscriptions = createSubscriptionReader(gatewayUrl, disk.current.exchangeKey, allowedProvider);
+      const pushEndpoint = process.env.MAGPIE_MOBILE_QUOTA_PUSH_URL;
+      const push = pushEndpoint ? new SubscriptionPush(join(configDir, 'mobile-quota-push.json'), disk.current.macId, pushEndpoint,
+        mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId && device.shareSubscriptions && device.quotaNotifications),
+        subscriptions) : undefined;
       const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),
         createRelayDeployment(relayProxy?.origin), gatewayUrl);
       const bridge = new MobileBridge(new TransportSettings(configDir, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
-      }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider));
+      }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider), subscriptions, push);
       // An open native frame can keep the previous page script after an update.
       const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)

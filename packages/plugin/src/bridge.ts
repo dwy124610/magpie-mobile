@@ -2,22 +2,23 @@ import { dirname, join } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
   isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema, relayKeyFailure,
-  rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
+  rpcCallSchema, pushTicketNonce, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportQuota } from '@magpie-mobile/protocol';
+import type { Action, BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportQuota, SubscriptionAccess, Subscriptions } from '@magpie-mobile/protocol';
 import { BotService } from './bot/service';
 import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
 import { HostError } from './hostContract';
 import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
+import type { SubscriptionPush } from './subscriptionPush';
 import { lanHosts, lanUnavailable, probeVps, startLanRelay, TransportSettings } from './transport';
 import type { TransportDraft, TransportRoute } from './transport';
 import type { createArenaCaller } from './arena';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 const keyIssues = {
@@ -26,6 +27,8 @@ const keyIssues = {
   key_revoked: 'KEY 无效，请向发布者重新领取',
   quota_exceeded: '流量已用尽，官方中继已停止转发',
 };
+type SubscriptionAction = Extract<Action, { method: `subscriptions.${string}` }>;
+const isSubscriptionAction = (action: Action): action is SubscriptionAction => action.method.startsWith('subscriptions.');
 const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
 const inspectionLabels = {
   cooldown: '席位冷却', quota_low: '额度预警', reset_waste: '窗口临近重置', account_expired: '登录过期',
@@ -63,7 +66,8 @@ export class MobileBridge {
 
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
-    private readonly arena?: ReturnType<typeof createArenaCaller>) {
+    private readonly arena?: ReturnType<typeof createArenaCaller>,
+    private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     // Upgrades keep an already paired device on its existing relay until the user changes the transport.
@@ -95,6 +99,7 @@ export class MobileBridge {
   start() {
     if (this.running) return;
     this.running = true;
+    this.subscriptionPush?.start();
     this.bot?.start();
     if (!this.transportSelected) return;
     const route = this.settings.resolve();
@@ -107,6 +112,7 @@ export class MobileBridge {
   }
   stop() {
     this.running = false;
+    this.subscriptionPush?.stop();
     this.bot?.stop();
     this.closeTransport();
     void this.lanRelay?.stop(true);
@@ -121,7 +127,7 @@ export class MobileBridge {
     return { connected: this.connected && !addressLost, hostname: this.mac.hostname, relay: host,
       transport: { selected: this.transportSelected, mode: kind, host, quota: this.quota, lanHost, lanPort, vpsUrl, vpsLatencyMs: this.vpsProbe?.relay === route.pairRelay ? this.vpsProbe.latencyMs : undefined, hasOfficialKey: !!this.settings.officialKey, lanHosts: hosts },
       issue: addressLost ? lanUnavailable : this.connectionIssue || this.issue,
-      devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName,
+      devices: this.disk.current.pairedMobiles.map(({ mobileId, deviceName, pairedAt }) => ({ mobileId, deviceName, subscriptionAccess: this.subscriptionReader ? { ...this.subscriptionAccess(mobileId), notificationsAvailable: Boolean(this.subscriptionPush) } : undefined,
         ...(this.seen.get(mobileId) ?? { online: false, lastSeenAt: pairedAt }) })) };
   }
   private vpsProbe?: Awaited<ReturnType<typeof probeVps>>;
@@ -150,6 +156,7 @@ export class MobileBridge {
 
       if (changed) {
         for (const { mobileId } of this.disk.current.pairedMobiles) {
+          this.revokeSubscriptionPush(mobileId);
           this.event(mobileId, { method: 'transport.rebindRequired', params: {} });
           this.bot?.chat.stop(mobileId);
         }
@@ -207,6 +214,7 @@ export class MobileBridge {
     return this.serial.run(() => {
       if (!this.disk.current.pairedMobiles.some(({ mobileId }) => mobileId === macDeviceId)) throw new HostError('NOT_FOUND', '设备已经解绑');
       this.disk.remove(macDeviceId);
+      this.revokeSubscriptionPush(macDeviceId);
       this.event(macDeviceId, { method: 'device.unbound', params: {} });
       this.revoke(macDeviceId);
     });
@@ -249,6 +257,56 @@ export class MobileBridge {
     });
   }
 
+  private revokeSubscriptionPush(mobileId: string) {
+    try { this.subscriptionPush?.revoke(mobileId); }
+    catch { this.issue = '后台通知撤销等待重试'; }
+  }
+  private subscriptionAccess(mobileId: string): SubscriptionAccess {
+    const device = this.disk.current.pairedMobiles.find(entry => entry.mobileId === mobileId);
+    const shared = Boolean(this.subscriptionReader && device?.shareSubscriptions);
+    const notificationsAllowed = Boolean(shared && device?.quotaNotifications && this.subscriptionPush);
+    let notificationsEnabled = false;
+    try { notificationsEnabled = notificationsAllowed && this.subscriptionPush!.enabled(mobileId); }
+    catch { this.issue = '本机后台通知授权暂不可用'; }
+    return { shared, notificationsAllowed, notificationsEnabled };
+  }
+  setSubscriptionAccess(mobileId: string, shared: boolean, notifications: boolean): Promise<SubscriptionAccess> {
+    return this.serial.run(() => {
+      if (!this.subscriptionReader || (notifications && !this.subscriptionPush)) {
+        throw new HostError('UNAVAILABLE', '当前插件未配置此功能');
+      }
+      if (!this.disk.setSubscriptionAccess(mobileId, { shareSubscriptions: shared, quotaNotifications: shared && notifications })) {
+        throw new HostError('NOT_FOUND', '设备已经解绑');
+      }
+      if (!shared || !notifications) this.revokeSubscriptionPush(mobileId);
+      const access = this.subscriptionAccess(mobileId);
+      // Older apps reject unknown events without advancing the channel sequence.
+      if (this.peers.get(mobileId)?.subscriptionAware) this.event(mobileId, { method: 'subscriptions.access', params: access });
+      return access;
+    });
+  }
+  private async runSubscriptionAction(mobileId: string, action: Extract<Action, { method: `subscriptions.${string}` }>): Promise<RpcResult> {
+    const access = this.subscriptionAccess(mobileId);
+    switch (action.method) {
+      case 'subscriptions.status': return { subscriptionAccess: access };
+      case 'subscriptions.read': {
+        if (!access.shared || !this.subscriptionReader) throw new HostError('FORBIDDEN', '请在电脑上为这台手机开启订阅额度');
+        return { subscriptions: await this.subscriptionReader() };
+      }
+      case 'subscriptions.pushTicket': {
+        if (!access.notificationsAllowed) throw new HostError('FORBIDDEN', '请在电脑上开启后台通知');
+        const expiresAt = Date.now() + 120_000;
+        const { signingKey } = this.disk.current;
+        return { quotaPushTicket: { mobileId, ticket: { expiresAt, publicKey: signingPublicKey(signingKey),
+          signature: signRelayChallenge(signingKey, this.mac.macId, pushTicketNonce(mobileId, action.params.tokenHash, expiresAt)) } } };
+      }
+      case 'subscriptions.push': {
+        if (action.params.capability && !access.notificationsAllowed) throw new HostError('FORBIDDEN', '请在电脑上开启后台通知');
+        await this.subscriptionPush?.register(mobileId, action.params.capability);
+        return { subscriptionAccess: this.subscriptionAccess(mobileId) };
+      }
+    }
+  }
   private connect() {
     if (!this.running || !this.transportSelected) return;
     const { connectRelay, kind } = this.settings.resolve();
@@ -393,6 +451,17 @@ export class MobileBridge {
       this.reply(mobileId, existing, id, { error: { code: 'BAD_REQUEST', message: '操作参数不正确' } });
       return;
     }
+    if (isSubscriptionAction(action)) {
+      existing.subscriptionAware = true;
+      void this.serial.run(async () => {
+        if (this.peers.get(mobileId) !== existing) return;
+        try { this.reply(mobileId, existing, id, { result: await this.runSubscriptionAction(mobileId, action) }); }
+        catch (error) {
+          this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
+        }
+      }).catch(() => { this.issue = '读取订阅额度失败'; });
+      return;
+    }
     if (action.method === 'arena.request') {
       if (!this.arena || (existing.arenaPending ?? 0) >= 4) {
         this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '竞技场连接暂不可用，请稍后重试。' } });
@@ -446,6 +515,7 @@ export class MobileBridge {
           case 'device.unbindSelf':
             if (action.params.mobileId !== mobileId) throw new HostError('FORBIDDEN', '只能解绑当前手机');
             this.disk.remove(mobileId);
+            this.revokeSubscriptionPush(mobileId);
             this.reply(mobileId, existing, id, { result });
             this.revoke(mobileId);
             return;
@@ -491,7 +561,8 @@ export class MobileBridge {
         this.bot?.observe(observed);
         const revision = (this.state?.revision ?? 0) + 1;
         const { kind, host } = this.settings.resolve();
-        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary,
+        const next = { ...observed, revision,
+          ...(this.subscriptionReader ? { subscriptionsSupported: true as const } : {}), botSummary: this.bot?.store.cursor().summary,
           transport: { kind, host, quota: this.quota } };
         const update = snapshotUpdate(this.state, next);
         if (!update) return this.state!;

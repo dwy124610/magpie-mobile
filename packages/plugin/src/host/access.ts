@@ -39,7 +39,7 @@ export function loopbackGateway(address: string): string {
   }
   return url.origin;
 }
-export async function requestJSON(options: HostOptions, path: string, init: RequestInit = {}): Promise<unknown> {
+export async function requestJSON(options: Pick<HostOptions, 'gatewayUrl'>, path: string, init: RequestInit = {}): Promise<unknown> {
   if (!/^\/(?!\/)/.test(path) || path.includes('\\')) throw new HostError('BAD_REQUEST', '网关接口路径无效');
   const base = loopbackGateway(options.gatewayUrl);
   const headers = new Headers(init.headers);

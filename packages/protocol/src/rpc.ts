@@ -4,6 +4,8 @@ import { botAttachmentRequestSchema, botAttachmentResultSchema } from './botAtta
 import { botChatEventSchema, botChatRequestSchema, botChatResultSchema } from './botChat';
 import { count, id, routingRuleSchema, serviceTierSchema, snapshotPatchSchema, snapshotSchema, templateKind, traceItemSchema, transportId } from './state';
 import { quotaUsageSchema } from './quota';
+import { subscriptionAccessSchema, subscriptionsSchema } from './subscriptions';
+import { pushSecretSchema, pushTicketSchema } from './quotaPush';
 import { arenaReplySchema, arenaRequestSchema } from './arena';
 
 const none = z.strictObject({});
@@ -28,6 +30,10 @@ export const actionSchemas = {
   ...botActionSchemas,
   'arena.request': arenaRequestSchema,
   'state.getNow': none,
+  'subscriptions.status': none,
+  'subscriptions.read': none,
+  'subscriptions.pushTicket': z.strictObject({ tokenHash: pushSecretSchema }),
+  'subscriptions.push': z.strictObject({ capability: pushSecretSchema.optional() }),
   'trace.subscribe': none,
   'trace.unsubscribe': none,
   'agent.setModel': z.strictObject({ ...agent, model: z.string().max(512) }),
@@ -96,6 +102,9 @@ export const resultSchema = z.strictObject({
   snapshot: snapshotSchema.optional(), ok: z.boolean().optional(),
   latencyMs: z.number().min(0).optional(), errorText: z.string().max(300).optional(),
   quotaUsage: quotaUsageSchema.optional(),
+  subscriptions: subscriptionsSchema.optional(),
+  subscriptionAccess: subscriptionAccessSchema.optional(),
+  quotaPushTicket: z.strictObject({ ticket: pushTicketSchema, mobileId: transportId }).optional(),
   arena: arenaReplySchema.optional(),
   ...z.object(botResultFields).partial().shape,
 }).refine(result => {
@@ -126,6 +135,7 @@ export const rpcEventSchema = z.discriminatedUnion('method', [
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('trace.batch'), params: traceBatchSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('device.unbound'), params: none }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('transport.rebindRequired'), params: none }),
+  z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('subscriptions.access'), params: subscriptionAccessSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.event'), params: botEventSchema }),
   z.strictObject({ kind: z.literal('event'), ...header, method: z.literal('bot.chat.event'), params: botChatEventSchema }),
 ]);

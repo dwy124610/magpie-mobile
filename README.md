@@ -154,14 +154,7 @@ Bun Workspaces Monorepo，四个包：
 
 ### 1. 桌面端安装插件
 
-```sh
-magpie_cli=/Applications/magpie.app/Contents/MacOS/magpie
-"$magpie_cli" plugin add npm:magpie-plugin-mobile
-```
-
-Windows 安装、国内 npm 镜像和手机配对请见 [安装与配对指南](./docs/INSTALL.md)。
-
-运行 `magpie plugin list` 确认新版已启用，然后从 Magpie 侧边栏进入 **插件 → 移动端操控**。插件 1.3.3 的 npm 压缩包为 3.21 MiB，管家和附件处理使用 Magpie 自带的 Bun。 [npm 1.3.3](https://www.npmjs.com/package/magpie-plugin-mobile/v/1.3.3)
+从项目维护者处获取自用安装包，在单独的 Magpie 配置中安装。具体步骤见 [安装与配对指南](./docs/INSTALL.md)。安装后打开 **插件 → 移动端操控**。
 
 > 若需在手机「号池管理」启停账号或修改备注，请为桌面插件显式配置具备本机管理权限的网关键。
 

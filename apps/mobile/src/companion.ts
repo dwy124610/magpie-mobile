@@ -4,7 +4,7 @@ import {
   relayControlSchema, relayHttp, relayKeyFailure, rpcEventSchema, rpcReplySchema, webRandom,
 } from '@magpie-mobile/protocol';
 import type {
-  ActionMethod, ActionParams, BotChatEvent, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcErrorCode, RpcEvent, RpcReply, RpcResult, TraceBatch, TransportKind,
+  ActionMethod, ActionParams, BotChatEvent, BotState, MagpieStateSnapshot, RandomBytes, RelayControl, RpcErrorCode, RpcEvent, RpcReply, RpcResult, TraceBatch, TransportKind, SubscriptionAccess, Subscriptions,
 } from '@magpie-mobile/protocol';
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
@@ -27,6 +27,9 @@ export type CompanionState = Selection & {
   loaded: boolean;
   status: 'connecting' | 'online' | 'offline' | 'idle';
   snapshot: MagpieStateSnapshot | null;
+  subscriptionAccess?: SubscriptionAccess;
+  subscriptions?: Subscriptions;
+  subscriptionError?: string;
   bot: BotState | null;
   botChatEvent?: BotChatEvent;
   traces: TraceBatch;
@@ -87,11 +90,18 @@ export class Companion {
   private live = false;
   private botMac?: string;
   private disposed = false;
+  private subscriptionRead = 0;
   private readonly blocked = new Map<string, TransportFailure>();
+  private readonly bindingRemovedListeners = new Set<(macId: string) => void>();
   private readonly chatEventListeners = new Set<(event: BotChatEvent) => void>();
 
   constructor(vault: Vault, private readonly random: RandomBytes = webRandom, private readonly openFrame: typeof decrypt = decrypt) {
     this.records = new CompanionVault(vault);
+  }
+
+  onBindingRemoved(listener: (macId: string) => void) {
+    this.bindingRemovedListeners.add(listener);
+    return () => { this.bindingRemovedListeners.delete(listener); };
   }
 
   onBotChatEvent(listener: (event: BotChatEvent) => void): () => void {
@@ -182,6 +192,36 @@ export class Companion {
     if (method === 'bot.getState') this.botMac = session.macId;
     return this.request(session, method, params, requestId);
   };
+
+  reloadSubscriptions = async () => {
+    const session = this.session;
+    if (!session || session.phase !== 'online' || !this.store.getState().subscriptionAccess?.shared) return;
+    const read = ++this.subscriptionRead;
+    this.store.setState({ subscriptionError: undefined });
+    const current = () => this.session === session && this.subscriptionRead === read && this.store.getState().subscriptionAccess?.shared;
+    try {
+      const result = await this.request(session, 'subscriptions.read', {});
+      if (current()) this.store.setState({ subscriptions: result.subscriptions, subscriptionError: result.subscriptions ? undefined : '订阅额度暂不可用' });
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof CompanionRpcError && error.code === 'FORBIDDEN') {
+        this.applySubscriptionAccess({ shared: false, notificationsAllowed: false, notificationsEnabled: false });
+      } else {
+        this.store.setState({ subscriptionError: '无法读取订阅额度，请重试' });
+      }
+    }
+  };
+
+  private applySubscriptionAccess(access: SubscriptionAccess) {
+    const previous = this.store.getState().subscriptionAccess;
+    if (!access.shared) {
+      this.subscriptionRead++;
+      this.store.setState({ subscriptionAccess: access, subscriptions: undefined, subscriptionError: undefined });
+    } else {
+      this.store.setState({ subscriptionAccess: access });
+      if (!previous?.shared) void this.reloadSubscriptions();
+    }
+  }
 
   async runArena(macId: string, params: ActionParams<'arena.request'>) {
     const session = this.session;
@@ -422,7 +462,10 @@ export class Companion {
       this.blocked.delete(session.macId);
       session.phase = 'online';
       this.store.setState({ status: 'online', snapshot, error: null, transportFailure: null });
-      if (this.session === session) this.syncLive(session);
+      if (this.session === session) {
+        this.syncLive(session);
+        if (snapshot.subscriptionsSupported) void this.request(session, 'subscriptions.status', {}).catch(() => { /* Refresh after reconnect. */ });
+      }
       if (this.session === session && this.botMac === session.macId) {
         void this.request(session, 'bot.getState', {}).catch(() => { /* Opening the panel reports errors locally. */ });
       }
@@ -471,6 +514,7 @@ export class Companion {
     if (bot && result.botCursor) this.store.setState(({ bot }) => ({ bot: mergeBotCursor(bot, result.botCursor!) }));
     pending.resolve(result.errorText ? { ...result, errorText: actionFailed } : result);
     if (result.snapshot) this.applySnapshot(session, result.snapshot);
+    if (result.subscriptionAccess) this.applySubscriptionAccess(result.subscriptionAccess);
   }
 
   private receiveEvent(session: Session, channel: Channel, event: RpcEvent): void {
@@ -483,6 +527,9 @@ export class Companion {
         }
         break;
       }
+      case 'subscriptions.access':
+        this.applySubscriptionAccess(event.params);
+        break;
       case 'trace.batch':
         if (this.live && session.phase === 'online') {
           const previous = this.store.getState().traces;
@@ -545,6 +592,7 @@ export class Companion {
       if (mobileId && record && record.mobileId !== mobileId) return;
       if (this.session?.macId === macId) this.disconnect(this.session, null);
       if (record) await this.records.remove(macId);
+      for (const listener of this.bindingRemovedListeners) listener(macId);
       this.blocked.delete(macId);
       const remaining = macs.filter((mac) => mac.macId !== macId);
       const selection = { macs: remaining, activeMacId: activeMacId === macId ? remaining[0]?.macId ?? null : activeMacId };
@@ -578,6 +626,8 @@ export class Companion {
   private closeSession(): void {
     const session = this.session;
     this.session = undefined;
+    this.subscriptionRead++;
+    this.store.setState({ subscriptionAccess: undefined, subscriptions: undefined, subscriptionError: undefined });
     if (!session) return;
     clearTimeout(session.timer);
     for (const pending of session.pending.values()) {

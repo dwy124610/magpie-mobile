@@ -38,6 +38,10 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'provider.setPoolAndPolicy': return await executePoolAndPolicy(options, action.params);
             case 'account.update': return await executeAccountUpdate(options, action.params);
             case 'provider.addApiKey': return await executeAddApiKey(options, action.params);
+            case 'subscriptions.status':
+            case 'subscriptions.read':
+            case 'subscriptions.pushTicket':
+            case 'subscriptions.push':
             case 'state.getNow':
             case 'quota.usage':
             case 'trace.subscribe':

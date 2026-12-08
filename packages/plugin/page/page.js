@@ -849,6 +849,34 @@ function renderDevices() {
       feedback($('confirm-feedback'), 'neutral');
       $('confirm').showModal();
     });
+    if (device.subscriptionAccess) {
+      const access = device.subscriptionAccess;
+      const options = element('div', 'action-row');
+      const setting = (label, selected, shared, notifications) => {
+        const control = element('button', 'btn-secondary', label);
+        control.type = 'button';
+        control.disabled = !bindingReachable;
+        control.setAttribute('aria-pressed', String(selected));
+        control.setAttribute('aria-label', `${label} · ${device.deviceName}`);
+        control.addEventListener('click', async () => {
+          control.disabled = true;
+          try {
+            await api('device/subscriptions', { mobileId: device.mobileId, shared, notifications });
+            feedback($('device-feedback'), 'success', '设备授权已更新');
+            await loadBinding();
+          } catch (error) {
+            feedback($('device-feedback'), 'danger', '授权未保存', error.message);
+            control.disabled = !bindingReachable;
+          }
+        });
+        return control;
+      };
+      options.append(setting('共享订阅额度', access.shared, !access.shared, false));
+      if (access.shared && access.notificationsAvailable) {
+        options.append(setting('允许后台通知', access.notificationsAllowed, true, !access.notificationsAllowed));
+      }
+      main.append(options);
+    }
     row.append(mark, main, seen, button);
     return row;
   });

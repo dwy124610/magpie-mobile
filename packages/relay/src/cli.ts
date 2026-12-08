@@ -1,4 +1,5 @@
 import { startRelay } from './server';
+import { QuotaPush } from './quotaPush';
 import { QuotaDatabase } from './quota';
 import { parseArgs } from 'node:util';
 
@@ -31,9 +32,13 @@ if (command === 'key') {
   const port = Number(process.env.RELAY_PORT ?? '8787');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid RELAY_PORT');
   const quota = /^(1|true)$/i.test(process.env.MAGPIE_RELAY_REQUIRE_KEY ?? '') ? new QuotaDatabase(path) : undefined;
-  const server = startRelay({ hostname: process.env.RELAY_HOST ?? '127.0.0.1', port, quota });
+  const pushDb = process.env.MAGPIE_QUOTA_PUSH_DB;
+  const pushAccess = process.env.MAGPIE_EXPO_PUSH_ACCESS_TOKEN;
+  if (Boolean(pushAccess) !== Boolean(pushDb)) throw new Error('Configure both quota push settings');
+  const quotaPush = pushDb && pushAccess ? new QuotaPush(pushDb, pushAccess) : undefined;
+  const server = startRelay({ hostname: process.env.RELAY_HOST ?? '127.0.0.1', port, quota, quotaPush });
   console.log(`Magpie Mobile relay listening on ${server.hostname}:${server.port}`);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, async () => { await server.stop(true); quota?.close(); });
+    process.once(signal, async () => { await server.stop(true); await quotaPush?.close(); quota?.close(); });
   }
 }

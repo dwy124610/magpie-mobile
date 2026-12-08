@@ -5,7 +5,7 @@ import { bytes32, macIdForKey, randomSecret, signingPublicKey, timestamp, transp
 import { atomicWrite } from './atomic';
 
 const paired = z.strictObject({ mobileId: transportId, deviceName: z.string().max(80), mobilePubKey: bytes32,
-  authHash: bytes32, pairedAt: timestamp });
+  authHash: bytes32, pairedAt: timestamp, shareSubscriptions: z.boolean().optional(), quotaNotifications: z.boolean().optional() });
 const disk = z.strictObject({ v: z.literal(1), macId: transportId, signingKey: bytes32, exchangeKey: bytes32,
   bindingTransport: z.string().max(530).optional(), pairedMobiles: z.array(paired).max(100) });
 export type DEVICE = z.infer<typeof paired>;
@@ -34,6 +34,12 @@ export class IdentityStore {
   get current(): Readonly<Identity> { return this.record; }
   add(device: DEVICE) { this.write({ ...this.record, pairedMobiles: [...this.record.pairedMobiles, device] }); }
   remove(mobileId: string) { this.write({ ...this.record, pairedMobiles: this.record.pairedMobiles.filter((device) => device.mobileId !== mobileId) }); }
+  setSubscriptionAccess(mobileId: string, update: { shareSubscriptions: boolean; quotaNotifications: boolean }) {
+    if (!this.record.pairedMobiles.some(device => device.mobileId === mobileId)) return false;
+    this.write({ ...this.record, pairedMobiles: this.record.pairedMobiles.map(device =>
+      device.mobileId === mobileId ? { ...device, ...update } : device) });
+    return true;
+  }
   useTransport(bindingTransport: string) {
     if (this.record.bindingTransport === bindingTransport) return;
     this.write({ ...this.record, bindingTransport, pairedMobiles: this.record.bindingTransport ? [] : this.record.pairedMobiles });
