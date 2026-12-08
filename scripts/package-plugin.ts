@@ -1,8 +1,7 @@
-import { copyFile, cp, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import plugin from '../packages/plugin/package.json';
-import { fileURLToPath } from 'node:url';
 
 const repo = resolve(import.meta.dir, '..');
 const pluginRoot = join(repo, 'packages', 'plugin');
@@ -24,12 +23,6 @@ async function copyNotices(packageRoot: string, inputPaths: string[]) {
   for (const root of [...roots].sort()) {
     const { name, version } = await Bun.file(join(root, 'package.json')).json() as { name: string; version: string };
     const files = (await readdir(root)).filter(file => /^(license|notice|copying)/i.test(file)).sort().map(file => join(root, file));
-    // These npm archives omit their release's upstream LICENSE.
-    if (!files.length && version === '1.8.0' && /^@earendil-works\/pi-(agent-core|ai|schema)$/.test(name)) {
-      files.push(join(pluginRoot, 'licenses', 'pi-1.8.0-LICENSE'));
-      if (name === '@earendil-works/pi-schema') files.push(join(root, 'THIRD_PARTY_NOTICES', 'typebox-LICENSE'));
-    }
-    if (!files.length && name === 'saxes' && version === '6.0.0') files.push(join(pluginRoot, 'licenses', 'saxes-6.0.0-LICENSE'));
     if (!files.length) throw new Error(`Missing redistribution notices for ${name}@${version}`);
     const links: string[] = [];
     for (const path of files) {
@@ -52,8 +45,6 @@ try {
     target: 'bun',
     format: 'esm',
     env: 'disable',
-    // Pi contains a computed lazy import. Missing static imports still fail the build.
-    allowUnresolved: [''],
     metafile: true,
   });
   const [entry] = result.outputs;
@@ -72,52 +63,23 @@ try {
   for (const page of ['page.html', 'page.css', 'page.js']) {
     await Bun.write(join(packageRoot, 'src', 'page', page), Bun.file(join(pluginRoot, 'page', page)));
   }
-  await Bun.write(join(packageRoot, 'src', 'page', 'bot-avatar.png'), Bun.file(join(repo, 'apps', 'mobile', 'assets', 'bot-avatar.png')));
-
-  const chat = await Bun.build({ entrypoints: [join(pluginRoot, 'page', 'chat.ts')], target: 'browser', format: 'iife' });
-  if (!chat.success || !chat.outputs[0]) throw new Error('Expected a bundled chat page script');
-  await Bun.write(join(packageRoot, 'src', 'page', 'chat.js'), chat.outputs[0]);
-
-  const relay = await Bun.build({
-    entrypoints: [join(repo, 'packages', 'relay', 'src', 'cli.ts')], target: 'bun', format: 'esm', env: 'disable',
-  });
-  if (!relay.success || !relay.outputs[0]) throw new Error('Expected the bundled relay installer payload');
-  await Bun.write(join(packageRoot, 'src', 'relay', 'relay.js'), relay.outputs[0]);
-  await Bun.write(join(packageRoot, 'src', 'relay', 'install.sh'), Bun.file(join(pluginRoot, 'relay', 'install.sh')));
-
-  const attachment = await Bun.build({
-    entrypoints: [join(pluginRoot, 'src', 'bot', 'attachmentWorker.ts')],
-    target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [''], metafile: true,
-  });
-  if (!attachment.success || attachment.outputs.length !== 1 || !attachment.outputs[0] || !attachment.metafile) {
-    throw new Error('Expected a bundled attachment worker and its build metadata');
-  }
-  const botRoot = join(packageRoot, 'src', 'bot');
-  await Bun.write(join(botRoot, 'attachmentWorker.js'), attachment.outputs[0]);
-  const pdfDist = resolve(fileURLToPath(import.meta.resolve('pdfjs-dist/legacy/build/pdf.mjs')), '../../..');
-  const pdfAssets = ['legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm', 'iccs', 'LICENSE'];
-  for (const asset of pdfAssets) {
-    const destination = join(botRoot, 'pdfjs', asset);
-    await mkdir(resolve(destination, '..'), { recursive: true });
-    await cp(join(pdfDist, asset), destination, { recursive: true });
-  }
-
   const manifest = {
     name: plugin.name,
     version: plugin.version,
     repository: plugin.repository,
     license: plugin.license,
-    description: 'Pair the Magpie Mobile companion with Magpie on macOS and Windows.',
+    description: 'Pair the Magpie Mobile app to view aggregate gateway usage on macOS and Windows.',
     type: plugin.type,
     main: './src/index.js',
     magpie: plugin.magpie,
     publishConfig: { registry: 'https://registry.npmjs.org/', access: 'public' },
   };
   await Bun.write(join(packageRoot, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await copyFile(join(repo, 'LICENSE'), join(packageRoot, 'LICENSE'));
   await Bun.write(join(packageRoot, 'README.md'), Bun.file(join(repo, 'docs', 'INSTALL.md')));
-  const bundledInputs = [result.metafile, attachment.metafile].flatMap(meta => Object.values(meta.outputs)
-    .flatMap(file => Object.entries(file.inputs).flatMap(([path, info]) => info.bytesInOutput > 0 ? [path] : [])));
-  await copyNotices(packageRoot, [...bundledInputs, join(pdfDist, 'LICENSE')]);
+  const bundledInputs = Object.values(result.metafile.outputs)
+    .flatMap(file => Object.entries(file.inputs).flatMap(([path, info]) => info.bytesInOutput > 0 ? [path] : []));
+  await copyNotices(packageRoot, bundledInputs);
 
   await mkdir(output, { recursive: true });
   const resultPack = Bun.spawnSync(['npm', 'pack', packageRoot, '--pack-destination', staging, '--ignore-scripts'], {

@@ -7,7 +7,6 @@ import { DEFAULT_RELAY, parsePairUri } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
 import { MobileBridge } from '../packages/plugin/src/bridge';
 import { IdentityStore } from '../packages/plugin/src/identity';
-import { createArenaCaller } from '../packages/plugin/src/arena';
 import { lanHosts, TransportSettings } from '../packages/plugin/src/transport';
 import { QuotaDatabase } from '../packages/relay/src/quota';
 import { startRelay } from '../packages/relay/src/server';
@@ -37,7 +36,7 @@ function bridgeFixture(folder: string, settings: TransportSettings, select = tru
     async collect(info, revision) { return probeSnapshot(info, revision); },
     async traces() { return { items: [], inFlightCount: 0 }; },
     async execute() { return {}; },
-  }, undefined, createArenaCaller(folder, disk.current.exchangeKey, 'example'));
+  });
   return { bridge, disk, connected: () => bridge.status().connected };
 }
 
@@ -84,45 +83,6 @@ test('a previously paired Mac without saved transport keeps its existing relay',
   } finally {
     bridge.stop();
     await relay.stop(true);
-    rmSync(folder, { recursive: true, force: true });
-  }
-});
-
-test.skipIf(process.platform !== 'darwin')('the paired phone carries Arena requests to the fixed Mac runtime', async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'magpie-arena-transport-'));
-  const relay = startRelay({ port: 0 });
-  const { bridge, disk, connected } = bridgeFixture(folder, new TransportSettings(folder, undefined, 'ws://127.0.0.1:' + relay.port));
-  const { phone, online } = phoneFixture();
-  const key = randomBytes(32).toString('base64url');
-  let expected = 0;
-  const runtime = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(request) {
-    expect(new URL(request.url).pathname).toBe('/api/mobile');
-    expect(request.headers.get('x-arena-mobile') === key).toBe(true);
-    const input = await request.json();
-    expect(input).toMatchObject({ provider: 'example', path: '/catalog', version: 1 });
-    expect(input.owner).toMatch(/^[0-9a-f]{64}$/);
-    expected++;
-    return Response.json({ status: 200, data: '{"providers":[]}' });
-  } });
-  try {
-    mkdirSync(join(folder, 'agent-arena'));
-    const descriptor = join(folder, 'agent-arena', 'mobile-v1.json');
-    writeFileSync(descriptor, JSON.stringify({ version: 1, key, port: runtime.port }), { mode: 0o600 });
-    bridge.start();
-    await until(connected, 'Mac did not connect');
-    await phone.bind((await bridge.createPairing()).uri, 'Arena QA');
-    await until(online, 'Phone did not connect');
-    const request = { version: 1 as const, id: randomUUID(), path: '/catalog' };
-    await expect(phone.runArena('different-host', request)).rejects.toThrow('Mac 会话');
-    expect(expected).toBe(0);
-    expect(await phone.runArena(disk.current.macId, request)).toEqual({ status: 200, data: '{"providers":[]}' });
-    expect(expected).toBe(1);
-    rmSync(descriptor);
-    expect((await phone.runArena(disk.current.macId, request))?.status).toBe(503);
-  } finally {
-    phone.dispose();
-    bridge.stop();
-    await Promise.all([relay.stop(true), runtime.stop(true)]);
     rmSync(folder, { recursive: true, force: true });
   }
 });

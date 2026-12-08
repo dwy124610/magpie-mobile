@@ -1,11 +1,10 @@
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
   isBotAction, otpHash, pairProof, parseAction, randomId, randomSecret, relayAccessHash, relayClaimToken, relayControlSchema, relayKeyFailure,
   rpcCallSchema, signingPublicKey, signRelayChallenge, snapshotSchema, traceBatchSchema, xPublicKey,
 } from '@magpie-mobile/protocol';
-import type { BotAction, BotChatEvent, BotEvent, EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportQuota } from '@magpie-mobile/protocol';
-import { BotService } from './bot/service';
+import type { EncryptedEnvelope, Event, MagpieStateSnapshot, RelayControl, RpcErrorCode, RpcResult, TraceBatch, TransportQuota } from '@magpie-mobile/protocol';
 import { snapshotUpdate } from './stateUpdate';
 import { Serial } from './atomic';
 import { HostError } from './hostContract';
@@ -13,11 +12,10 @@ import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
 import { lanHosts, lanUnavailable, probeVps, startLanRelay, TransportSettings } from './transport';
 import type { TransportDraft, TransportRoute } from './transport';
-import type { createArenaCaller } from './arena';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; lastTrace?: TraceSample };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 const keyIssues = {
@@ -27,7 +25,6 @@ const keyIssues = {
   quota_exceeded: '流量已用尽，官方中继已停止转发',
 };
 const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
-
 export class MobileBridge {
   private socket?: WebSocket;
   private connected = false;
@@ -41,11 +38,6 @@ export class MobileBridge {
   private readonly subscriptions = new Set<string>();
   private readonly serial = new Serial();
   private readonly samples = new Serial();
-  private readonly bot?: BotService;
-  private readonly desktopChatEpoch = randomId();
-  private desktopChatHead = 0;
-  private desktopAlertRevision = 0;
-  private readonly desktopChatEvents: Array<{ seq: number; event: BotChatEvent }> = [];
   private state?: MagpieStateSnapshot;
   private invitation?: { secret: string; hash: string; expires: number };
   private waitingOtp?: { requestId: string; finish: (expiresAt?: string) => void };
@@ -58,30 +50,11 @@ export class MobileBridge {
   private readonly legacySelection: boolean;
 
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
-    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
-    private readonly arena?: ReturnType<typeof createArenaCaller>) {
+    private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     // Upgrades keep an already paired device on its existing relay until the user changes the transport.
     this.legacySelection = typeof relay === 'string' || this.disk.current.pairedMobiles.length > 0;
-    if (host.bot) try {
-      this.bot = new BotService({
-        path: join(dirname(disk.path), 'mobile-bot-state.json'),
-        host: { ...host, bot: host.bot },
-        current: () => this.state,
-        online: () => this.peers.size > 0,
-        sample: () => this.refresh(),
-        event: event => this.botEvent(event),
-        chatEvent: event => this.chatEvent(event),
-        notify: async ({ subtitle, body }) => {
-          if (process.platform !== 'darwin') return;
-          const script = 'on run argv\n  display notification (item 2 of argv) with title "Magpie 管家" subtitle (item 1 of argv)\nend run';
-          const child = Bun.spawn(['/usr/bin/osascript', '-e', script, '--', subtitle, body], { stdout: 'ignore', stderr: 'ignore' });
-          if (await child.exited !== 0) throw new Error('osascript failed');
-        },
-        report: issue => { this.issue = issue; },
-      });
-    } catch { this.issue = '本机管家数据无法读取'; }
   }
 
   private get transportSelected() { return this.settings.hasSelection || this.legacySelection; }
@@ -89,7 +62,6 @@ export class MobileBridge {
   start() {
     if (this.running) return;
     this.running = true;
-    this.bot?.start();
     if (!this.transportSelected) return;
     const route = this.settings.resolve();
     try {
@@ -101,7 +73,6 @@ export class MobileBridge {
   }
   stop() {
     this.running = false;
-    this.bot?.stop();
     this.closeTransport();
     void this.lanRelay?.stop(true);
     this.lanRelay = undefined;
@@ -145,7 +116,6 @@ export class MobileBridge {
       if (changed) {
         for (const { mobileId } of this.disk.current.pairedMobiles) {
           this.event(mobileId, { method: 'transport.rebindRequired', params: {} });
-          this.bot?.chat.stop(mobileId);
         }
         this.send({ type: 'mobile.authorizations', devices: [] });
       }
@@ -205,44 +175,6 @@ export class MobileBridge {
       this.revoke(macDeviceId);
     });
   }
-  requestBot(action: BotAction, requestId?: string, owner?: string): Promise<RpcResult> {
-    if (!this.bot) return Promise.reject(new HostError('UNAVAILABLE', '本机管家不可用，请在 Mac 上检查插件和状态文件'));
-    return this.bot.request(action, requestId, owner);
-  }
-
-  desktopChatUpdates(epoch: string | null, after: number) {
-    if (!this.bot) throw new HostError('UNAVAILABLE', '本机管家不可用，请检查插件。');
-    const first = this.desktopChatEvents[0]?.seq ?? this.desktopChatHead + 1;
-    const reset = epoch !== this.desktopChatEpoch || after < first - 1 || after > this.desktopChatHead;
-    return { epoch: this.desktopChatEpoch, head: this.desktopChatHead, reset, alertRevision: this.desktopAlertRevision,
-      events: reset ? [] : this.desktopChatEvents.filter(item => item.seq > after).map(item => item.event) };
-  }
-
-  botQuotaDetail(accountPin: string) {
-    if (!this.bot) throw new HostError('UNAVAILABLE', '本机管家不可用，请检查插件。');
-    return this.bot.quotaDetail(accountPin);
-  }
-
-  private chatEvent(event: BotChatEvent) {
-    this.desktopChatEvents.push({ seq: ++this.desktopChatHead, event });
-    if (this.desktopChatEvents.length > 128) this.desktopChatEvents.shift();
-    for (const [mobileId, peer] of this.peers) if (peer.chat) this.event(mobileId, { method: 'bot.chat.event', params: event });
-  }
-
-  private botEvent(event: BotEvent) {
-    if (event.kind === 'conversation.cleared' ||
-      ((event.kind === 'message.appended' || event.kind === 'message.updated') && event.message.role === 'system_alert')) {
-      this.desktopAlertRevision = event.revision;
-    }
-    for (const [mobileId, peer] of this.peers) if (peer.bot) this.event(mobileId, { method: 'bot.event', params: event });
-    if (!this.state || JSON.stringify(this.state.botSummary) === JSON.stringify(event.summary)) return;
-    const revision = this.state.revision + 1;
-    this.state = { ...this.state, botSummary: event.summary, revision };
-    for (const mobileId of this.peers.keys()) this.event(mobileId, {
-      method: 'state.sync', params: { patch: { botSummary: event.summary }, revision },
-    });
-  }
-
   private connect() {
     if (!this.running || !this.transportSelected) return;
     const { connectRelay, kind } = this.settings.resolve();
@@ -387,39 +319,12 @@ export class MobileBridge {
       this.reply(mobileId, existing, id, { error: { code: 'BAD_REQUEST', message: '操作参数不正确' } });
       return;
     }
-    if (action.method === 'arena.request') {
-      if (!this.arena || (existing.arenaPending ?? 0) >= 4) {
-        this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '竞技场连接暂不可用，请稍后重试。' } });
-        return;
-      }
-      existing.arenaPending = (existing.arenaPending ?? 0) + 1;
-      void this.arena(mobileId, action.params).then(arena => {
-        this.reply(mobileId, existing, id, { result: { arena } });
-      }).catch(() => this.reply(mobileId, existing, id, { error: fallback })).finally(() => {
-        existing.arenaPending = (existing.arenaPending ?? 1) - 1;
-      });
+    if (this.host.usageOnly && action.method !== 'state.getNow' && action.method !== 'device.unbindSelf') {
+      this.reply(mobileId, existing, id, { error: { code: 'FORBIDDEN', message: '此版本只共享用量汇总' } });
       return;
     }
     if (isBotAction(action)) {
-      // Calls that can wait on vendors run independently of the bridge's
-      // pairing and write queue. Actual mutations still use host.execute.
-      if (action.method === 'bot.chat' && action.params.kind !== 'list' && !existing.chat) {
-        this.reply(mobileId, existing, id, { error: { code: 'CONFLICT', message: '请重新打开管家历史后再试' } });
-        return;
-      }
-      void this.requestBot(action, id, mobileId).then(result => {
-        if (this.peers.get(mobileId) !== existing) return;
-        if (action.method === 'bot.getState') {
-          // Capture the current state and subscribe in the same turn.
-          this.reply(mobileId, existing, id, { result: { botState: this.bot!.state() } });
-          existing.bot = true;
-        } else {
-          this.reply(mobileId, existing, id, { result });
-          if (action.method === 'bot.chat' && action.params.kind === 'list') existing.chat = true;
-        }
-      }).catch(error => {
-        this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
-      });
+      this.reply(mobileId, existing, id, { error: { code: 'FORBIDDEN', message: '此版本只共享用量汇总' } });
       return;
     }
     if (action.method === 'quota.usage') {
@@ -472,7 +377,6 @@ export class MobileBridge {
     this.updateTimers();
   }
   private revoke(mobileId: string) {
-    this.bot?.chat.stop(mobileId);
     this.send({ type: 'mobile.revoke', mobileId });
     this.forgetPeer(mobileId);
     this.seen.delete(mobileId);
@@ -482,10 +386,9 @@ export class MobileBridge {
       try {
         this.issue = '';
         const observed = snapshotSchema.parse(await this.host.collect(this.mac, (this.state?.revision ?? 0) + 1));
-        this.bot?.observe(observed);
         const revision = (this.state?.revision ?? 0) + 1;
         const { kind, host } = this.settings.resolve();
-        const next = { ...observed, revision, botSummary: this.bot?.store.cursor().summary,
+        const next = { ...observed, revision,
           transport: { kind, host, quota: this.quota } };
         const update = snapshotUpdate(this.state, next);
         if (!update) return this.state!;

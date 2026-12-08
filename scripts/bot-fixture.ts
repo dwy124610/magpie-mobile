@@ -1,15 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Action, BotTarget, MagpieStateSnapshot, RpcResult } from '@magpie-mobile/protocol';
 import { BotUpstreamError } from '../packages/plugin/src/bot/agent';
 import type { BotTrace } from '../packages/plugin/src/bot/advisor';
-import { MobileBridge } from '../packages/plugin/src/bridge';
 import { HostError } from '../packages/plugin/src/hostContract';
 import type { BotHost, MagpieHost } from '../packages/plugin/src/hostContract';
-import { IdentityStore } from '../packages/plugin/src/identity';
-import { serveBindingPage } from '../packages/plugin/src/page';
-import { startRelay } from '../packages/relay/src/server';
 import { probeSnapshot } from './relay-probe';
 
 export const FIXTURE_PROVIDER = 'commandcode-plan';
@@ -224,51 +217,6 @@ export function botFixture(options: Options = {}) {
     },
   };
   return { host, state, traces, control, actions, prompts, stats: () => ({ collects, totalProbe }) };
-}
-
-if (import.meta.main) {
-  const dir = mkdtempSync(join(tmpdir(), 'magpie-bot-fixture-'));
-  const relay = startRelay({ port: Number(process.env.MAGPIE_BOT_FIXTURE_RELAY ?? 18787) });
-  const hosts = [0, 1].map((_, i) => {
-    const disk = new IdentityStore(join(dir, `sandbox-${i}`));
-    const mac = { ...fixtureMac, hostname: i ? 'Magpie Bot 第二台沙盒' : fixtureMac.hostname, macId: disk.current.macId };
-    const fixture = botFixture({ mac, allowedProvider: process.env.MAGPIE_BOT_FIXTURE_RESTRICTED === '1' ? FIXTURE_PROVIDER : undefined });
-    const bridge = new MobileBridge(`ws://127.0.0.1:${relay.port}`, mac, disk, fixture.host);
-    const page = serveBindingPage(Number(process.env.MAGPIE_BOT_FIXTURE_UI ?? 45677) + i, bridge);
-    bridge.start();
-    return { bridge, page, fixture };
-  });
-  const control = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.MAGPIE_BOT_FIXTURE_CONTROL ?? 45679), async fetch(request) {
-    const url = new URL(request.url);
-    const index = url.searchParams.get('mac') === 'two' ? 1 : 0;
-    const { bridge, fixture } = hosts[index]!;
-    if (request.method === 'POST' && url.pathname === '/invite') return Response.json(await bridge.createPairing());
-    if (request.method === 'GET' && url.pathname === '/state') return Response.json({ state: fixture.state, stats: fixture.stats(),
-      writes: fixture.actions.map(action => action.method), prompts: fixture.prompts.length, businessDown: fixture.control.businessDown, devices: bridge.status().devices.length });
-    if (request.method === 'POST' && url.pathname === '/case') {
-      const data = await request.json() as { used?: number; mode?: Mode; recover?: boolean; resetB?: boolean; coolC?: boolean };
-      if (typeof data.used === 'number' && data.used >= 0 && data.used <= 100) fixture.state.quotas[0]!.windows[0]!.usedPercent = data.used;
-      if (data.mode && ['normal', 'all429', 'primary503', 'primaryTimeout'].includes(data.mode)) fixture.control.mode = data.mode;
-      if (data.recover) fixture.state.seatHealth = [];
-      if (data.resetB) fixture.state.quotas[1]!.windows[0]!.resetsAt = new Date(Date.now() + 20 * 60_000).toISOString();
-      if (data.coolC) fixture.state.seatHealth = [{
-        accountPin: 'seat-c', providerId: FIXTURE_PROVIDER, providerName: 'Command Code Plan', displayLabel: '冷却号 C',
-        modelId: FIXTURE_PRIMARY, restKey: 'rest-c', restUntil: new Date(Date.now() + 30 * 60_000).toISOString(),
-        state: 'resting', reason: '429 限流', canUnrest: true,
-      }];
-      return Response.json({ ok: true });
-    }
-    if (request.method === 'POST' && url.pathname === '/enable') return Response.json((await bridge.requestBot({ method: 'bot.configure',
-      params: { enabled: true, primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a', fallbackModel: FIXTURE_BACKUP, fallbackAccountPin: 'seat-b' } })).botState);
-    return new Response(null, { status: 404 });
-  } });
-  console.log(`Bot fixture ready (relay ${relay.port}, UI ${hosts[0]!.page.port}, control ${control.port})`);
-  const cleanup = () => {
-    for (const { bridge, page } of hosts) { bridge.stop(); void page.stop(true); }
-    void control.stop(true); void relay.stop(true);
-    rmSync(dir, { recursive: true, force: true });
-  };
-  process.once('SIGTERM', cleanup); process.once('SIGINT', cleanup);
 }
 
 export const chinesePdfText = '测试附件';

@@ -2,6 +2,8 @@
 
 ## 本地开发
 
+`main` 维护并构建社区目录中的只读版。账号、模型和路由管理、管家巡检、签到及自动部署中继等功能暂停维护，保留在全功能版的历史中。
+
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
@@ -27,7 +29,7 @@ bun scripts/verify-plugin-package.ts "$package"
 python3 scripts/install-local-plugin.py "$package"
 ```
 
-更新脚本适用于已在 `~/.local/share/magpie-mobile/` 安装并启用的本地包。首次把注册迁到 `~/.local/share/magpie-mobile/current`，以后只原子切换该链接指向的发行目录。原有插件选项和配对数据继续使用。脚本等待新进程提供正确的页面资源，验证连接及配对状态，失败时切回之前的包。按实际打包输出替换命令里的安装包文件名。
+更新脚本适用于已在 `~/.local/share/magpie-mobile/` 安装并启用的本地只读版。首次把注册迁到 `~/.local/share/magpie-mobile/current`，以后只原子切换该链接指向的发行目录。脚本等待新进程提供正确的页面资源，并检查原有连接及配对状态，失败时切回之前的包。全功能版和只读版使用独立的配对数据。从全功能版切换时，请先在单独的 Magpie 配置中安装只读版，按安装指南重新配对。
 
 每次更新都在原生 Magpie 中打开侧栏「插件 → 移动端操控」。Magpie 原生侧栏的页面令牌关联注册路径，切换安装来源时旧页面可能返回 404 或提示「页面没有响应」。先回「插件」刷新目录，再进入「移动端操控」点「重试」。确认设备绑定页显示正确的中继、配对设备与本次更新入口，再切回「插件」并重新打开「移动端操控」。验收以两次打开原生页面的结果为准。
 
@@ -35,22 +37,24 @@ python3 scripts/install-local-plugin.py "$package"
 
 公开包名为 `magpie-plugin-mobile`。构建脚本生成独立 npm 包，将运行依赖、绑定页、第三方许可证和[安装说明](INSTALL.md)打入同一个 tarball。版本号取自 `packages/plugin/package.json`，应用版本和 npm 插件版本可以各自发行。
 
-从要发布的代码构建并预检。下面以已发行的 `1.1.1` 为例。
+从已验证的 `main` 提交构建并预检。
 
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
 bun test
 bun run plugin:pack
-npm publish ./dist/npm/magpie-plugin-mobile-1.1.1.tgz --access public --dry-run
+package="dist/npm/magpie-plugin-mobile-$(bun -p 'require("./packages/plugin/package.json").version').tgz"
+bun scripts/verify-plugin-package.ts "$package"
+npm publish "$package" --access public --dry-run
 ```
 
-使用持有该 npm 包的账号登录，完成 npm 要求的浏览器授权或双重验证。后续发布前先提升 `packages/plugin/package.json` 的 `version`，然后把命令中的 tarball 文件名换成新版本。
+发布新包前，先在 `packages/plugin/package.json` 更新版本号。使用持有该 npm 包的账号登录，完成 npm 要求的浏览器授权或双重验证。
 
 ```sh
 npm login --registry=https://registry.npmjs.org
 npm whoami --registry=https://registry.npmjs.org
-npm publish ./dist/npm/magpie-plugin-mobile-1.1.1.tgz --access public
+npm publish "$package" --access public
 npm view magpie-plugin-mobile version --registry=https://registry.npmjs.org
 ```
 
@@ -86,17 +90,13 @@ bun scripts/relay-probe.ts
 
 准备有 `sudo` 权限的 SSH 账号，把 `relay.example.com` 换成你的域名并将 DNS 的 `A` 记录指向 VPS 公网 IPv4。只有服务器具备可达的公网 IPv6 时才设置 `AAAA`。在云安全组和系统防火墙放行 TCP 80、443，使用 `sudo ss -ltnp` 确认端口可用。已有反向代理时，按下文把中继接入现有站点。
 
-**1. 在已运行 Magpie Mobile 插件的 Mac 上上传中继。** 本机端口默认为 `45673`。把 `ubuntu@203.0.113.10` 替换为你的 SSH 目标，也可使用 `~/.ssh/config` 中的别名。自定义 SSH 端口时使用 `scp -P 端口` 和 `ssh -p 端口`。
+**1. 从项目工作区构建并上传中继。** 把 `ubuntu@203.0.113.10` 替换为你的 SSH 目标，也可使用 `~/.ssh/config` 中的别名。自定义 SSH 端口时使用 `scp -P 端口` 和 `ssh -p 端口`。
 
 ```sh
-relay_bundle=$(mktemp) &&
-curl --noproxy '*' -fS http://127.0.0.1:45673/magpie-mobile-relay.js -o "$relay_bundle" &&
-scp "$relay_bundle" ubuntu@203.0.113.10:~/magpie-mobile-relay.js &&
-rm -f "$relay_bundle" &&
+bun run --cwd packages/relay bundle &&
+scp packages/relay/dist/relay.js ubuntu@203.0.113.10:~/magpie-mobile-relay.js &&
 ssh ubuntu@203.0.113.10
 ```
-
-也可以从有仓库访问权限的工作区执行 `bun run --cwd packages/relay bundle`，上传 `packages/relay/dist/relay.js` 并保存为 VPS 上的 `~/magpie-mobile-relay.js`。
 
 **2. 在 VPS 上启动中继和 HTTPS 代理。** 把命令中的 `relay.example.com` 替换为你的域名。中继通过 Docker 私有网络连接代理，自建中继默认免 KEY。Caddy 会签发和续期证书，证书数据保存在 `magpie-manual-caddy-data`。
 
@@ -170,8 +170,8 @@ magpie-mobile-relay key revoke <key_id>
 
 - 真实联调允许操作 Command Code Plan 和 OpenAI 的 `openai/gpt-6-luna`，其他供应商及 OpenAI 其他模型只读。正常流程、测试后还原和旧单供应商启动配置的处理统一见 [联调范围与执行约定](INTEGRATION_SCOPE.md)。不再要求为本次正常联调设置 `allowedProvider: "commandcode-plan"`。
 - 部分原生操作需要宿主明确配置的管理能力。如使用网关 Admin key，只由本地进程通过 `MAGPIE_MOBILE_ADMIN_KEY` 提供，不把凭证放进插件选项、客户端、仓库或终端日志；该 key 不会把仅存在于原生 GUI 的接口变成网关接口。
-- 账号启停和改名优先使用显式配置的 Admin key。未配置时，插件使用 Magpie「设置 → 网络与共享 → 浏览器访问」中已开启的本机 Web 接口，通过桌面端的单账号操作修改并核对状态。
-- Fast 和解除冷却也使用本机原生 Web 桥。插件默认从 `web-page.json` 读取配置，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`；Web trace 没有顶层 PID，且 `trace.mine` 可能包含代理结果，不能用它单独证明当前 Web 进程拥有网关。白名单模式不读取该凭证，也不执行这些接口。
+- 账号启停和改名通过 `/v1/magpie/admin/` 调用，需要显式配置 Admin key。解除冷却通过回环网关的 `/v1/magpie/unrest` 调用。
+- Agent Fast 档位仍使用本机原生 Web 桥。插件默认从 `web-page.json` 读取配置，独立 `magpie web` 可由宿主环境提供 `MAGPIE_MOBILE_WEB_URL` 与 `MAGPIE_WEB_KEY`。只连接回环地址，Cookie 仅用于固定的本机 `/api` 接口，不下发手机或发往网关、中继。写前核对 `providers.gateway.mine/running/url`、实时网关 PID 和 `gateway.json`。白名单模式不读取该凭证，也不执行这些接口。
 - 验收任选一个获准目标完成正常流程即可。真实账号缺少签到、重置卡或新增 Key 等数据时，使用下面的合成夹具验证交互，报告中注明实际环境；无需为两个目标重复全套验收。
 
 ```sh

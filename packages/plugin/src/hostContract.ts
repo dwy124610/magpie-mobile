@@ -12,6 +12,7 @@ export interface BotHost {
 }
 
 export interface MagpieHost {
+  usageOnly?: true;
   collect(mac: MagpieStateSnapshot['macInfo'], revision: number): Promise<MagpieStateSnapshot>;
   traces(): Promise<TraceBatch>;
   execute(action: Action): Promise<RpcResult>;

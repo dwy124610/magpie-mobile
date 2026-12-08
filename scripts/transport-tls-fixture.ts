@@ -134,7 +134,7 @@ async function run(directory: string) {
     bridge.start();
     await api('transport', { mode: 'official', lanPort: 18787, officialKey: issued.key });
     await waitFor(() => bridge.status().connected, 'Official fixture bridge did not authenticate');
-    const initialPair = await api<{ uri: string }>('pair/create', {});
+    const initialPair = await api<{ uri: string }>('pair/create', { shareUsage: true });
     await phone.bind(initialPair.uri, 'TLS fixture phone');
     await waitFor(() => phone.store.getState().status === 'online', 'Official fixture phone did not connect');
     assert.equal(phone.store.getState().snapshot?.transport?.kind, 'official');
@@ -158,7 +158,7 @@ async function run(directory: string) {
     assert.equal(status.transport.hasOfficialKey, true);
     assert.equal(status.transport.quota, undefined);
     assert(!JSON.stringify(status).includes(issued.key), 'Status must not include a full KEY');
-    const pair = await api<{ uri: string }>('pair/create', {});
+    const pair = await api<{ uri: string }>('pair/create', { shareUsage: true });
     assert.equal(parsePairUri(pair.uri).relay, vpsOrigin);
     assert(!pair.uri.includes(issued.key), 'Pairing must not include an official KEY');
     await phone.bind(pair.uri, 'TLS fixture phone');
