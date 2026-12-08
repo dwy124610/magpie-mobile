@@ -96,7 +96,7 @@ export const snapshotSchema = z.object({
   seatHealth: z.array(z.object({
     restKey: id, accountPin: id, providerId: id, providerName: label, displayLabel: label, accountHint: label.optional(), modelId: id.optional(),
     state: z.enum(['resting', 'busy']), reason: label.optional(), restUntil: timestamp.optional(),
-    loadPercent: pct.optional(), canUnrest: z.boolean(),
+    loadPercent: pct.optional(), canUnrest: z.boolean(), cooldownAlertable: z.boolean().optional(),
   })),
   quotas: z.array(quotaSchema),
   providers: z.array(z.object({
@@ -109,6 +109,11 @@ export const snapshotSchema = z.object({
   providerPresets: z.array(z.object({ id, name: label, authKind: z.enum(['api_key', 'browser_oauth_mac_only']) })),
 });
 export const snapshotPatchSchema = snapshotSchema.omit({ schemaVersion: true, revision: true, macInfo: true }).partial();
+
+export function isAlertableCooldown(seat: z.infer<typeof snapshotSchema>['seatHealth'][number]): boolean {
+  return seat.state === 'resting' && seat.cooldownAlertable !== false;
+}
+
 export const traceItemSchema = z.object({
   routeId: id, startedAt: timestamp, status: z.enum(['in_flight', 'ok', 'error']), httpStatus: count.optional(),
   agentId: id, agentName: label, folder: label.optional(), requestedModel: label,

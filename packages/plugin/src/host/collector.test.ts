@@ -3,9 +3,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
+import { inspect } from '../bot/monitor';
+import { defaultBotConfig } from '../bot/store';
 import { opaquePin } from './access';
 import type { HostOptions } from './access';
 import { createCollector } from './collector';
+import { createMagpieHost } from './index';
 
 const command = 'commandcode-plan';
 const commandUser = 'fixture-command@example.invalid';
@@ -173,6 +176,29 @@ test('live accounts recover display identity only from an exact cached account I
   expect(state.quotas[1]?.accountHint).toBeUndefined();
   expect(state.quotas[1]?.displayLabel).toStartWith('身份未提供 · ');
   noPrivateValues(state);
+}));
+
+test('service cooldown alerts require a failed request in the same cooldown cycle', () => isolated(async ({ options, respond }) => {
+  const rest = { ...keptRest, why: 'other', status: 529, model: '' };
+  const failedAttempt = { ...baseRoute.tries[0], rest, status: 529, fail: 'other' };
+  respond('/v1/magpie/concurrency', { ...concurrency, data: { [commandSeat]: { busy: 1, limit: 4 } } });
+  const host = createMagpieHost({ ...options, allowedProvider: command });
+  const cooldownSignals = async (routes: unknown[]) => {
+    respond('/v1/magpie/trace', { ...traceResponse, routes });
+    const snapshot = await host.collect(mac, 1);
+    expect(snapshot.seatHealth).toContainEqual(expect.objectContaining({ state: 'busy', loadPercent: 25 }));
+    return inspect(snapshot, defaultBotConfig.rules, host.bot!.capabilities, Date.now())
+      .filter(signal => signal.category === 'cooldown');
+  };
+  const fallback = { ...baseRoute, tries: [failedAttempt, baseRoute.tries[1]] };
+  expect(await cooldownSignals([fallback, { ...fallback, status: 499 }, { ...fallback, done: false, status: undefined }])).toEqual([]);
+  const failed = { ...fallback, tries: [failedAttempt], status: 529 };
+  const later = new Date(Date.parse(at) + 1000).toISOString();
+  const copied = { ...baseRoute, time: later, order: [{ ...candidates[0], rest }], tries: [] };
+  expect(await cooldownSignals([failed, copied])).toEqual([expect.objectContaining({ card: expect.objectContaining({ summary: '服务异常' }) })]);
+  const next = { ...rest, until: new Date(Date.parse(until) + 1000).toISOString() };
+  expect(await cooldownSignals([failed, { ...copied, order: [{ ...candidates[0], rest: next }] }])).toEqual([]);
+  expect(await cooldownSignals([{ ...fallback, tries: [baseRoute.tries[0], baseRoute.tries[1]] }])).toHaveLength(1);
 }));
 
 test('collector exposes the native OpenCode small slot before a model is selected', () => isolated(async ({ options, respond, put }) => {

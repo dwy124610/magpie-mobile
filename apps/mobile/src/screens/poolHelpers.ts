@@ -1,4 +1,5 @@
 import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
+import { isAlertableCooldown } from '@magpie-mobile/protocol';
 import { formatAccountIdentity } from './accountDisplay';
 
 export type PoolAccount = MagpieStateSnapshot['quotas'][number];
@@ -20,11 +21,13 @@ export function buildProviderGroups(providers: readonly PoolProvider[], accounts
 }
 
 export function seatStatusForAccount(accountPin: string, seatHealth: readonly PoolSeat[]): PoolSeat | undefined {
-  return seatHealth.find(seat => seat.accountPin === accountPin);
+  const seats = seatHealth.filter(seat => seat.accountPin === accountPin);
+  return seats.find(isAlertableCooldown) ?? seats.find(seat => seat.state === 'busy') ?? seats[0];
 }
 
 export function hasAccountIssue(account: PoolAccount, seatHealth: readonly PoolSeat[]): boolean {
-  return !account.enabled || account.signInStatus === 'expired' || Boolean(seatStatusForAccount(account.accountPin, seatHealth));
+  return !account.enabled || account.signInStatus === 'expired' ||
+    seatHealth.some(seat => seat.accountPin === account.accountPin && isAlertableCooldown(seat));
 }
 
 export function summarizePool(

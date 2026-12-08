@@ -127,48 +127,58 @@ export function collectBotTraces(options: HostOptions, trace: unknown, accounts:
 type Seat = MagpieStateSnapshot['seatHealth'][number];
 export function collectRestingSeats(options: HostOptions, trace: unknown, accounts: Accounts, now: Date, canUnrest = false) {
   const rests = new Map<string, { at: number; seat: Seat }>();
+  const failedCooldowns = new Set<string>();
   const lifted = row(row(trace).lifted);
-  const observe = (rest: Row, id: string, provider: string | undefined, who: string, at: number) => {
+  const observe = (rest: Row, id: string, provider: string | undefined, who: string, at: number, failed: boolean) => {
     const key = str(rest.key);
     const restUntil = iso(rest.until);
     const liftedAt = Object.hasOwn(lifted, key) ? iso(lifted[key]) : undefined;
     if (!key || !restUntil || !Number.isFinite(at) || Date.parse(restUntil) <= now.getTime() ||
-        (liftedAt && Date.parse(liftedAt) >= at) || (rests.get(key)?.at ?? -Infinity) > at) return;
+        (liftedAt && Date.parse(liftedAt) >= at)) return;
     const account = accounts.seat(id, provider, who);
     if (!account) return;
+    if (failed && rest.why === 'other') failedCooldowns.add(JSON.stringify([key, restUntil]));
+    if ((rests.get(key)?.at ?? -Infinity) > at) return;
     rests.set(key, { at, seat: { restKey: opaquePin(options, `rest\0${key}`), providerId: account.provider,
       accountPin: account.opaquePin, providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account),
       accountHint: accounts.hint(account), modelId: ref(rest.model), state: 'resting', reason: reasons.get(str(rest.why)), restUntil,
-      canUnrest: canUnrest && options.allowedProvider === undefined } });
+      canUnrest: canUnrest && options.allowedProvider === undefined, cooldownAlertable: rest.why === 'other' ? false : undefined } });
   };
   for (const r of traceRoutes(trace)) {
     const at = Date.parse(iso(r.time) ?? '');
     const order = candidates(r);
-    for (const c of order) observe(row(c.rest), str(c.id), providerId(c.provider), str(c.who), at);
-    for (const attempt of observations(r)) {
+    const tries = observations(r);
+    const failed = r.done === true && (statusCode(r.status) ?? 0) >= 500;
+    for (const c of order) observe(row(c.rest), str(c.id), providerId(c.provider), str(c.who), at, failed && tries.length === 0);
+    for (const attempt of tries) {
       const same = order.find((c) => c.id === attempt.id && c.model === attempt.model) ?? order.find((c) => c.id === attempt.id);
       const started = iso(attempt.start);
       const finished = (started ? Date.parse(started) : at) + (number(attempt.ms) ?? 0);
-      observe(row(attempt.rest), str(attempt.id), providerId(same?.provider), str(same?.who), finished);
+      const failedAttempt = attempt.done !== false && ((statusCode(attempt.status) ?? 0) >= 500 || attempt.fail === 'other');
+      observe(row(attempt.rest), str(attempt.id), providerId(same?.provider), str(same?.who), finished, failed && failedAttempt);
     }
+  }
+  // A fallback can serve the request while the original seat is still cooling.
+  for (const [key, { seat }] of rests) {
+    if (seat.cooldownAlertable === false) seat.cooldownAlertable = failedCooldowns.has(JSON.stringify([key, seat.restUntil]));
   }
   return rests;
 }
 
 export function collectSeatHealth(options: HostOptions, trace: unknown, concurrency: unknown, accounts: Accounts, now: Date, canUnrest = false): Seat[] {
   const seats = [...collectRestingSeats(options, trace, accounts, now, canUnrest).values()].map(({ seat }) => seat);
-  const resting = new Set(seats.filter((s) => !s.modelId).map((s) => s.accountPin));
+  const busyAccounts = new Set<string>();
   for (const [id, raw] of Object.entries(row(row(concurrency).data))) {
     const lane = row(raw);
     const busy = count(lane.busy) ?? 0;
     if (busy === 0 && !(count(lane.waiting) ?? 0)) continue;
     const account = accounts.seat(id);
-    if (!account || resting.has(account.opaquePin)) continue;
+    if (!account || busyAccounts.has(account.opaquePin)) continue;
     const limit = count(lane.limit);
     seats.push({ restKey: opaquePin(options, `busy\0${account.pin}`), providerId: account.provider, accountPin: account.opaquePin,
       providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account), accountHint: accounts.hint(account), state: 'busy', canUnrest: false,
       loadPercent: limit ? Math.min(100, 100 * busy / limit) : undefined });
-    resting.add(account.opaquePin);
+    busyAccounts.add(account.opaquePin);
   }
   return seats.sort((a, b) => a.restKey.localeCompare(b.restKey));
 }

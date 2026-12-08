@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildProviderGroups, computeWeightShares, filterProviderGroups, summarizePool } from './poolHelpers';
+import { buildProviderGroups, computeWeightShares, filterProviderGroups, seatStatusForAccount, summarizePool } from './poolHelpers';
 import type { PoolAccount, PoolProvider, PoolSeat } from './poolHelpers';
 
 const makeAcc = (pin: string, overrides: Partial<PoolAccount> = {}): PoolAccount => ({
@@ -32,6 +32,18 @@ describe('poolHelpers', () => {
     const groups = buildProviderGroups(providers, accounts);
     expect(filterProviderGroups(groups, 'issues', seats)).toHaveLength(1);
     expect(filterProviderGroups(groups, 'key', seats)[0]?.[0]).toBe('deepseek');
+  });
+
+  test('counts cooling that needs attention and keeps running accounts out of the issue filter', () => {
+    const busy: PoolSeat = { ...accounts[0]!, restKey: 'busy-p1', state: 'busy', loadPercent: 100, canUnrest: false };
+    const cooled: PoolSeat = { ...busy, restKey: 'rest-p1', state: 'resting', cooldownAlertable: false };
+    const resting: PoolSeat = { ...cooled, accountPin: 'k1', restKey: 'rest-k1', cooldownAlertable: true };
+    const states = [cooled, busy, resting];
+    expect(seatStatusForAccount('p1', states)).toBe(busy);
+    expect(seatStatusForAccount('k1', states)).toBe(resting);
+    expect(summarizePool(providers, accounts, states).issueCount).toBe(2);
+    expect(filterProviderGroups(buildProviderGroups(providers, accounts), 'issues', states)
+      .flatMap(([, group]) => group.accounts.map(account => account.accountPin))).toEqual(['p2', 'k1']);
   });
 
   test('computes weight percentages across enabled accounts', () => {
