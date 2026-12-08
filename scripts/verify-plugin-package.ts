@@ -50,7 +50,9 @@ async function verify() {
     const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
     assert.equal(manifest.version, pluginManifest.version);
     assert.deepEqual(manifest.repository, pluginManifest.repository);
-    assert.equal(manifest.license, pluginManifest.license);
+    assert.equal(manifest.license, 'MIT');
+    assert.equal(readFileSync(join(packageRoot, 'LICENSE'), 'utf8'),
+      readFileSync(join(import.meta.dir, '..', 'LICENSE'), 'utf8'));
     for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js']) {
       assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
     }

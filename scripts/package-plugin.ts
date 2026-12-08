@@ -75,6 +75,7 @@ try {
     publishConfig: { registry: 'https://registry.npmjs.org/', access: 'public' },
   };
   await Bun.write(join(packageRoot, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+  await copyFile(join(repo, 'LICENSE'), join(packageRoot, 'LICENSE'));
   await Bun.write(join(packageRoot, 'README.md'), Bun.file(join(repo, 'docs', 'INSTALL.md')));
   const bundledInputs = Object.values(result.metafile.outputs)
     .flatMap(file => Object.entries(file.inputs).flatMap(([path, info]) => info.bytesInOutput > 0 ? [path] : []));
