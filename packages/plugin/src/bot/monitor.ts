@@ -10,6 +10,21 @@ const minute = 60_000;
 const hour = 60 * minute;
 const key = (...parts: Array<string | undefined>) => JSON.stringify(parts);
 
+export function inspectionNotification(alerts: readonly Alert[]) {
+  const detail = (card: Alert) => {
+    if (card.category === 'checkin_missed' && card.metrics?.length) {
+      return card.metrics.slice(0, 2).map(({ label, value }) => `${label}（${value}）`).join('、');
+    }
+    return [card.summary, ...(card.metrics?.map(({ label, value }) => `${label} ${value}`) ?? [])].join(' ');
+  };
+  const [first, second] = alerts;
+  if (!first) return;
+  if (!second) return { subtitle: first.title, body: detail(first) };
+  const remaining = alerts.length > 2 ? `\n另有 ${alerts.length - 2} 条，可在管家查看。` : '';
+  return { subtitle: `${alerts.length} 条巡检提醒`,
+    body: [first, second].map(card => `${card.title} · ${detail(card)}`).join('\n') + remaining };
+}
+
 export class CardActions {
   readonly buttons: BotQuickAction[] = [];
   readonly bindings: BoundAction[] = [];
@@ -151,27 +166,34 @@ export function applyInspection(store: BotStore, snapshot: Snapshot, capabilitie
   if (!config.enabled) return;
   const signals = inspect(snapshot, config.rules, capabilities, now);
   const quotas = allowedQuotas(snapshot);
-  const seen = new Set(signals.map(item => item.key));
+  const seen = new Set<string>();
   store.edit(data => {
     let changed = false;
     for (const item of signals) {
-      const prior = data.dedupe.find(entry => entry.key === item.key) ?? (item.window && item.cycle
-        ? data.dedupe.find(entry => entry.active && entry.category === item.category && entry.accountPin === item.accountPin &&
-          entry.window === item.window && !entry.cycle) : undefined);
+      const exact = data.dedupe.find(entry => entry.key === item.key);
+      const sameWindowCycle = (entry: Dedupe) => item.window && item.cycle && entry.window === item.window &&
+        entry.category === item.category && entry.accountPin === item.accountPin &&
+        (entry.cycle ? Math.abs(Date.parse(entry.cycle) - Date.parse(item.cycle)) < minute : entry.active);
+      const prior = exact?.active ? exact : data.dedupe.find(entry => entry.active && sameWindowCycle(entry)) ??
+        exact ?? data.dedupe.find(sameWindowCycle);
+      // Keep the original reset time as the reference so small shifts cannot accumulate across cycles.
+      const recordKey = item.window && prior?.cycle ? prior.key : item.key;
+      const cycle = item.window && prior?.cycle ? prior.cycle : item.cycle;
+      seen.add(recordKey);
       const message = prior && data.messages.find(message => message.id === prior.messageId);
       const previous = message?.card?.cardType === 'alert' ? message.card : undefined;
       // A temporarily missing reset time must not create a second card for the same window.
       if (!prior && !item.cycle && item.window && data.dedupe.some(entry => entry.active && entry.category === item.category &&
         entry.accountPin === item.accountPin && entry.window === item.window && entry.cycle && Date.parse(entry.cycle) > now)) continue;
       const needAttention = !prior || item.level > prior.level || !prior.active && item.category === 'account_expired';
-      if (prior?.active && !needAttention && !message) continue;
+      if (prior && !needAttention && !message) continue;
       let card = item.card;
       if (prior?.active && previous) {
         card = { ...item.card, status: !needAttention && previous.status === 'handled' ? 'handled' : 'active', actions: previous.actions.map(action => item.card.actions.some(next =>
           action.kind === next.kind && action.label === next.label) ? action : null).filter((action): action is BotQuickAction => action !== null) };
         for (const action of item.card.actions) if (!card.actions.some(existing => existing.kind === action.kind && existing.label === action.label)) card.actions.push(action);
       }
-      if (!needAttention && prior?.key === item.key && previous && JSON.stringify(previous) === JSON.stringify(botCardSchema.parse(card))) continue;
+      if (!needAttention && prior?.key === recordKey && previous && JSON.stringify(previous) === JSON.stringify(botCardSchema.parse(card))) continue;
       const body = { role: 'system_alert', status: message?.status ?? 'done', card, context: item.context } as const;
       const updated = message
         ? amendMessage(data, message.id, { ...body, attentionOrder: needAttention ? ++data.lastOrder : message.attentionOrder })!
@@ -181,8 +203,8 @@ export function applyInspection(store: BotStore, snapshot: Snapshot, capabilitie
       const bindings = [...priorBindings, ...item.bindings].filter(binding => activeIds.has(binding.id));
       data.actions = data.actions.filter(entry => entry.messageId !== updated.id);
       if (bindings.length) data.actions.push({ messageId: updated.id, bindings });
-      const record: Dedupe = { key: item.key, category: item.category, level: Math.max(prior?.active ? prior.level : 0, item.level),
-        messageId: updated.id, active: true, accountPin: item.accountPin, window: item.window, cycle: item.cycle, touchedAt: now };
+      const record: Dedupe = { key: recordKey, category: item.category, level: Math.max(prior?.level ?? 0, item.level),
+        messageId: updated.id, active: true, accountPin: item.accountPin, window: item.window, cycle, touchedAt: now };
       if (prior) Object.assign(prior, record);
       else data.dedupe.push(record);
       changed = true;

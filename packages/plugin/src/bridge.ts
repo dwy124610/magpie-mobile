@@ -27,10 +27,6 @@ const keyIssues = {
   quota_exceeded: '流量已用尽，官方中继已停止转发',
 };
 const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
-const inspectionLabels = {
-  cooldown: '席位冷却', quota_low: '额度预警', reset_waste: '窗口临近重置', account_expired: '登录过期',
-  reset_card_expiring: '重置卡到期', checkin_missed: '签到提醒',
-};
 
 export class MobileBridge {
   private socket?: WebSocket;
@@ -77,12 +73,10 @@ export class MobileBridge {
         sample: () => this.refresh(),
         event: event => this.botEvent(event),
         chatEvent: event => this.chatEvent(event),
-        notify: async categories => {
+        notify: async ({ subtitle, body }) => {
           if (process.platform !== 'darwin') return;
-          const labels = [...new Set(categories)].map(category => inspectionLabels[category]).join('、');
-          const body = `发现 ${categories.length} 条提醒，涉及${labels}。打开管家查看详情。`;
-          const script = 'on run argv\n  display notification (item 1 of argv) with title "Magpie 管家" subtitle "巡检提醒"\nend run';
-          const child = Bun.spawn(['/usr/bin/osascript', '-e', script, '--', body], { stdout: 'ignore', stderr: 'ignore' });
+          const script = 'on run argv\n  display notification (item 2 of argv) with title "Magpie 管家" subtitle (item 1 of argv)\nend run';
+          const child = Bun.spawn(['/usr/bin/osascript', '-e', script, '--', subtitle, body], { stdout: 'ignore', stderr: 'ignore' });
           if (await child.exited !== 0) throw new Error('osascript failed');
         },
         report: issue => { this.issue = issue; },
