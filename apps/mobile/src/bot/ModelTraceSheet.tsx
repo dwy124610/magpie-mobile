@@ -86,8 +86,7 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
   useEffect(() => {
     const poll = () => { if (!actionLock.current) void readState(runId, mismatchOnly).catch(error => setProblem(error.message)); };
     poll();
-    if (!state?.active) return;
-    const timer = setInterval(poll, 4_000);
+    const timer = setInterval(poll, state?.active ? 4_000 : 30_000);
     return () => clearInterval(timer);
   }, [runId, mismatchOnly, readState, state?.active]);
   useEffect(() => {

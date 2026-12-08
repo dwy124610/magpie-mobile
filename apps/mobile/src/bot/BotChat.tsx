@@ -822,6 +822,7 @@ export function BotSurface({ companion, visible, anchor, fingerprintRun, onFinge
       )}
 
       <Animated.View
+        accessibilityViewIsModal={inChat && !drawer}
         style={[
           styles.mainCanvas,
           drawerPresent && (isDark ? styles.mainShiftedShadowDark : styles.mainShiftedShadow),
@@ -879,7 +880,7 @@ export function BotSurface({ companion, visible, anchor, fingerprintRun, onFinge
             </View>
           </View>
 
-          <KeyboardAvoidingView style={[styles.main, { paddingLeft: insets.left, paddingRight: insets.right }]} behavior="padding" accessibilityViewIsModal={inChat && !drawer}>
+          <KeyboardAvoidingView style={[styles.main, { paddingLeft: insets.left, paddingRight: insets.right }]} behavior="padding">
             <View style={styles.flex}>
               {data.length ? <FlatList ref={viewport} testID="bot-stream" inverted data={data} keyExtractor={item => item.message.id}
                 style={styles.flex} contentContainerStyle={styles.messages} keyboardShouldPersistTaps="handled" removeClippedSubviews={false}
