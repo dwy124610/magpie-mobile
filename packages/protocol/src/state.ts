@@ -82,6 +82,7 @@ export const snapshotSchema = z.object({
   schemaVersion: z.literal(1), revision: count, capturedAt: timestamp,
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
   usageOnly: z.literal(true).optional(),
+  subscriptionsSupported: z.literal(true).optional(),
   canUpdateAccounts: z.boolean().optional(),
   quotaHistorySupported: z.boolean().optional(),
   botSummary: botSummarySchema.optional(),

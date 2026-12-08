@@ -18,6 +18,7 @@ command -v pod >/dev/null || fail 'Install CocoaPods and make pod available on P
 signing_identity=""
 if [[ "$mode" == release ]]; then
   unset EXPO_PUBLIC_MAGPIE_TEST_OFFICIAL_RELAY
+  export MAGPIE_IOS_APS_ENVIRONMENT=production
   profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision"
   [[ -r "$profile" ]] || fail 'The documented App Store provisioning profile is not installed.'
   if security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then
@@ -33,6 +34,12 @@ if [[ ! -e ios ]]; then
   node "$(node -p 'require.resolve("expo/bin/cli")')" prebuild --platform ios --no-install
 fi
 scheme=MagpieMobile
+aps_environment=${MAGPIE_IOS_APS_ENVIRONMENT:-development}
+entitlements="ios/$scheme/$scheme.entitlements"
+if [[ -f "$entitlements" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :aps-environment $aps_environment" "$entitlements" 2>/dev/null ||
+    /usr/libexec/PlistBuddy -c "Add :aps-environment string $aps_environment" "$entitlements"
+fi
 [[ -d "ios/$scheme.xcodeproj" ]] || fail 'Existing ios directory does not contain the expected Expo project; it was not replaced.'
 (cd ios && pod install)
 workspace="ios/$scheme.xcworkspace"

@@ -168,6 +168,18 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
         return json({ ...pair, qr: await QRCode.toDataURL(pair.uri, { width: 240, margin: 3, errorCorrectionLevel: 'M' }) });
       } catch { return json({ error: '暂时无法生成配对二维码，请确认中继已连接' }, 503); }
     }
+    if (url.pathname === '/api/device/subscriptions' && request.method === 'POST') {
+      let body: unknown;
+      try { body = await readJson(request); }
+      catch (error) { return json({ error: '授权设置不正确' }, error instanceof BodyTooLarge ? 413 : 400); }
+      const input = z.strictObject({ mobileId: transportId, shared: z.boolean(), notifications: z.boolean() }).safeParse(body);
+      if (!input.success) return json({ error: '授权设置不正确' }, 400);
+      try {
+        return json(await bridge.setSubscriptionAccess(input.data.mobileId, input.data.shared, input.data.notifications));
+      } catch (error) {
+        return json({ error: error instanceof HostError ? error.message : '授权保存失败，请重试' }, 409);
+      }
+    }
     if (url.pathname === '/api/device/unbind' && request.method === 'POST') {
       let body: { mobileId?: string };
       try { body = await readJson(request) as typeof body; }

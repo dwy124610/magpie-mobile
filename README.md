@@ -1,6 +1,6 @@
 # Magpie Mobile
 
-在 iPhone 或 Android 手机上查看 macOS 或 Windows 上的 Magpie 网关用量。配对后打开「网关用量」，就能看今天、近 7 天或近 30 天的请求数、Token、缓存命中率和已计价费用。每台手机由电脑授权，配对只共享用量汇总。
+在 iPhone 或 Android 手机上查看 macOS 或 Windows 上的 Magpie 网关用量。配对后打开「网关用量」，就能看今天、近 7 天或近 30 天的请求数、Token、缓存命中率和已计价费用。每台手机由电脑授权。可另行共享订阅剩余额度、重置时间和预测趋势。
 
 ## 开始使用
 

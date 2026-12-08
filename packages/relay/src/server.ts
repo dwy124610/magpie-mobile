@@ -2,10 +2,11 @@ import type { ServerWebSocket } from 'bun';
 import { setInterval } from 'node:timers';
 import {
   MAX_ENVELOPE_BYTES, RELAY_KEY_CLOSE, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
-  mobileAuthSchema, otpHash, pairClaimSchema, randomId, relayAccessHash, transportId, verifyRelayChallenge,
+  mobileAuthSchema, otpHash, pairClaimSchema, randomId, relayAccessHash, transportId, verifyRelayChallenge, quotaPushPath,
 } from '@magpie-mobile/protocol';
 import type { EncryptedEnvelope, RelayControl } from '@magpie-mobile/protocol';
 import type { QuotaDatabase } from './quota';
+import type { QuotaPush } from './quotaPush';
 
 type Socket = ServerWebSocket<Connection>;
 type Connection = {
@@ -45,8 +46,8 @@ const send = (socket: Socket, packet: RelayControl | EncryptedEnvelope) => {
   if (socket.readyState === 1) socket.send(JSON.stringify(packet));
 };
 
-export function startRelay({ hostname = '127.0.0.1', port = 8787, quota }: {
-  hostname?: string; port?: number; quota?: QuotaDatabase;
+export function startRelay({ hostname = '127.0.0.1', port = 8787, quota, quotaPush }: {
+  hostname?: string; port?: number; quota?: QuotaDatabase; quotaPush?: QuotaPush;
 } = {}) {
   const rooms = new Map<string, Room>();
   const usageById = new Map<string, KeyUsage>();
@@ -223,6 +224,8 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787, quota }: {
       const path = new URL(request.url).pathname;
       if (path === '/health' && request.method === 'GET') return response({ ok: true, service: 'magpie-mobile-relay' });
       if (path === '/pair/claim' && request.method === 'POST') return claim(request);
+      if (quotaPush && path.startsWith(quotaPushPath)) return quotaPush.request(path.slice(quotaPushPath.length), request)
+        .catch(() => failed(503, 'PUSH_UNAVAILABLE'));
       const match = /^\/ws\/(mac|mobile)\/([A-Za-z0-9_-]+)$/.exec(path);
       if (match && request.method === 'GET' && transportId.safeParse(match[2]).success) {
         if (server.upgrade(request, { data: { role: match[1] === 'mac' ? 'mac' : 'mobile', macId: match[2]!, nonce: randomId() } })) return;

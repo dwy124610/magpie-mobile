@@ -21,6 +21,8 @@ import { ArenaSurface } from './src/ArenaSurface';
 import { describeRelay, transportNames } from './src/transportPresentation';
 import { Accounts } from './src/screens/Accounts';
 import { Overview } from './src/screens/Overview';
+import { SubscriptionQuotas } from './src/screens/SubscriptionQuotas';
+import { listenQuotaNotifications, quotaPushConfigured, revokeQuotaNotifications, setQuotaNotifications } from './src/quotaNotifications';
 import { Quotas, SharedUsage } from './src/screens/Quotas';
 import { Routing } from './src/screens/Routing';
 import type { ScreenProps } from './src/screenProps';
@@ -80,6 +82,47 @@ function Shell() {
   })));
   const active = state.macs.find(({ macId }) => macId === state.activeMacId);
   const [tab, setTab] = useState<Tab>('控制台');
+  const [subscriptionMac, setSubscriptionMac] = useState<string>();
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string>();
+  const [openQuotaMac, setOpenQuotaMac] = useState<string>();
+  const { subscriptionAccess, subscriptions, subscriptionError } = useStore(companion.store, useShallow(state => ({
+    subscriptionAccess: state.subscriptionAccess, subscriptions: state.subscriptions, subscriptionError: state.subscriptionError,
+  })));
+  useEffect(() => listenQuotaNotifications(setOpenQuotaMac), []);
+  useEffect(() => companion.onBindingRemoved(macId => {
+    void revokeQuotaNotifications(macId).catch(() => { /* Desktop revokes independently when notified. */ });
+  }), [companion]);
+  useEffect(() => {
+    if (!openQuotaMac || !state.loaded) return;
+    if (!state.macs.some(mac => mac.macId === openQuotaMac)) { setOpenQuotaMac(undefined); return; }
+    if (state.activeMacId !== openQuotaMac) {
+      void companion.select(openQuotaMac).catch(() => setOpenQuotaMac(undefined));
+      return;
+    }
+    if (state.status !== 'online' || !subscriptionAccess) return;
+    if (subscriptionAccess.shared) setSubscriptionMac(openQuotaMac);
+    setOpenQuotaMac(undefined);
+  }, [companion, openQuotaMac, state.loaded, state.macs, state.activeMacId, state.status, subscriptionAccess]);
+  const showingSubscriptions = Boolean(subscriptionAccess?.shared && subscriptionMac === state.activeMacId);
+  useEffect(() => {
+    if (!showingSubscriptions || state.status !== 'online') return;
+    const timer = setInterval(() => { void companion.reloadSubscriptions(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [companion, showingSubscriptions, state.status]);
+  useEffect(() => {
+    if (state.status === 'online' && subscriptionAccess && !subscriptionAccess.notificationsAllowed && state.activeMacId) {
+      void revokeQuotaNotifications(state.activeMacId).catch(() => { /* Desktop revokes independently. */ });
+    }
+  }, [state.activeMacId, state.status, subscriptionAccess]);
+  const toggleQuotaPush = () => {
+    if (!subscriptionAccess?.notificationsAllowed || pushBusy) return;
+    setPushBusy(true);
+    setPushError(undefined);
+    void setQuotaNotifications(companion, !subscriptionAccess.notificationsEnabled)
+      .catch(error => setPushError(error instanceof Error ? error.message : '通知设置失败'))
+      .finally(() => setPushBusy(false));
+  };
   const [arenaMounted, setArenaMounted] = useState(false);
   const openArena = useCallback(() => { setArenaMounted(true); setTab('晋级场'); }, []);
   const closeArena = useCallback(() => setTab('控制台'), []);
@@ -159,7 +202,7 @@ function Shell() {
   const startPair = () => { setRenaming(undefined); setSwitching(false); setInitialLink(''); setPairing(true); };
   const online = state.status === 'online' && state.hasSnapshot;
   const activeTab = state.usageOnly ? '控制台' : tab;
-  const showShellChrome = state.usageOnly || !(online && tab === '额度用量' && quotaNested && !quotaTrip);
+  const showShellChrome = showingSubscriptions || state.usageOnly || !(online && tab === '额度用量' && quotaNested && !quotaTrip);
   const activeTransport = active && (online && state.transport ? state.transport : describeRelay(active.relay));
   const exhausted = state.transportFailure === 'quota_exceeded';
   const rebind = state.transportFailure === 'rebind';
@@ -214,6 +257,15 @@ function Shell() {
         {!state.usageOnly && <BotTopPill unread={state.botSummary?.unread ?? 0} onPress={() => quotaTrip ? returnToBot() : openBot()} />}
       </View>
     </View>
+    {state.status === 'online' && subscriptionAccess?.shared && (state.usageOnly || tab === '额度用量' || showingSubscriptions) &&
+      <View style={styles.quotaReturn} accessibilityRole="tablist">
+        <Chip label={state.usageOnly ? '网关用量' : '额度用量'} icon="activity" testID="subscription-back"
+          onPress={() => setSubscriptionMac(undefined)} />
+        <Chip label="订阅额度" icon="pie-chart" testID="subscription-tab" onPress={() => {
+          setSubscriptionMac(state.activeMacId ?? undefined);
+          void companion.reloadSubscriptions();
+        }} />
+      </View>}
     {alert && alertKey && !dismissed.has(alertKey) && !quotaTrip ? <BotAlertBanner alert={alert}
       open={() => openBot({ id: alert.messageId, order: alert.order })}
       dismiss={() => setDismissed(current => new Set([...current, alertKey]))} /> : null}
@@ -233,19 +285,24 @@ function Shell() {
       onCancel={active ? () => { setPairing(false); setInitialLink(''); } : undefined}
       onArena={!pairing && !active ? openArena : undefined}
       onBind={async (uri) => {
+        setSubscriptionMac(undefined); setPushError(undefined);
         await companion.bind(uri, modelName || (Platform.OS === 'ios' ? 'iPhone' : 'Android'));
         setPairing(false); setInitialLink(''); setTab('控制台'); setProblem('');
       }} /> : <>
       <View style={arenaVisible ? styles.hidden : styles.panel} accessibilityElementsHidden={botOpen || arenaVisible}
         importantForAccessibility={botOpen || arenaVisible ? 'no-hide-descendants' : 'auto'}>
-        {showShellChrome && (!online || activeTab !== '实时路由') && shellHeader}
+        {showShellChrome && (!online || showingSubscriptions || activeTab !== '实时路由') && shellHeader}
         {!state.usageOnly && quotaTrip && tab === '额度用量' ? <View style={styles.quotaReturn}>
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
         </View> : null}
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
         {state.hasSnapshot ? <View key={active.macId} style={styles.content} pointerEvents={online ? 'auto' : 'none'}
           accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
-          {renderedTabs.map(item => <Activity key={item} mode={activeTab === item ? 'visible' : 'hidden'}>
+          {showingSubscriptions ? <SubscriptionQuotas data={subscriptions} error={pushError || subscriptionError}
+            reload={() => { setPushError(undefined); void companion.reloadSubscriptions(); }}
+            notification={quotaPushConfigured && subscriptionAccess?.notificationsAllowed ? {
+              enabled: subscriptionAccess.notificationsEnabled, busy: pushBusy, toggle: toggleQuotaPush,
+            } : undefined} /> : renderedTabs.map(item => <Activity key={item} mode={activeTab === item ? 'visible' : 'hidden'}>
             <PageTransition style={styles.content}>
               <ScreenContent companion={companion} tab={item} onLiveChange={setRouteLive} quotaFocus={item === '额度用量' ? quotaTrip?.accountPin : undefined}
                 onQuotaNestedChange={item === '额度用量' ? setQuotaNested : undefined}
@@ -272,7 +329,7 @@ function Shell() {
             return (
               <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
                 testID={meta.testID} onPress={() => {
-                  setProblem(''); setQuotaTrip(undefined);
+                  setProblem(''); setQuotaTrip(undefined); setSubscriptionMac(undefined);
                   if (item === '晋级场') { openArena(); return; }
                   if (item === '实时路由' && tab !== item) setRouteLive(true);
                   setTab(item);

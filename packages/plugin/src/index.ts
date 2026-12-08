@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
 import { MobileBridge } from './bridge';
 import { loopbackGateway, requestJSON } from './host/access';
+import { createSubscriptionReader } from './host/subscriptions';
+import { SubscriptionPush } from './subscriptionPush';
 import { createMarketplaceHost } from './host/marketplace';
 import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
@@ -47,10 +49,15 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid binding page port');
       const disk = new IdentityStore(folder);
       const host = createMarketplaceHost(gatewayUrl);
+      const subscriptions = createSubscriptionReader(gatewayUrl, disk.current.exchangeKey);
+      const pushEndpoint = process.env.MAGPIE_MOBILE_QUOTA_PUSH_URL;
+      const push = pushEndpoint ? new SubscriptionPush(join(folder, 'quota-push.json'), disk.current.macId, pushEndpoint,
+        mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId && device.shareSubscriptions && device.quotaNotifications),
+        subscriptions) : undefined;
       const bridge = new MobileBridge(new TransportSettings(folder, options.relayUrl), {
         macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac', magpieVersion: gateway.version || 'Magpie',
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
-      }, disk, host, relayProxy?.origin);
+      }, disk, host, relayProxy?.origin, subscriptions, push);
       // An open native frame can keep the previous page script after an update.
       const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)

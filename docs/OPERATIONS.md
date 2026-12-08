@@ -2,7 +2,7 @@
 
 ## 本地开发
 
-`main` 维护并构建社区目录中的只读版。账号、模型和路由管理、管家巡检、签到及自动部署中继等功能暂停维护，保留在全功能版的历史中。
+`main` 维护社区上架版并构建公开 npm 包。`codex/mobile-full` 继续维护自用高权限版的账号、模型和路由管理、管家巡检、签到及自动部署中继，并使用独立的本地构建和安装渠道。两版的维护及验收规则见 [AGENTS.md](../AGENTS.md)。
 
 ```sh
 bun install --frozen-lockfile
@@ -65,6 +65,12 @@ npm view magpie-plugin-mobile version --registry=https://registry.npmjs.org
 本机与 TestFlight 对齐的 iOS 正式包是 `dist/ios/build-6.NgIJne/export/MagpieMobile.ipa`（也可走稳定链接 `dist/ios/MagpieMobile-1.1.1-6.ipa`），版本 `1.1.1 (6)`，SHA-256 `8a1780d7fdcbaba87f19f3647be47ea0555fce198078b250bf37572216923d72`。Mac 插件发行包是 `dist/npm/magpie-plugin-mobile-1.1.1.tgz`，SHA-256 `a661c3ac6d0c2a8677e3dbfa653eb45f29106192301f338e06d6c73d162db089`，公开注册表版本为 `1.1.1`。Android 签名包仍为 `1.1.0 (3)`，位于 `dist/magpie-mobile-release.apk`。
 
 维护者可以从私有交接 Release 下载较早的 `magpie-mobile-release.apk`，核对 SHA-256 为 `a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`，再将 APK 或可访问的链接发给 Android 用户。 [Android 签名包](https://github.com/dwy124610/magpie-mobile/releases/tag/handoff-air-20261203)
+
+## 订阅额度后台通知
+
+推送通道默认不配置，只读额度和曲线仍可使用。使用独立的 HTTPS 测试实例，启用反向代理 `/v1/quota-push/`。在中继运行环境配置 `MAGPIE_QUOTA_PUSH_DB`（可写的私有 SQLite 路径）和 `MAGPIE_EXPO_PUSH_ACCESS_TOKEN`。桌面宿主的 `MAGPIE_MOBILE_QUOTA_PUSH_URL` 与手机构建时的 `EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL` 均指向该实例的完整 HTTPS 路径。手机构建另设 `EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID`。iOS 和 Android 分别配置测试项目的 APNs 与 FCM 凭据，Android 客户端用 `MAGPIE_ANDROID_GOOGLE_SERVICES_FILE` 指定仓库外的配置文件。
+
+新设备从「已授权移动设备」授权额度和后台通知，再在 App 完成系统权限和送达验证。推送载荷只有通用提醒、电脑标识和告警标识，额度资料经配对加密连接加载。测试时分别记录服务回执、锁屏或退出后收到通知、点击跳转和撤销后的投递结果。模拟器注入只作为通知界面和跳转证据。
 
 ## 线上中继
 
