@@ -77,12 +77,14 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
     setRows(previous => after ? [...previous, ...result.rows.filter(row => !previous.some(other => other.id === row.id))] : result.rows);
   }, [request]);
 
+  const blockedKey = state?.blocked.map(account => account.accountId).join(',') ?? '';
   useEffect(() => {
     let keep = true;
+    setPreview(undefined);
     void request({ op: 'preview', provider, model }).then(value => { if (keep && 'providers' in value) setPreview(value); })
       .catch(error => { if (keep) setProblem(error.message); });
     return () => { keep = false; };
-  }, [model, provider, request]);
+  }, [blockedKey, model, provider, request]);
   useEffect(() => {
     const poll = () => { if (!actionLock.current) void readState(runId, mismatchOnly).catch(error => setProblem(error.message)); };
     poll();

@@ -1157,7 +1157,7 @@ export function BotSurface({ companion, visible, anchor, fingerprintRun, onFinge
 
     {inChat && selectedFile && <BotAttachmentSheet item={selectedFile} call={attachmentCall} online={online} onClose={() => setSelectedFile(undefined)} />}
 
-    {visible && fingerprints && <ModelTraceSheet companion={companion} initialRun={fingerprints.runId} onClose={() => setFingerprints(undefined)} />}
+    {visible && fingerprints && <ModelTraceSheet key={fingerprints.runId} companion={companion} initialRun={fingerprints.runId} onClose={() => setFingerprints(undefined)} />}
     {inChat && settings && bot && <BotSettingsSheet state={bot} run={run} online={online} onClose={() => setSettings(false)} />}
 
     {inChat && edit && <Sheet title={edit.kind === 'rename' ? '修改对话名称' : '删除对话？'} onClose={() => { if (!editing) setEdit(undefined); }}>
