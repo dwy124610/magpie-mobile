@@ -12,6 +12,7 @@ import { BadgePill, Card, Label, usePalette } from '../ui';
 import { formatAccountIdentity } from './accountDisplay';
 import { QuotaWindowDetail, quotaNumber } from './QuotaWindowDetail';
 import { familyEstimates, quotaFamilies, WEEKLY_WINDOW_MINUTES, windowLabel } from './quotaFamilies';
+import { resetCountdown } from './quotaUsage';
 import type { QuotaEstimate, QuotaFamily } from './quotaFamilies';
 import type { QuotaAccount } from './quotaUsage';
 
@@ -21,6 +22,11 @@ type Selection = { accountPin: string; windowIndex: number; windowName: string }
 function windowTitle(name: string) {
   const minutes = quotaWindowMinutes(name);
   return minutes ? windowLabel(minutes) : name || '额度窗口';
+}
+
+function ResetCountdown({ resetsAt }: { resetsAt?: string }) {
+  const label = useClockValue(now => resetsAt ? resetCountdown(resetsAt, now) : '重置时间未提供');
+  return <Label size={11} tone="muted">{label}</Label>;
 }
 
 function estimateValue(estimate: QuotaEstimate) {
@@ -207,10 +213,13 @@ export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllo
                 {!entry.enabled ? <BadgePill label="已停用" /> : entry.signInStatus === 'expired' ? <BadgePill label="登录已失效" tone="warning" /> : null}
               </View>
               {entry.windows.map((item, windowIndex) => <Pressable key={windowIndex} testID={`quota-window-${index}-${windowIndex}`}
-                accessibilityRole="button" accessibilityLabel={`${identity.primary}，${windowTitle(item.name)}，${item.usedPercent === undefined ? item.displayText || '查看额度' : `已用 ${quotaNumber.format(item.usedPercent)}%`}`}
+                accessibilityRole="button"
                 onPress={() => openWindow({ accountPin: entry.accountPin, windowIndex, windowName: item.name })}
                 style={({ pressed }) => [styles.row, styles.window, { borderColor: p.border, opacity: pressed ? 0.72 : 1 }]}>
-                <Label weight="medium" style={styles.grow}>{windowTitle(item.name)}</Label>
+                <View style={styles.grow}>
+                  <Label weight="medium">{windowTitle(item.name)}</Label>
+                  <ResetCountdown resetsAt={item.resetsAt} />
+                </View>
                 <Label size={12} tone="muted" numberOfLines={2} style={styles.reading}>{item.usedPercent === undefined
                   ? item.displayText || '暂无读数' : `${quotaNumber.format(100 - item.usedPercent)}% 剩余`}</Label>
                 <Icon name="chevron-right" size={16} color={p.muted} />

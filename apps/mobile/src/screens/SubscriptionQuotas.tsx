@@ -6,6 +6,7 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { useClockValue } from '../clock';
 import { Icon } from '../icons';
 import { Button, Card, Label, Segmented, usePalette } from '../ui';
+import { resetCountdown } from './quotaUsage';
 import { dateTimeLabel } from './screenHelpers';
 
 const windowLabels = { '5h': '5 小时', week: '周额度' } as const;
@@ -85,6 +86,8 @@ function QuotaChart({ actual, predicted, resets, max, start, end, unit }: {
 
 function ChartForAccount({ window, forecast }: { window: SubscriptionWindow; forecast?: SubscriptionForecast }) {
   const { left, readAt, history } = window;
+  const resetIso = window.resetsAt === undefined ? undefined : new Date(window.resetsAt).toISOString();
+  const countdown = useClockValue(now => resetIso ? resetCountdown(resetIso, now) : '重置时间未提供');
   const actual = ([...history.filter(point => readAt === undefined || point.at < readAt),
     ...(left !== undefined && readAt !== undefined ? [{ at: readAt, left }] : [])] satisfies SubscriptionPoint[])
     .map(point => ({ at: point.at, value: point.left }));
@@ -92,11 +95,13 @@ function ChartForAccount({ window, forecast }: { window: SubscriptionWindow; for
   const start = actual[0]?.at ?? predicted[0]?.at;
   const end = predicted.at(-1)?.at ?? actual.at(-1)?.at;
   return <View style={styles.details}>
+    <Label size={12} tone="muted">{countdown}</Label>
     {start !== undefined && end !== undefined && end > start &&
       <QuotaChart actual={actual} predicted={predicted} start={start} end={end} unit="percent" max={100}
         resets={forecast?.resetAt === undefined ? [] : [forecast.resetAt]} />}
     {left !== 0 && forecast?.exhaustedAt !== undefined &&
       <Label tone="warning" size={13}>预计 {timestamp(forecast.exhaustedAt)} 用尽</Label>}
+    {forecast?.ratePerHour !== undefined && <Label tone="muted" size={12}>近期消耗速度 {percent.format(forecast.ratePerHour)} 个百分点/小时</Label>}
     {!forecast && <Label tone="muted" size={13}>当前读数或历史不足，暂无法预测。</Label>}
     <Label tone="muted" size={12}>{readAt === undefined ? '上次读取时间未知' : `上次读取 ${timestamp(readAt)}`}</Label>
   </View>;

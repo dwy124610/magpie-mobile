@@ -22,6 +22,7 @@ test('projects exhaustion, a flat zero section and an exact vertical reset', () 
   const forecast = forecastSubscription(weeklyWindow(5 * day, 30, 15), now)!;
   expect(forecast.exhaustedAt).toBe(now + 2 * day);
   expect(forecast.resetAt).toBe(now + 5 * day);
+  expect(forecast.ratePerHour).toBeCloseTo(15 / 24);
   expect(forecast.points.filter(point => point.at === forecast.resetAt).map(point => point.left)).toEqual([0, 100]);
   expect(forecast.points.at(-1)).toEqual({ at: now + 7 * day, left: 70 });
   expect(forecast.points.every(point => point.left >= 0 && point.left <= 100)).toBe(true);
@@ -36,6 +37,7 @@ test('changes the slope as recent consumption returns toward its historical leve
   }, now)!;
   const first = forecast.points[0]!.left - forecast.points[1]!.left;
   const second = forecast.points[1]!.left - forecast.points[2]!.left;
+  expect(forecast.ratePerHour).toBeCloseTo(10 / 24);
   expect(first).toBeGreaterThan(second);
   expect(second).toBeGreaterThan(0);
 });

@@ -7,7 +7,7 @@ export type SubscriptionWindow = {
   resetsAt?: number;
   history: SubscriptionPoint[];
 };
-export type SubscriptionForecast = { points: SubscriptionPoint[]; resetAt?: number; exhaustedAt?: number };
+export type SubscriptionForecast = { points: SubscriptionPoint[]; resetAt?: number; exhaustedAt?: number; ratePerHour?: number };
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -99,7 +99,7 @@ export function forecastSubscription(window: SubscriptionWindow, now: number): S
   }
   segment(now, beforeReset, left, readAt);
   if (end >= resetsAt) segment(resetsAt, end, 100, resetsAt);
-  return { points, resetAt: resetsAt <= end ? resetsAt : undefined, exhaustedAt };
+  return { points, resetAt: resetsAt <= end ? resetsAt : undefined, exhaustedAt, ratePerHour: recent * hour };
 }
 
 export function projectSubscriptionGroup(forecasts: readonly (SubscriptionForecast | undefined)[], expectedCount: number, now: number) {
