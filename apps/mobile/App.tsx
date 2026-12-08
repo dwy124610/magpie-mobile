@@ -9,6 +9,7 @@ import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { BotAlertBanner, BotTopPill } from './src/bot/BotSheet';
 import { BotSurface } from './src/bot/BotChat';
+import { ModelTraceSummaryCard } from './src/bot/ModelTraceSheet';
 import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
 import { Icon } from './src/icons';
@@ -55,7 +56,10 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
   const snapshot = useStore(companion.store, state => state.snapshot);
   const traces = useStore(companion.store, state => tab === '实时路由' ? state.traces : idleTraces);
   if (!snapshot) return null;
-  if (snapshot.usageOnly) return <SharedUsage usage={snapshot.usage} />;
+  if (snapshot.usageOnly) return <>
+    <ModelTraceSummaryCard key={snapshot.macInfo.macId} companion={companion} />
+    <SharedUsage usage={snapshot.usage} />
+  </>;
   const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus, onQuotaNestedChange };
   if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} shellHeader={routingHeader} />;
   const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
@@ -89,9 +93,14 @@ function Shell() {
   const { subscriptionAccess, subscriptions, subscriptionError } = useStore(companion.store, useShallow(state => ({
     subscriptionAccess: state.subscriptionAccess, subscriptions: state.subscriptions, subscriptionError: state.subscriptionError,
   })));
-  useEffect(() => listenQuotaNotifications(setOpenQuotaMac), []);
+  const [fingerprintLink, setFingerprintLink] = useState<{ macId: string; runId: string }>();
+  const [fingerprintRun, setFingerprintRun] = useState<string>();
+  const clearFingerprintRun = useCallback(() => setFingerprintRun(undefined), []);
+  useEffect(() => listenQuotaNotifications(setOpenQuotaMac, (macId, runId) => setFingerprintLink({ macId, runId })), []);
   useEffect(() => companion.onBindingRemoved(macId => {
-    void revokeQuotaNotifications(macId).catch(() => { /* Desktop revokes independently when notified. */ });
+    for (const topic of ['quota', 'modeltrace'] as const) {
+      void revokeQuotaNotifications(macId, topic).catch(() => { /* Desktop revokes independently when notified. */ });
+    }
   }), [companion]);
   useEffect(() => {
     if (!openQuotaMac || !state.loaded) return;
@@ -141,6 +150,21 @@ function Shell() {
   const [botMounted, setBotMounted] = useState(false);
   const [botOpen, setBotOpen] = useState(false);
   const [botAnchor, setBotAnchor] = useState<{ id: string; order: number }>();
+  useEffect(() => {
+    if (!fingerprintLink || !state.loaded) return;
+    if (!state.macs.some(mac => mac.macId === fingerprintLink.macId)) { setFingerprintLink(undefined); return; }
+    if (state.activeMacId !== fingerprintLink.macId) {
+      void companion.select(fingerprintLink.macId).catch(() => setFingerprintLink(undefined));
+      return;
+    }
+    if (state.status !== 'online' || !state.hasSnapshot) return;
+    if (!state.usageOnly) {
+      setFingerprintRun(fingerprintLink.runId);
+      setBotMounted(true);
+      setBotOpen(true);
+    }
+    setFingerprintLink(undefined);
+  }, [companion, fingerprintLink, state.loaded, state.macs, state.activeMacId, state.hasSnapshot, state.usageOnly, state.status]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [quotaTrip, setQuotaTrip] = useState<{ accountPin: string; previous: Tab }>();
   const [quotaNested, setQuotaNested] = useState(false);
@@ -346,7 +370,7 @@ function Shell() {
         </View>
       </View>}
     </>}
-    {active && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} onClose={closeBot}
+    {active && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
       onClose={() => { if (!unbindLock.current) { setSwitching(false); setRenaming(undefined); setUnbinding(undefined); setProblem(''); } }}>

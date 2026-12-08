@@ -7,6 +7,7 @@ import { quotaUsageSchema } from './quota';
 import { subscriptionAccessSchema, subscriptionsSchema } from './subscriptions';
 import { pushSecretSchema, pushTicketSchema } from './quotaPush';
 import { arenaReplySchema, arenaRequestSchema } from './arena';
+import { modelTraceReplySchema, modelTraceRequestSchema, modelTraceSummarySchema } from './modelTrace';
 
 const none = z.strictObject({});
 const name = z.string().trim().min(1).max(80);
@@ -29,6 +30,11 @@ const botActionSchemas = {
 export const actionSchemas = {
   ...botActionSchemas,
   'arena.request': arenaRequestSchema,
+  'modelTrace.request': modelTraceRequestSchema,
+  'modelTrace.summary': none,
+  'modelTrace.pushStatus': none,
+  'modelTrace.pushTicket': z.strictObject({ tokenHash: pushSecretSchema }),
+  'modelTrace.push': z.strictObject({ capability: pushSecretSchema.optional() }),
   'state.getNow': none,
   'subscriptions.status': none,
   'subscriptions.read': none,
@@ -105,7 +111,8 @@ export const resultSchema = z.strictObject({
   subscriptions: subscriptionsSchema.optional(),
   subscriptionAccess: subscriptionAccessSchema.optional(),
   quotaPushTicket: z.strictObject({ ticket: pushTicketSchema, mobileId: transportId }).optional(),
-  arena: arenaReplySchema.optional(),
+  modelTracePush: z.strictObject({ available: z.boolean(), enabled: z.boolean() }).optional(),
+  arena: arenaReplySchema.optional(), modelTrace: modelTraceReplySchema.optional(), modelTraceSummary: modelTraceSummarySchema.optional(),
   ...z.object(botResultFields).partial().shape,
 }).refine(result => {
   const fields = Object.keys(result);

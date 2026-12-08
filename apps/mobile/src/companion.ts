@@ -503,7 +503,7 @@ export class Companion {
     clearTimeout(pending.timer);
     session.pending.delete(frame.id);
     const bot = isBotMethod(pending.method) ? pending.method : undefined;
-    if ('error' in frame) return pending.reject(new CompanionRpcError(frame.error.code, bot ? frame.error.message || actionFailed : actionFailed));
+    if ('error' in frame) return pending.reject(new CompanionRpcError(frame.error.code, (bot || pending.method.startsWith('modelTrace.')) ? frame.error.message || actionFailed : actionFailed));
     const { result } = frame;
     if (bot && !botResultMatches(bot, result)) return pending.reject(new Error('本机插件没有返回管家状态，请在 Mac 检查版本。'));
     if (bot && result.botState) {

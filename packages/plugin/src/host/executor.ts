@@ -47,6 +47,11 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'trace.subscribe':
             case 'trace.unsubscribe':
             case 'device.unbindSelf':
+            case 'modelTrace.pushStatus':
+            case 'modelTrace.pushTicket':
+            case 'modelTrace.push':
+            case 'modelTrace.summary':
+            case 'modelTrace.request':
             case 'arena.request':
               throw new HostError('BAD_REQUEST', '此操作必须由移动端连接处理');
           }

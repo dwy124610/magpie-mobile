@@ -13,12 +13,13 @@ const expiry = z.number().int().positive();
 const alertSchema = z.strictObject({
   id: transportId, startsAt: expiry, endsAt: expiry, expiresAt: expiry, finished: z.boolean(),
 });
-const alertKey = z.string().regex(/^[A-Za-z0-9_-]{12}:(?:5h|week)$/);
+const alertKey = z.string().regex(/^(?:[A-Za-z0-9_-]{12}:(?:5h|week)|modeltrace)$/);
 const deviceSchema = pushGrantSchema.extend({ alerts: z.record(alertKey, alertSchema) });
 const dataSchema = z.strictObject({ devices: z.record(transportId, deviceSchema), revocations: z.array(pushGrantSchema) });
 const verificationSchema = z.strictObject({ ok: z.literal(true), expiresAt: expiry });
 type Data = z.infer<typeof dataSchema>;
 type Grant = z.infer<typeof pushGrantSchema>;
+type Alert = z.infer<typeof alertSchema>;
 type Projection = ReturnType<typeof projectSubscriptionGroup>;
 
 export class SubscriptionPush {
@@ -29,7 +30,10 @@ export class SubscriptionPush {
   private readonly sends = new Map<string, AbortController>();
 
   constructor(private readonly path: string, private readonly macId: string, private readonly endpoint: string,
-    private readonly allowed: (mobileId: string) => boolean, private readonly read: () => Promise<Subscriptions>) {}
+    private readonly allowed: (mobileId: string) => boolean, private readonly read?: () => Promise<Subscriptions>,
+    private readonly modelTrace?: () => Promise<{ id: string; at: number } | null>) {}
+
+  private get topic() { return this.modelTrace ? 'modeltrace' : undefined; }
 
   start() {
     if (this.timer) return;
@@ -54,7 +58,7 @@ export class SubscriptionPush {
   async register(mobileId: string, capability?: string) {
     if (!capability) return this.revoke(mobileId);
     if (!this.allowed(mobileId)) throw new HostError('FORBIDDEN', '请在电脑上开启后台通知');
-    const binding = { macId: this.macId, mobileId };
+    const binding = { macId: this.macId, mobileId, topic: this.topic };
     let grant: Grant;
     try {
       const response = await this.post('verify', capability, binding);
@@ -159,7 +163,20 @@ export class SubscriptionPush {
       this.edit(data => { data.revocations = data.revocations.filter(other => other.capability !== item.capability); });
     }
     if (!this.timer || !Object.keys(this.load().devices).some(mobileId => this.enabled(mobileId))) return;
-    const snapshot = await this.read();
+    if (this.modelTrace) {
+      const finding = await this.modelTrace();
+      const expiresAt = (finding?.at ?? 0) + 120 * minute;
+      if (!finding || expiresAt <= Date.now()) return;
+      for (const mobileId of Object.keys(this.load().devices)) {
+        if (!this.timer || !this.enabled(mobileId)) continue;
+        const previous = this.load().devices[mobileId]?.alerts.modeltrace;
+        const alert = previous?.id === finding.id ? previous :
+          { id: finding.id, startsAt: finding.at, endsAt: expiresAt, expiresAt, finished: false };
+        await this.deliver(mobileId, 'modeltrace', alert, expiresAt);
+      }
+      return;
+    }
+    const snapshot = await this.read!();
     if (!this.timer || !snapshot.historyAvailable) return;
     const now = Date.now();
     for (const group of snapshot.groups) {
@@ -213,22 +230,25 @@ export class SubscriptionPush {
       const expiresAt = Math.min(now + 15 * minute, outage.startsAt + 15 * minute);
       if (expiresAt <= now) return;
       const alert = device.alerts[key] ?? { id: randomId(), ...outage, expiresAt, finished: false };
-      if (alert.finished || alert.expiresAt <= now) continue;
-      if (!device.alerts[key]) this.edit(data => { data.devices[mobileId]!.alerts[key] = alert; });
-      const cancel = new AbortController();
-      this.sends.set(mobileId, cancel);
-      const payload = { macId: this.macId, mobileId, alertId: alert.id, expiresAt: Math.min(alert.expiresAt, expiresAt) };
-      try {
-        const response = await this.post('send', device.capability, payload, cancel.signal).catch(() => undefined);
-        if (this.load().devices[mobileId]?.capability !== device.capability) continue;
-        if (response?.status === 403) {
-          this.revoke(mobileId);
-        } else if (response && (response.ok || (response.status < 500 && ![408, 425, 429].includes(response.status)))) {
-          this.edit(data => { data.devices[mobileId]!.alerts[key] = { ...alert, finished: true }; });
-        }
-      } finally {
-        this.sends.delete(mobileId);
-      }
+      await this.deliver(mobileId, key, alert, expiresAt);
     }
+  }
+
+  private async deliver(mobileId: string, key: string, alert: Alert, expiresAt: number) {
+    const device = this.load().devices[mobileId];
+    if (!device || alert.finished || alert.expiresAt <= Date.now()) return;
+    if (device.alerts[key]?.id !== alert.id) this.edit(data => { data.devices[mobileId]!.alerts[key] = alert; });
+    const cancel = new AbortController();
+    this.sends.set(mobileId, cancel);
+    const payload = { macId: this.macId, mobileId, alertId: alert.id, expiresAt: Math.min(alert.expiresAt, expiresAt), topic: this.topic };
+    try {
+      const response = await this.post('send', device.capability, payload, cancel.signal).catch(() => undefined);
+      if (this.load().devices[mobileId]?.capability !== device.capability) return;
+      if (response?.status === 403) {
+        this.revoke(mobileId);
+      } else if (response && (response.ok || (response.status < 500 && ![408, 425, 429].includes(response.status)))) {
+        this.edit(data => { data.devices[mobileId]!.alerts[key] = { ...alert, finished: true }; });
+      }
+    } finally { this.sends.delete(mobileId); }
   }
 }

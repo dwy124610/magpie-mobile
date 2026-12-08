@@ -1,3 +1,4 @@
+import type { createModelTraceCaller } from './modelTrace';
 import { dirname, join } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
@@ -18,7 +19,7 @@ import type { createArenaCaller } from './arena';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; lastTrace?: TraceSample; bot?: boolean; chat?: boolean; arenaPending?: number; modelTracePending?: number };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 const keyIssues = {
@@ -67,7 +68,8 @@ export class MobileBridge {
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
     private readonly arena?: ReturnType<typeof createArenaCaller>,
-    private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush) {
+    private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush,
+    private readonly modelTrace?: ReturnType<typeof createModelTraceCaller>, private readonly fingerprintPush?: SubscriptionPush) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     // Upgrades keep an already paired device on its existing relay until the user changes the transport.
@@ -100,6 +102,7 @@ export class MobileBridge {
     if (this.running) return;
     this.running = true;
     this.subscriptionPush?.start();
+    this.fingerprintPush?.start();
     this.bot?.start();
     if (!this.transportSelected) return;
     const route = this.settings.resolve();
@@ -113,6 +116,7 @@ export class MobileBridge {
   stop() {
     this.running = false;
     this.subscriptionPush?.stop();
+    this.fingerprintPush?.stop();
     this.bot?.stop();
     this.closeTransport();
     void this.lanRelay?.stop(true);
@@ -157,6 +161,7 @@ export class MobileBridge {
       if (changed) {
         for (const { mobileId } of this.disk.current.pairedMobiles) {
           this.revokeSubscriptionPush(mobileId);
+          this.revokeFingerprintPush(mobileId);
           this.event(mobileId, { method: 'transport.rebindRequired', params: {} });
           this.bot?.chat.stop(mobileId);
         }
@@ -215,6 +220,7 @@ export class MobileBridge {
       if (!this.disk.current.pairedMobiles.some(({ mobileId }) => mobileId === macDeviceId)) throw new HostError('NOT_FOUND', '设备已经解绑');
       this.disk.remove(macDeviceId);
       this.revokeSubscriptionPush(macDeviceId);
+      this.revokeFingerprintPush(macDeviceId);
       this.event(macDeviceId, { method: 'device.unbound', params: {} });
       this.revoke(macDeviceId);
     });
@@ -261,6 +267,26 @@ export class MobileBridge {
     try { this.subscriptionPush?.revoke(mobileId); }
     catch { this.issue = '后台通知撤销等待重试'; }
   }
+  private revokeFingerprintPush(mobileId: string) {
+    try { this.fingerprintPush?.revoke(mobileId); }
+    catch { this.issue = '模型指纹后台通知撤销等待重试'; }
+  }
+
+  private async modelTracePushAction(mobileId: string, action: Extract<Action, { method: `modelTrace.push${string}` }>): Promise<RpcResult> {
+    const push = this.fingerprintPush;
+    if (action.method === 'modelTrace.pushStatus') return { modelTracePush: { available: Boolean(push), enabled: Boolean(push?.enabled(mobileId)) } };
+    if (!push) throw new HostError('UNAVAILABLE', '本机模型指纹后台推送暂不可用。');
+    if (action.method === 'modelTrace.push') {
+      await push.register(mobileId, action.params.capability);
+      return { modelTracePush: { available: true, enabled: push.enabled(mobileId) } };
+    }
+    const expiresAt = Date.now() + 120_000;
+    const { signingKey } = this.disk.current;
+    const nonce = pushTicketNonce(mobileId, action.params.tokenHash, expiresAt, 'modeltrace');
+    return { quotaPushTicket: { mobileId, ticket: { expiresAt, publicKey: signingPublicKey(signingKey),
+      signature: signRelayChallenge(signingKey, this.mac.macId, nonce) } } };
+  }
+
   private subscriptionAccess(mobileId: string): SubscriptionAccess {
     const device = this.disk.current.pairedMobiles.find(entry => entry.mobileId === mobileId);
     const shared = Boolean(this.subscriptionReader && device?.shareSubscriptions);
@@ -462,6 +488,32 @@ export class MobileBridge {
       }).catch(() => { this.issue = '读取订阅额度失败'; });
       return;
     }
+    if (action.method === 'modelTrace.pushStatus' || action.method === 'modelTrace.pushTicket' || action.method === 'modelTrace.push') {
+      void this.serial.run(async () => {
+        if (this.peers.get(mobileId) !== existing) return;
+        try { this.reply(mobileId, existing, id, { result: await this.modelTracePushAction(mobileId, action) }); }
+        catch (error) { this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback }); }
+      }).catch(() => { this.issue = '模型指纹通知授权未完成'; });
+      return;
+    }
+    if (action.method === 'modelTrace.request') {
+      if (!this.modelTrace || (existing.modelTracePending ?? 0) >= 3) {
+        this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '模型指纹暂不可用，请稍后重试。' } });
+        return;
+      }
+      existing.modelTracePending = (existing.modelTracePending ?? 0) + 1;
+      void this.modelTrace(action.params).then(modelTrace => {
+        this.reply(mobileId, existing, id, { result: { modelTrace } });
+        if (action.params.op === 'apply' || action.params.op === 'restore') void this.refresh().catch(() => {});
+      }).catch(error => {
+        this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
+      }).finally(() => { existing.modelTracePending = (existing.modelTracePending ?? 1) - 1; });
+      return;
+    }
+    if (action.method === 'modelTrace.summary') {
+      this.reply(mobileId, existing, id, { result: { modelTraceSummary: { available: false } } });
+      return;
+    }
     if (action.method === 'arena.request') {
       if (!this.arena || (existing.arenaPending ?? 0) >= 4) {
         this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '竞技场连接暂不可用，请稍后重试。' } });
@@ -516,6 +568,7 @@ export class MobileBridge {
             if (action.params.mobileId !== mobileId) throw new HostError('FORBIDDEN', '只能解绑当前手机');
             this.disk.remove(mobileId);
             this.revokeSubscriptionPush(mobileId);
+            this.revokeFingerprintPush(mobileId);
             this.reply(mobileId, existing, id, { result });
             this.revoke(mobileId);
             return;

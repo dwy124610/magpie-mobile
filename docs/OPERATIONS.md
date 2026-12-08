@@ -241,3 +241,9 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 - Android `1.1.0 (3)`：`dist/magpie-mobile-release.apk`。1.1.1 源码未另发 Android `versionCode`。
 - Android `1.0.0 (1)` 交接包 SHA-256：`a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`。
 - iOS `1.0.0 (2)`：`dist/ios/build-2.7kJOUn/export/MagpieMobile.ipa`，SHA-256：`1754605f5b49c379c160e94605a7fa49bae3efe8b9b2457bbc9631b378305b0c`。这是早期本地构建号，已被 `1.1.1 (6)` 取代。
+
+### 模型指纹巡检
+
+自用版 Magpie Mobile 配合独立的 [Magpie 模型指纹插件](https://github.com/dwy124610/model-trace-batch) 使用。在手机「管家 → 模型指纹巡检」查看批次、启动检测、启停定时巡检和停用或恢复账号。停用账号需要在检测插件所在电脑配置本机管理网关键。巡检使用官方 ChatGPT 登录，按北京时间 08:00、12:00、18:00 执行。
+
+后台提醒沿用订阅额度的 Expo/APNs 推送服务，手机在模型指纹页单独开启授权。该授权与额度推送独立，锁屏只显示通用提醒。点击通知后，App 从原配对电脑读取对应批次。iOS 发布需要带生产 APNs 权限的描述文件和已配置的 Expo 项目。只有测试设备收到通知才能验证实际送达。
