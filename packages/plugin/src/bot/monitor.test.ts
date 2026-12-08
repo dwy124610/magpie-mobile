@@ -85,3 +85,45 @@ test('a quota cycle keeps one ID, upgrades once, preserves unknown observations 
     expect(fixture.prompts).toHaveLength(0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a 5h reset reminder survives timestamp jitter and a restart, and alerts again next cycle', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bot-monitor-test-'));
+  const path = join(dir, 'bot.json');
+  try {
+    const fixture = botFixture({ now: () => noon });
+    const caps = fixture.host.bot.capabilities;
+    const store = new BotStore(path, () => noon);
+    store.edit(data => {
+      data.config.enabled = true;
+      data.config.rules = { ...defaultBotConfig.rules, cooldownAlert: false, quotaLowAlert: false, expiryAlert: false, checkinAlert: false };
+      return true;
+    });
+    const window = fixture.state.quotas[1]!.windows[0]!;
+    const reset = noon + 20 * 60_000;
+    window.resetsAt = new Date(reset - 1000).toISOString();
+    applyInspection(store, fixture.state, caps, noon);
+    const id = store.current.messages[0]!.id;
+    store.markRead(id);
+
+    const restarted = new BotStore(path, () => noon + 31_000);
+    window.resetsAt = new Date(reset).toISOString();
+    applyInspection(restarted, fixture.state, caps, noon + 31_000);
+    expect(restarted.current.messages).toHaveLength(1);
+    expect(restarted.current.messages[0]).toMatchObject({ id, card: { status: 'active', metrics: [{ value: '2026-12-03 12:20（北京时间）' }] } });
+    expect(restarted.cursor().summary.unread).toBe(0);
+
+    window.usedPercent = 75;
+    applyInspection(restarted, fixture.state, caps, noon + 62_000);
+    window.usedPercent = 35;
+    applyInspection(restarted, fixture.state, caps, noon + 93_000);
+    expect(restarted.current.messages).toHaveLength(1);
+    expect(restarted.current.messages[0]).toMatchObject({ id, card: { status: 'active' } });
+    expect(restarted.cursor().summary.unread).toBe(0);
+
+    window.resetsAt = new Date(reset + 5 * 60 * 60_000).toISOString();
+    applyInspection(restarted, fixture.state, caps, noon + 5 * 60 * 60_000);
+    expect(restarted.current.messages).toHaveLength(2);
+    expect(restarted.current.messages[0]).toMatchObject({ id, card: { status: 'recovered' } });
+    expect(restarted.cursor().summary.unread).toBe(1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

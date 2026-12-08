@@ -4,19 +4,20 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { BotEvent, BotMessage } from '@magpie-mobile/protocol';
 import { botFixture, FIXTURE_BACKUP, FIXTURE_PRIMARY, fixtureMac } from '../../../../scripts/bot-fixture';
+import type { inspectionNotification } from './monitor';
 import { BotService } from './service';
 import { BOT_APPROVAL_MS } from './store';
 import type { Snapshot } from './types';
 
 async function setup(run: (value: {
   fixture: ReturnType<typeof botFixture>; service: BotService; events: BotEvent[]; advance: (ms: number) => void;
-  sample: () => Promise<Snapshot>; notices: string[][];
+  sample: () => Promise<Snapshot>; notices: NonNullable<ReturnType<typeof inspectionNotification>>[];
 }) => Promise<void>) {
   let now = Date.parse('2026-12-03T05:30:00Z');
   const fixture = botFixture({ now: () => now });
   const dir = mkdtempSync(join(tmpdir(), 'bot-service-test-'));
   const events: BotEvent[] = [];
-  const notices: string[][] = [];
+  const notices: NonNullable<ReturnType<typeof inspectionNotification>>[] = [];
   let latest: Snapshot | undefined;
   let service: BotService;
   const sample = async () => {
@@ -25,7 +26,7 @@ async function setup(run: (value: {
     return latest;
   };
   service = new BotService({ host: fixture.host, path: join(dir, 'state.json'), event: event => events.push(event),
-    notify: async categories => { notices.push(categories); }, sample, current: () => latest, now: () => now });
+    notify: async notice => { notices.push(notice); }, sample, current: () => latest, now: () => now });
   try {
     await service.request({ method: 'bot.configure', params: { enabled: true, primaryModel: FIXTURE_PRIMARY, primaryAccountPin: 'seat-a',
       fallbackModel: FIXTURE_BACKUP, fallbackAccountPin: 'seat-b' } });
@@ -46,16 +47,40 @@ test('Mac notifications batch new findings and escalations from one inspection w
   backup.usedPercent = 96;
   advance(31_000);
   await sample();
-  expect(notices).toEqual([['quota_low', 'quota_low']]);
+  expect(notices).toEqual([{ subtitle: '2 条巡检提醒',
+    body: '主力号 A的weekly已耗尽 · 已用 100%，剩余 0%。 重置时间 2026-12-04 13:30（北京时间）\n' +
+      '备用号 B的5h额度将用完 · 已用 96%，剩余 4%。 重置时间 2026-12-03 13:50（北京时间）' }]);
   advance(31_000);
   await sample();
   expect(notices).toHaveLength(1);
 
-  await service.request({ method: 'bot.configure', params: { macSystemNotify: false } });
   backup.usedPercent = 100;
+  advance(31_000);
+  await sample();
+  expect(notices[1]).toEqual({ subtitle: '备用号 B的5h已耗尽',
+    body: '已用 100%，剩余 0%。 重置时间 2026-12-03 13:50（北京时间）' });
+
+  await service.request({ method: 'bot.configure', params: { macSystemNotify: false } });
+  main.resetsAt = '2026-12-11T05:30:00Z';
   await sample();
   expect(service.state().config.macSystemNotify).toBe(false);
+  expect(notices).toHaveLength(2);
+}));
+
+test('a new 5h reset notification shows the account and is not sent again when reset time shifts', async () => setup(async ({ fixture, service, sample, notices, advance }) => {
+  await service.request({ method: 'bot.configure', params: { macSystemNotify: true } });
+  const window = fixture.state.quotas[1]!.windows[0]!;
+  window.resetsAt = '2026-12-03T10:50:59Z';
+  advance(5 * 60 * 60_000);
+  await sample();
+  expect(notices).toEqual([{ subtitle: '备用号 B的5h快重置',
+    body: '还有 65% 额度可用。 重置时间 2026-12-03 18:50（北京时间）' }]);
+  window.resetsAt = '2026-12-03T10:51:00Z';
+  advance(31_000);
+  await sample();
   expect(notices).toHaveLength(1);
+  const card = service.state().messages.at(-1)?.card;
+  expect(card).toMatchObject({ title: '备用号 B的5h快重置', metrics: [{ value: '2026-12-03 18:51（北京时间）' }] });
 }));
 
 async function waitOn(service: BotService, id: string): Promise<BotMessage> {

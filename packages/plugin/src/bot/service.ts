@@ -1,5 +1,5 @@
 import { accountRef, allowedQuotas, BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, isBotSnapshotPreset, randomId } from '@magpie-mobile/protocol';
-import type { ActionParams, BotAction, BotCard, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
+import type { ActionParams, BotAction, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { BotHost, MagpieHost } from '../hostContract';
@@ -9,7 +9,7 @@ import { BotChat } from './chat';
 import { BotAttachments } from './attachments';
 import { DESKTOP_CHAT_ID, DESKTOP_OWNER } from './desktopChat';
 import type { Harness } from './harness';
-import { applyInspection } from './monitor';
+import { applyInspection, inspectionNotification } from './monitor';
 import { addMessage, amendMessage, approvalCard, BOT_APPROVAL_MS, BotStore } from './store';
 import type { BotData } from './store';
 import { choiceCard, explicitRefresh, explicitSpeed, modelSafeText, References } from './tools';
@@ -20,7 +20,6 @@ import type { PreparedWrite } from './writes';
 const pollMs = 30_000;
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 type Body = Omit<BotMessage, 'id' | 'createdAt' | 'order' | 'role'>;
-type InspectionCategory = Extract<BotCard, { cardType: 'alert' }>['category'];
 const safeError = (error: unknown) => error instanceof HostError ? modelSafeText(error.message, 300) : '本机未完成操作，请刷新对应业务页后检查';
 
 type BotServiceOptions = {
@@ -32,7 +31,7 @@ type BotServiceOptions = {
   event: (event: BotEvent) => void;
   chatEvent?: (event: BotChatEvent) => void;
   harness?: Harness;
-  notify?: (categories: InspectionCategory[]) => Promise<void>;
+  notify?: (notice: NonNullable<ReturnType<typeof inspectionNotification>>) => Promise<void>;
   now?: () => number;
   report?: (issue: string) => void;
 };
@@ -133,9 +132,10 @@ export class BotService {
       return;
     }
     if (!this.options.notify || !this.store.current.config.macSystemNotify || this.store.current.lastOrder === previousOrder) return;
-    const categories = this.store.legacyMessages().flatMap(message => message.card?.cardType === 'alert' &&
-      message.card.status === 'active' && botReadOrder(message) > previousOrder ? [message.card.category] : []);
-    if (categories.length) void this.options.notify(categories).catch(() => this.options.report?.('未能发送 Mac 系统通知'));
+    const alerts = this.store.legacyMessages().flatMap(message => message.card?.cardType === 'alert' &&
+      message.card.status === 'active' && botReadOrder(message) > previousOrder ? [message.card] : []);
+    const notice = inspectionNotification(alerts);
+    if (notice) void this.options.notify(notice).catch(() => this.options.report?.('未能发送 Mac 系统通知'));
   }
   private snapshot() {
     return this.options.current() ?? this.options.sample();
