@@ -1,5 +1,6 @@
 const enableRemoteNotifications = Boolean(
-  process.env.EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID && process.env.EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL,
+  process.env.EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID &&
+  (process.env.EXPO_PUBLIC_MAGPIE_MODELTRACE_PUSH_URL || process.env.EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL),
 );
 
 module.exports = ({ config }) => ({

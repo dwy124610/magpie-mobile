@@ -6,10 +6,12 @@ import type { PushTopic } from '@magpie-mobile/protocol';
 import type { Companion } from './companion';
 
 const projectId = process.env.EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID;
-const endpoint = process.env.EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL;
+const quotaEndpoint = process.env.EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL;
+const modelTraceEndpoint = process.env.EXPO_PUBLIC_MAGPIE_MODELTRACE_PUSH_URL || quotaEndpoint;
 const options: SecureStore.SecureStoreOptions = { keychainService: 'magpie-mobile', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const storageKey = (macId: string, topic: PushTopic) => `${topic}-push-${macId}`;
-export const quotaPushConfigured = Boolean(projectId && endpoint);
+export const quotaPushConfigured = Boolean(projectId && quotaEndpoint);
+export const modelTracePushConfigured = Boolean(projectId && modelTraceEndpoint);
 
 Notifications.setNotificationHandler({
   handleNotification: async notification => {
@@ -18,7 +20,8 @@ Notifications.setNotificationHandler({
   },
 });
 
-function send(operation: string, payload: object, capability?: string) {
+function send(topic: PushTopic, operation: string, payload: object, capability?: string) {
+  const endpoint = topic === 'modeltrace' ? modelTraceEndpoint : quotaEndpoint;
   if (!endpoint) throw new Error('当前构建未配置后台推送');
   return fetch(quotaPushEndpoint(endpoint, operation), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(9_000),
@@ -48,7 +51,7 @@ export async function revokeQuotaNotifications(macId: string, topic: PushTopic =
   if (!raw) return;
   const grant = pushGrantSchema.parse(JSON.parse(raw));
   if (grant.expiresAt > Date.now()) {
-    const reply = await send('revoke', {}, grant.capability);
+    const reply = await send(topic, 'revoke', {}, grant.capability);
     if (!reply.ok && reply.status !== 403) throw new Error('后台通知暂停失败，请重试');
   }
   await SecureStore.deleteItemAsync(storageKey(macId, topic), options);
@@ -64,7 +67,7 @@ export async function setQuotaNotifications(companion: Companion, enabled: boole
     await revokeQuotaNotifications(macId, topic);
     return;
   }
-  if (!quotaPushConfigured) throw new Error('当前构建未配置后台推送');
+  if (!(topic === 'modeltrace' ? modelTracePushConfigured : quotaPushConfigured)) throw new Error('当前构建未配置后台推送');
   if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync(topic === 'quota' ? 'subscription-quota' : 'model-fingerprints', {
     name: topic === 'quota' ? '管家订阅额度提醒' : '管家模型指纹巡检', importance: Notifications.AndroidImportance.DEFAULT,
   });
@@ -86,7 +89,7 @@ export async function setQuotaNotifications(companion: Companion, enabled: boole
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const claim = await send('challenge', { macId, ...quotaPushTicket, token, ...(topic === 'modeltrace' ? { topic } : {}) });
+    const claim = await send(topic, 'challenge', { macId, ...quotaPushTicket, token, ...(topic === 'modeltrace' ? { topic } : {}) });
     if (!claim.ok) throw new Error('推送服务暂时无法验证这台手机');
     const { id } = await claim.json() as { id: string };
     claimId = id;
@@ -94,7 +97,7 @@ export async function setQuotaNotifications(companion: Companion, enabled: boole
       delivered = resolve;
       timer = setTimeout(() => reject(new Error('手机未收到推送验证，请检查系统通知权限后重试')), 22_000);
     });
-    const response = await send('confirm', { id, nonce });
+    const response = await send(topic, 'confirm', { id, nonce });
     if (!response.ok) throw new Error('推送验证失败，请重试');
     const grant = pushGrantSchema.parse(await response.json());
     try {
@@ -102,7 +105,7 @@ export async function setQuotaNotifications(companion: Companion, enabled: boole
       await SecureStore.setItemAsync(storageKey(macId, topic), JSON.stringify(grant), options);
       await companion.run(method, { capability: grant.capability });
     } catch (error) {
-      await send('revoke', {}, grant.capability).catch(() => {});
+      await send(topic, 'revoke', {}, grant.capability).catch(() => {});
       throw error;
     }
   } finally {

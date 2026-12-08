@@ -6,6 +6,18 @@ const { AndroidConfig, IOSConfig, withAndroidManifest, withAppBuildGradle, withD
 const fallbackSigning = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]+signingConfigs\.debug\b/m;
 const unsignedRelease = /(^[ \t]*release[ \t]*\{\r?\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*)signingConfig[ \t]*=[ \t]*null\b/m;
 
+function setIosProvisioningProfile(project, projectName, profile) {
+  const { target } = IOSConfig.XcodeUtils.getApplicationNativeTarget({ project, projectName });
+  const [, release] = IOSConfig.XcodeUtils.getBuildConfigurationForListIdAndName(project, {
+    configurationListId: target.buildConfigurationList,
+    buildConfiguration: 'Release',
+  });
+  // Leave Pods targets and simulator signing alone.
+  release.buildSettings['"CODE_SIGN_STYLE[sdk=iphoneos*]"'] = 'Manual';
+  release.buildSettings['"CODE_SIGN_IDENTITY[sdk=iphoneos*]"'] = '"iPhone Distribution"';
+  release.buildSettings['"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"'] = JSON.stringify(profile);
+}
+
 module.exports = function withNativeBuild(config) {
   config = withMainApplication(config, mod => {
     const { contents } = mod.modResults;
@@ -41,23 +53,11 @@ module.exports = function withNativeBuild(config) {
   });
 
   config = withXcodeProject(config, (mod) => {
-    const project = mod.modResults;
-    const { target } = IOSConfig.XcodeUtils.getApplicationNativeTarget({
-      project,
-      projectName: mod.modRequest.projectName,
-    });
-    const [, release] = IOSConfig.XcodeUtils.getBuildConfigurationForListIdAndName(project, {
-      configurationListId: target.buildConfigurationList,
-      buildConfiguration: 'Release',
-    });
     const profile = execFileSync('/usr/libexec/PlistBuddy', [
       '-c', `Print :provisioningProfiles:${mod.ios.bundleIdentifier}`,
       join(mod.modRequest.projectRoot, 'scripts', 'ios-export-options.plist'),
     ], { encoding: 'utf8' }).trim();
-    // Do not apply the provisioning profile to Pods targets or simulator builds.
-    release.buildSettings['"CODE_SIGN_STYLE[sdk=iphoneos*]"'] = 'Manual';
-    release.buildSettings['"CODE_SIGN_IDENTITY[sdk=iphoneos*]"'] = '"iPhone Distribution"';
-    release.buildSettings['"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]"'] = JSON.stringify(profile);
+    setIosProvisioningProfile(mod.modResults, mod.modRequest.projectName, profile);
     return mod;
   });
 
@@ -73,3 +73,5 @@ module.exports = function withNativeBuild(config) {
     return mod;
   });
 };
+
+module.exports.setIosProvisioningProfile = setIosProvisioningProfile;

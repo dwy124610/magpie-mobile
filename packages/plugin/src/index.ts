@@ -22,6 +22,7 @@ interface Options {
   relayUrl?: string;
   port?: number;
   allowedProvider?: string;
+  modelTracePushUrl?: string;
   apkUrl?: string;
   appVersion?: string;
   iosPublicUrl?: string;
@@ -62,11 +63,12 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
       const host = createMagpieHost(hostOptions);
       const subscriptions = createSubscriptionReader(gatewayUrl, disk.current.exchangeKey, allowedProvider);
       const pushEndpoint = process.env.MAGPIE_MOBILE_QUOTA_PUSH_URL;
+      const modelTracePushEndpoint = options.modelTracePushUrl?.trim() || pushEndpoint;
       const push = pushEndpoint ? new SubscriptionPush(join(configDir, 'mobile-quota-push.json'), disk.current.macId, pushEndpoint,
         mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId && device.shareSubscriptions && device.quotaNotifications),
         subscriptions) : undefined;
-      const fingerprintPush = pushEndpoint && !allowedProvider
-        ? new SubscriptionPush(join(configDir, 'mobile-modeltrace-push.json'), disk.current.macId, pushEndpoint,
+      const fingerprintPush = modelTracePushEndpoint && !allowedProvider
+        ? new SubscriptionPush(join(configDir, 'mobile-modeltrace-push.json'), disk.current.macId, modelTracePushEndpoint,
           mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId),
           undefined, () => latestModelTraceAlert(configDir)) : undefined;
       const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),

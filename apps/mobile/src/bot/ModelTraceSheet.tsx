@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import type { ModelTraceReply, ModelTraceRequest, ModelTraceSummary, ModelTraceRun } from '@magpie-mobile/protocol';
 import type { Companion } from '../companion';
 import { Button, Card, Chip, Label, Sheet } from '../ui';
-import { quotaPushConfigured, setQuotaNotifications } from '../quotaNotifications';
+import { modelTracePushConfigured, setQuotaNotifications } from '../quotaNotifications';
 
 type State = Extract<ModelTraceReply, { version: 1 }>;
 type Preview = Extract<ModelTraceReply, { providers: string[] }>;
@@ -93,7 +93,7 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
   }, [runId, mismatchOnly, readState, state?.active]);
   useEffect(() => {
     let keep = true;
-    if (quotaPushConfigured) void companion.run('modelTrace.pushStatus', {}).then(value => {
+    if (modelTracePushConfigured) void companion.run('modelTrace.pushStatus', {}).then(value => {
       if (keep) setPush(value.modelTracePush);
     }).catch(() => {});
     return () => { keep = false; };

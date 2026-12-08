@@ -16,11 +16,28 @@ command -v xcodebuild >/dev/null || fail 'Install Xcode and select its developer
 command -v pod >/dev/null || fail 'Install CocoaPods and make pod available on PATH.'
 
 signing_identity=""
+push_requested=false
+if [[ -n "${EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID:-}" && -n "${EXPO_PUBLIC_MAGPIE_MODELTRACE_PUSH_URL:-${EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL:-}}" ]]; then
+  push_requested=true
+fi
 if [[ "$mode" == release ]]; then
   unset EXPO_PUBLIC_MAGPIE_TEST_OFFICIAL_RELAY
   export MAGPIE_IOS_APS_ENVIRONMENT=production
-  profile="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision"
+  profile="${MAGPIE_IOS_PROVISIONING_PROFILE:-$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/ced31850-39d9-44ad-80ce-786df581f278.mobileprovision}"
   [[ -r "$profile" ]] || fail 'The documented App Store provisioning profile is not installed.'
+  bundle_id="$(node -p 'require("./app.json").expo.ios.bundleIdentifier')"
+  team_id="$(node -p 'require("./app.json").expo.ios.appleTeamId')"
+  store_profile_name="$(security cms -D -i "$profile" | python3 -c '
+import plistlib
+import sys
+profile = plistlib.loads(sys.stdin.buffer.read())
+entitlements = profile["Entitlements"]
+if entitlements.get("application-identifier") != sys.argv[1] or not entitlements.get("beta-reports-active"):
+    sys.exit("The provisioning profile is not for this App Store app.")
+if sys.argv[2] == "true" and entitlements.get("aps-environment") != "production":
+    sys.exit("Push builds require a production APNs entitlement in the App Store profile.")
+print(profile["Name"])
+' "$team_id.$bundle_id" "$push_requested")"
   if security find-identity -v -p codesigning 2>/dev/null | grep -E 'iPhone Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then
     signing_identity='iPhone Distribution'
   elif security find-identity -v -p codesigning 2>/dev/null | grep -E 'Apple Distribution: .+ \(UUH2XCRF4Y\)' >/dev/null; then
@@ -37,7 +54,7 @@ scheme=MagpieMobile
 aps_environment=${MAGPIE_IOS_APS_ENVIRONMENT:-development}
 entitlements="ios/$scheme/$scheme.entitlements"
 if [[ -f "$entitlements" ]]; then
-  if [[ -n "${EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID:-}" && -n "${EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL:-}" ]]; then
+  if [[ "$push_requested" == true ]]; then
     /usr/libexec/PlistBuddy -c "Set :aps-environment $aps_environment" "$entitlements" 2>/dev/null ||
       /usr/libexec/PlistBuddy -c "Add :aps-environment string $aps_environment" "$entitlements"
   elif /usr/libexec/PlistBuddy -c 'Print :aps-environment' "$entitlements" >/dev/null 2>&1; then
@@ -45,6 +62,17 @@ if [[ -f "$entitlements" ]]; then
   fi
 fi
 [[ -d "ios/$scheme.xcodeproj" ]] || fail 'Existing ios directory does not contain the expected Expo project; it was not replaced.'
+if [[ "$mode" == release ]]; then
+  node - "ios/$scheme.xcodeproj/project.pbxproj" "$scheme" "$store_profile_name" <<'NODE'
+const { readFileSync, writeFileSync } = require('node:fs');
+const { setIosProvisioningProfile } = require('./scripts/with-native-build.cjs');
+const [path, projectName, profileName] = process.argv.slice(2);
+const project = require('xcode').project(path).parseSync();
+setIosProvisioningProfile(project, projectName, profileName);
+const configured = project.writeSync();
+if (configured !== readFileSync(path, 'utf8')) writeFileSync(path, configured);
+NODE
+fi
 (cd ios && pod install)
 workspace="ios/$scheme.xcworkspace"
 common=(-quiet -jobs "${MAGPIE_XCODE_JOBS:-3}" -workspace "$workspace" -scheme "$scheme" -configuration Release)
@@ -75,6 +103,7 @@ else
   export_plist="$out/export-options.plist"
   cp "$app_dir/scripts/ios-export-options.plist" "$export_plist"
   /usr/libexec/PlistBuddy -c "Set :signingCertificate $signing_identity" "$export_plist"
+  /usr/libexec/PlistBuddy -c "Set :provisioningProfiles:$bundle_id $store_profile_name" "$export_plist"
   xcodebuild -quiet -exportArchive -archivePath "$archive" -exportPath "$out/export" \
     -exportOptionsPlist "$export_plist"
   shopt -s nullglob
