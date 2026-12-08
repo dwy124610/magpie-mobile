@@ -257,3 +257,7 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 - Android `1.1.0 (3)`：`dist/magpie-mobile-release.apk`。1.1.1 源码未另发 Android `versionCode`。
 - Android `1.0.0 (1)` 交接包 SHA-256：`a7b7cea5c94722cacb926d2a6bc385dcd146fa90631d9bae8ee43ca90937f64e`。
 - iOS `1.0.0 (2)`：`dist/ios/build-2.7kJOUn/export/MagpieMobile.ipa`，SHA-256：`1754605f5b49c379c160e94605a7fa49bae3efe8b9b2457bbc9631b378305b0c`。这是早期本地构建号，已被 `1.1.1 (6)` 取代。
+
+### 模型指纹巡检摘要
+
+安装独立的 [模型指纹检测插件](https://github.com/dwy124610/model-trace-batch)，并在该插件打开「允许已配对的社区版读取巡检摘要」后，社区版控制台可读取最近一次巡检的时间、检测组合数和异常组合数。数据通过原配对加密通道传输。可随时从模型指纹插件关闭共享。

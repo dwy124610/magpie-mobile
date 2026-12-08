@@ -92,3 +92,46 @@ test('quota push requires proof, scopes grants and sends only generic content on
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('model fingerprint delivery keeps its own grant and opens the affected run', async () => {
+  const key = randomSecret();
+  const publicKey = signingPublicKey(key);
+  const binding = { macId: macIdForKey(publicKey), mobileId: randomId() };
+  const events: Array<{ data: Record<string, string>; channelId: string }> = [];
+  const fetcher = (async (_url: string, options: RequestInit) => {
+    events.push(JSON.parse(String(options.body)));
+    return Response.json({ data: { status: 'ok', id: 'fingerprint-ticket' } });
+  }) as typeof fetch;
+  const service = new QuotaPush(':memory:', randomSecret(), fetcher, Date.now, () => {});
+  const send = (operation: string, body: object, secret?: string) => service.request(operation,
+    new Request('https://fixture.invalid/push', { method: 'POST',
+      body: JSON.stringify(body), headers: secret ? { Authorization: 'Bearer ' + secret } : undefined }));
+  async function register(topic: 'quota' | 'modeltrace') {
+    const expiresAt = Date.now() + 30_000;
+    const ticket = { publicKey, expiresAt,
+      signature: signRelayChallenge(key, binding.macId, pushTicketNonce(binding.mobileId, relayAccessHash(token), expiresAt, topic)) };
+    if (topic === 'modeltrace') expect((await send('challenge', { ...binding, token, ticket })).status).toBe(403);
+    const started = await send('challenge', { ...binding, topic, token, ticket });
+    expect(started.status).toBe(201);
+    const { id } = await started.json() as { id: string };
+    const nonce = events.find(event => event.data.id === id)?.data.nonce;
+    return pushGrantSchema.parse(await (await send('confirm', { id, nonce })).json()).capability;
+  }
+  try {
+    const quota = await register('quota');
+    const trace = await register('modeltrace');
+    const run = crypto.randomUUID();
+    const event = { ...binding, alertId: run, expiresAt: Date.now() + 60_000 };
+    expect((await send('verify', binding, quota)).status).toBe(200);
+    expect((await send('verify', binding, trace)).status).toBe(403);
+    expect((await send('send', { ...event, topic: 'modeltrace' }, quota)).status).toBe(403);
+    expect((await send('send', { ...event, topic: 'modeltrace' }, trace)).status).toBe(202);
+    expect((await send('send', { ...event, topic: 'modeltrace' }, trace)).status).toBe(202);
+    await service.close();
+    expect(events.filter(item => item.channelId === 'model-fingerprints' && item.data.type !== 'magpie-quota-challenge'))
+      .toEqual([expect.objectContaining({ data: { type: 'magpie-modeltrace-alert', macId: binding.macId, alertId: run } })]);
+  } catch (error) {
+    await service.close().catch(() => {});
+    throw error;
+  }
+});
