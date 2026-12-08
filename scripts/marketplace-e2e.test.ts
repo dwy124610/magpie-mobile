@@ -25,7 +25,8 @@ test('a paired marketplace phone receives aggregate usage and cannot query or ch
   } });
   const bridge = new MobileBridge(`ws://127.0.0.1:${relay.port}`,
     { macId: disk.current.macId, hostname: 'Usage QA', magpieVersion: 'fixture', gatewayPort: gateway.port! }, disk,
-    createMarketplaceHost(gateway.url.origin));
+    createMarketplaceHost(gateway.url.origin), undefined, undefined, undefined,
+    async () => ({ available: true, at: 1_798_000_000_000, total: 248, anomalies: 3 }));
   const vault = new Map<string, string>();
   const phone = new Companion({
     async get(key) { return vault.get(key) ?? null; },
@@ -46,6 +47,10 @@ test('a paired marketplace phone receives aggregate usage and cannot query or ch
       usage: { today: { calls: 12, inputTokens: 12, byModel: [], byAgent: [], costComplete: false },
         '7d': { dailyBars: [{ date: '2026-12-08', calls: 12 }] } } });
     expect(JSON.stringify(snapshot)).not.toContain('private-');
+    expect((await phone.run('modelTrace.summary', {})).modelTraceSummary)
+      .toEqual({ available: true, at: 1_798_000_000_000, total: 248, anomalies: 3 });
+    await expect(phone.run('modelTrace.request', { op: 'start' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(phone.run('modelTrace.pushStatus', {})).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(phone.run('quota.refresh', { providerId: 'fixture' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(phone.run('agent.setModel', { agentId: 'codex', model: '' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(phone.run('trace.subscribe', {})).rejects.toMatchObject({ code: 'FORBIDDEN' });
