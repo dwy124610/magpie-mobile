@@ -37,8 +37,12 @@ scheme=MagpieMobile
 aps_environment=${MAGPIE_IOS_APS_ENVIRONMENT:-development}
 entitlements="ios/$scheme/$scheme.entitlements"
 if [[ -f "$entitlements" ]]; then
-  /usr/libexec/PlistBuddy -c "Set :aps-environment $aps_environment" "$entitlements" 2>/dev/null ||
-    /usr/libexec/PlistBuddy -c "Add :aps-environment string $aps_environment" "$entitlements"
+  if [[ -n "${EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID:-}" && -n "${EXPO_PUBLIC_MAGPIE_QUOTA_PUSH_URL:-}" ]]; then
+    /usr/libexec/PlistBuddy -c "Set :aps-environment $aps_environment" "$entitlements" 2>/dev/null ||
+      /usr/libexec/PlistBuddy -c "Add :aps-environment string $aps_environment" "$entitlements"
+  elif /usr/libexec/PlistBuddy -c 'Print :aps-environment' "$entitlements" >/dev/null 2>&1; then
+    /usr/libexec/PlistBuddy -c 'Delete :aps-environment' "$entitlements"
+  fi
 fi
 [[ -d "ios/$scheme.xcodeproj" ]] || fail 'Existing ios directory does not contain the expected Expo project; it was not replaced.'
 (cd ios && pod install)
