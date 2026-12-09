@@ -9,12 +9,13 @@ const rowId = count.min(1);
 export const modelTraceStatusSchema = z.enum(['pending', 'match', 'mismatch', 'review', 'failed', 'unsupported', 'cancelled', 'interrupted']);
 const runStatus = z.enum(['running', 'completed', 'failed', 'cancelled', 'interrupted']);
 const scope = { provider: provider.optional(), model: model.optional(), accountId: accountId.optional() };
+const accountSelection = z.array(accountId).max(500).nullish();
 export const modelTraceRequestSchema = z.union([
   z.strictObject({ op: z.literal('start'), mode: z.literal('disabled') }),
   z.discriminatedUnion('op', [
     z.strictObject({ op: z.literal('state') }),
-    z.strictObject({ op: z.literal('preview'), ...scope }),
-    z.strictObject({ op: z.literal('start'), ...scope }),
+    z.strictObject({ op: z.literal('preview'), ...scope, includeAccounts: z.boolean().optional(), accountIds: accountSelection }),
+    z.strictObject({ op: z.literal('start'), ...scope, accountIds: accountSelection }),
     z.strictObject({ op: z.literal('details'), runId, after: count.optional(), status: modelTraceStatusSchema.optional() }),
     z.strictObject({ op: z.literal('cancel'), runId }),
     z.strictObject({ op: z.literal('schedule'), enabled: z.boolean() }),
@@ -41,9 +42,11 @@ const row = z.object({
 });
 export const modelTraceReplySchema = z.union([
   z.object({ version: z.literal(1), manage: z.boolean(), active: runId.nullable(), scheduled: z.boolean(),
-    disabledRecheck: z.boolean().optional(),
+    disabledRecheck: z.boolean().optional(), accountPicker: z.boolean().optional(),
     history: z.array(modelTraceRunSchema).max(15), blocked: z.array(z.object({ ...account, at: count })) }),
-  z.object({ providers: z.array(provider), models: z.array(model), accounts: count, total: count, supported: count }),
+  z.object({ providers: z.array(provider), models: z.array(model), accounts: count, total: count, supported: count,
+    accountOptions: z.array(z.object({ id: accountId, label: z.string().max(320), enabled: z.boolean() })).optional(),
+    selectedAccountIds: accountSelection }),
   z.object({ run: modelTraceRunSchema.nullable(), rows: z.array(row).max(60) }),
   z.object({ runId, reused: z.boolean() }),
   z.object({ stopped: z.boolean() }),

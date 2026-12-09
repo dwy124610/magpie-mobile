@@ -4,6 +4,7 @@ import type { ModelTraceReply, ModelTraceRequest, ModelTraceSummary, ModelTraceR
 import type { Companion } from '../companion';
 import { Button, Card, Chip, Label, Sheet } from '../ui';
 import { modelTracePushConfigured, setQuotaNotifications } from '../quotaNotifications';
+import { ModelTraceAccountPicker } from './ModelTraceAccountPicker';
 
 type State = Extract<ModelTraceReply, { version: 1 }>;
 type Preview = Extract<ModelTraceReply, { providers: string[] }>;
@@ -49,6 +50,8 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
   const [preview, setPreview] = useState<Preview>();
   const [provider, setProvider] = useState<string>();
   const [model, setModel] = useState<string>();
+  const [accountIds, setAccountIds] = useState<string[] | null>();
+  const [catalog, setCatalog] = useState<Pick<Preview, 'accountOptions' | 'selectedAccountIds'>>();
   const [pickModel, setPickModel] = useState(false);
   const [runId, setRunId] = useState(initialRun);
   const [run, setRun] = useState<ModelTraceRun>();
@@ -80,13 +83,18 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
   }, [request]);
 
   const blockedKey = state?.blocked.map(account => account.accountId).join(',') ?? '';
+  const accountPicker = state?.accountPicker === true;
   useEffect(() => {
     let keep = true;
     setPreview(undefined);
-    void request({ op: 'preview', provider, model }).then(value => { if (keep && 'providers' in value) setPreview(value); })
+    void request({ op: 'preview', provider, model, includeAccounts: accountPicker || undefined, accountIds }).then(value => {
+      if (!keep || !('providers' in value)) return;
+      setPreview(value);
+      if (value.accountOptions) setCatalog(value);
+    })
       .catch(error => { if (keep) setProblem(error.message); });
     return () => { keep = false; };
-  }, [blockedKey, model, provider, request]);
+  }, [accountIds, accountPicker, blockedKey, model, provider, request]);
   useEffect(() => {
     const poll = () => { if (!actionLock.current) void readState(runId, mismatchOnly).catch(error => setProblem(error.message)); };
     poll();
@@ -160,8 +168,9 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
           {preview?.models.map(item => <Chip key={item} label={item} onPress={() => { setModel(item); setPickModel(false); }} />)}
         </ScrollView>}
         {preview && <Label tone="muted" size={13}>{preview.accounts} 个账号 · {preview.supported}/{preview.total} 个组合在库 · 首测 {preview.supported * 3} 条请求</Label>}
-        <Button testID="fingerprint-start" label={state.active ? '查看当前检测' : '开始检测'} disabled={busy || (!state.active && !preview?.supported)}
-          onPress={() => state.active ? (setRunId(state.active), setMismatchOnly(false)) : start({ op: 'start', provider, model })} />
+        <Button testID="fingerprint-start" label={state.active ? '查看当前检测' : '开始检测'}
+          disabled={busy || (!state.active && (!preview?.supported || accountIds?.length === 0))}
+          onPress={() => state.active ? (setRunId(state.active), setMismatchOnly(false)) : start({ op: 'start', provider, model, accountIds })} />
         {state.disabledRecheck && <>
           <Button testID="fingerprint-recheck-disabled" variant="secondary" label="复检未启用账号" disabled={busy || !!state.active}
             onPress={() => start({ op: 'start', mode: 'disabled' })} />
@@ -171,6 +180,11 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
           await request({ op: 'cancel', runId: state.active! }); await readState(runId);
         })} />}
       </Card>
+      {accountPicker && catalog?.accountOptions && <ModelTraceAccountPicker accounts={catalog.accountOptions}
+        selection={accountIds === undefined ? catalog.selectedAccountIds ?? null : accountIds} onChange={ids => {
+          setPreview(undefined);
+          setAccountIds(ids);
+        }} disabled={busy} />}
       <Card>
         <Label weight="bold">官方 ChatGPT 巡检</Label>
         <Label tone="muted" size={13}>每天 08:00、12:00、18:00（北京时间）</Label>

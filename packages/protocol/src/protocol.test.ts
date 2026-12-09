@@ -12,6 +12,12 @@ describe('cross-platform protocol', () => {
   test('the recheck request has its own scope and older fingerprint replies still decode', () => {
     expect(modelTraceRequestSchema.parse({ op: 'start', mode: 'disabled' })).toEqual({ op: 'start', mode: 'disabled' });
     expect(modelTraceRequestSchema.safeParse({ op: 'start', mode: 'disabled', provider: 'codex' }).success).toBe(false);
+    const accountIds = ['a'.repeat(43), 'b'.repeat(43)];
+    expect(modelTraceRequestSchema.parse({ op: 'start', accountIds })).toEqual({ op: 'start', accountIds });
+    expect(modelTraceRequestSchema.safeParse({ op: 'start', mode: 'disabled', accountIds }).success).toBe(false);
+    expect(modelTraceReplySchema.parse({ providers: ['codex'], models: [], accounts: 2, total: 2, supported: 2,
+      selectedAccountIds: accountIds, accountOptions: [{ id: accountIds[0], label: 'Account A', enabled: false }] }))
+      .toHaveProperty('selectedAccountIds', accountIds);
     expect(modelTraceReplySchema.safeParse({ version: 1, manage: true, active: null, scheduled: false, history: [], blocked: [] }).success).toBe(true);
     expect(modelTraceReplySchema.parse({ version: 1, manage: true, active: null, scheduled: false, history: [], blocked: [],
       disabledRecheck: true })).toHaveProperty('disabledRecheck', true);
