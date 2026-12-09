@@ -45,7 +45,7 @@ function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
     keys.every(key => a.snapshot[key] === b.snapshot[key]);
 }
 const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'recentSessions', 'usage']));
-const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported']));
+const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported', 'subscriptionsSupported']));
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
 const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange, routingHeader }: {
@@ -58,7 +58,8 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
   if (snapshot.usageOnly) return <SharedUsage usage={snapshot.usage} />;
   const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus, onQuotaNestedChange };
   if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} shellHeader={routingHeader} />;
-  const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
+  if (tab === '额度用量') return <StableQuotas {...props} companion={companion} />;
+  const Screen = tab === '控制台' ? StableOverview : StableAccounts;
   return <Screen {...props} />;
 });
 

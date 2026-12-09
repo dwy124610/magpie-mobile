@@ -3,6 +3,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FlatList, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useClockValue } from '../clock';
+import type { Companion } from '../companion';
 import { DonutChart, EmptyIllustration, ProportionBar, RingGauge, TrendBarChart } from '../charts';
 import { BrandBadge, Icon, brandColor } from '../icons';
 import type { ScreenProps } from '../screenProps';
@@ -456,7 +457,9 @@ export function SharedUsage({ usage }: { usage: MagpieStateSnapshot['usage'] }) 
   </ScrollView>;
 }
 
-function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<ScreenProps, 'snapshot' | 'run' | 'quotaFocus' | 'onQuotaNestedChange'>) {
+type QuotasProps = ScreenProps & { companion: Companion };
+
+function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange, companion }: QuotasProps) {
   const p = usePalette();
   const [tab, setTab] = useState<string>(quotaTabs[0]);
   const [toolbarAction, setToolbarAction] = useState<'checkin' | 'refresh'>();
@@ -521,6 +524,7 @@ function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<S
       : quotaFocus ? <QuotaList header={header} quotas={quotas} pending={pending} allowedProvider={allowedProvider} onOpenReset={setResetPin}
         onAutoSpend={setAutoSpend} />
       : <QuotaDrilldown header={header} quotas={quotas} run={run} historyAllowed={!allowedProvider}
+        companion={companion} forecastSupported={snapshot.subscriptionsSupported === true}
         historySupported={snapshot.quotaHistorySupported === true} onNestedChange={onQuotaNestedChange}
         resetControls={quota => <ResetControls quota={quota} index={quotas.indexOf(quota)} disabled={pending || !!allowedProvider}
           onAutoSpend={enabled => setAutoSpend(quota.accountPin, enabled)} onOpen={() => setResetPin(quota.accountPin)} />} />}
@@ -540,9 +544,8 @@ function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange }: Pick<S
   </View>;
 }
 
-export function Quotas({ snapshot, run, quotaFocus, onQuotaNestedChange }: ScreenProps) {
-  return <QuotasScreen key={`${snapshot.macInfo.macId}:${quotaFocus ?? ''}`} snapshot={snapshot} run={run} quotaFocus={quotaFocus}
-    onQuotaNestedChange={onQuotaNestedChange} />;
+export function Quotas(props: QuotasProps) {
+  return <QuotasScreen key={`${props.snapshot.macInfo.macId}:${props.quotaFocus ?? ''}`} {...props} />;
 }
 
 const styles = StyleSheet.create({
