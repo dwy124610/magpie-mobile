@@ -138,15 +138,20 @@ curl -fsS https://relay.example.com/health
 
 ### 官方 KEY 和流量
 
-`MAGPIE_RELAY_REQUIRE_KEY=1` 或 `true` 启用官方 KEY 校验及计量。默认关闭。使用 `MAGPIE_RELAY_QUOTA_DB` 指定 CLI 和服务共用的 SQLite 文件，默认是 `/var/lib/magpie-mobile-relay/quota.sqlite`。systemd 模板提供 `0700` 的持久化目录。CLI 以服务数据库及目录的授权身份执行，并给 SQLite 附属文件保留写权限。使用 `DynamicUser` 的系统上，确认 `StateDirectory` 实际挂载与属主后再运行维护命令。
+官方服务必须设置 `MAGPIE_RELAY_REQUIRE_KEY=1`，启用 KEY 校验及计量；自建和局域网中继默认免 KEY。Mac 首次配置官方中继时必须填写有效 KEY，保存前使用独立身份完成中继鉴权；缺失、无效、吊销或耗尽均拒绝保存，不改变原连接和配对。已保存的 KEY 留空时沿用并重新验证。历史无 KEY 配置不能继续连接官方中继。
+
+使用 `MAGPIE_RELAY_QUOTA_DB` 指定 CLI 和服务共用的 SQLite 文件，默认是 `/var/lib/magpie-mobile-relay/quota.sqlite`。systemd 模板提供 `0700` 的持久化目录。CLI 以服务数据库及目录的授权身份执行，并给 SQLite 附属文件保留写权限。使用 `DynamicUser` 的系统上，确认 `StateDirectory` 实际挂载与属主后再运行维护命令。
 
 ```sh
-magpie-mobile-relay key create --quota 10GiB --label core-testers
+magpie-mobile-relay key create --label core-testers
+magpie-mobile-relay key create --quota unlimited --label owner
 magpie-mobile-relay key list
 magpie-mobile-relay key revoke <key_id>
 ```
 
-`create` 在标准输出一次性返回 `keyId` 和明文 `key`。通过安全渠道将 KEY 交给对应的 Mac 用户。SQLite 只存哈希、配额、计数、状态、标签和签发时间。CLI 接受整数字节或 `KiB`、`MiB`、`GiB`。吊销后，运行中的中继在下一次状态轮询关闭该 KEY 的连接。正常重启保留已落盘的用量。
+`create` 默认每把 KEY 为一次性 10 GB（10,000,000,000 字节）；仅自用 KEY 显式使用 `--quota unlimited`。不限量 KEY 仍验证身份、计量用量和支持吊销，Mac 与新手机版本显示「不限量」，旧手机协议保持兼容。CLI 也接受整数字节或 `KiB`、`MiB`、`GiB`、`GB`。
+
+`create` 在标准输出一次性返回 `keyId` 和明文 `key`。通过安全渠道将 KEY 交给对应的 Mac 用户。SQLite 只存哈希、配额、计数、状态、标签和签发时间。吊销后，运行中的中继在下一次状态轮询关闭该 KEY 的连接。正常重启保留已落盘的用量。
 
 用量按成功发送或入队的加密业务帧计算。配对 HTTP、认证等控制消息不计。达到配额后，该 KEY 的所有会话随即关闭。单次总量用尽后，由维护者签发新 KEY。
 

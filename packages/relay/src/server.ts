@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from 'bun';
 import { setInterval } from 'node:timers';
 import {
-  MAX_ENVELOPE_BYTES, RELAY_KEY_CLOSE, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
+  MAX_ENVELOPE_BYTES, RELAY_KEY_CLOSE, UNLIMITED_RELAY_QUOTA, envelopeSchema, equalSecret, macAuthSchema, macControlSchema,
   mobileAuthSchema, otpHash, pairClaimSchema, randomId, relayAccessHash, transportId, verifyRelayChallenge, quotaPushPath,
 } from '@magpie-mobile/protocol';
 import type { EncryptedEnvelope, RelayControl } from '@magpie-mobile/protocol';
@@ -102,7 +102,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787, quota, quotaPu
     const message = JSON.stringify(envelope);
     if (socket.send(message) === 0 || !usage) return;
     usage.usedBytes += Buffer.byteLength(message);
-    if (usage.usedBytes >= usage.quotaBytes) return endKey(usage, 'quota_exceeded');
+    if (usage.quotaBytes !== UNLIMITED_RELAY_QUOTA && usage.usedBytes >= usage.quotaBytes) return endKey(usage, 'quota_exceeded');
     if (usage.usedBytes - usage.flushed >= mib) flush(usage);
     if (usage.usedBytes - usage.reported >= mib) report(usage);
   }
@@ -145,7 +145,7 @@ export function startRelay({ hostname = '127.0.0.1', port = 8787, quota, quotaPu
     if (control.data.type !== 'relay.useKey') return;
     const key = quota!.lookup(control.data.key);
     if (!key || key.status === 'revoked') return closeForKey(socket, 'key_invalid');
-    if (key.usedBytes >= key.quotaBytes) return closeForKey(socket, 'quota_exceeded');
+    if (key.quotaBytes !== UNLIMITED_RELAY_QUOTA && key.usedBytes >= key.quotaBytes) return closeForKey(socket, 'quota_exceeded');
     const usage = usageById.get(key.keyId) ?? {
       ...key, flushed: key.usedBytes, reported: key.usedBytes, reportAt: Date.now() + 30_000, rooms: new Set<Room>(),
     };

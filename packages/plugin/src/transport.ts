@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_RELAY, isLanIPv4, normalizeRelay, relayHttp, relayKeySchema, relayTransport, transportKindSchema } from '@magpie-mobile/protocol';
+import { DEFAULT_RELAY, isLanIPv4, macIdForKey, normalizeRelay, randomSecret, relayControlSchema, relayHttp, relayKeyFailure, relayKeySchema, relayTransport, signRelayChallenge, signingPublicKey, transportKindSchema } from '@magpie-mobile/protocol';
 import type { TransportInfo } from '@magpie-mobile/protocol';
 import { startRelay } from '@magpie-mobile/relay';
 import { z } from 'zod';
@@ -26,6 +26,55 @@ export const transportDraftSchema = z.strictObject({
 export type TransportDraft = z.infer<typeof transportDraftSchema>;
 export type TransportRoute = TransportInfo & { pairRelay: string; connectRelay: string; embeddedPort?: number };
 export const lanUnavailable = '请选择 Mac 当前的局域网 IPv4 地址';
+export const officialKeyIssues = {
+  key_required: '官方中继需要 KEY，请在下方填写',
+  key_invalid: 'KEY 无效，请向发布者重新领取',
+  key_revoked: 'KEY 无效，请向发布者重新领取',
+  quota_exceeded: '流量已用尽，官方中继已停止转发',
+};
+
+export function verifyOfficialKey(relay: string, key: string, proxy?: string) {
+  return new Promise<void>((resolve, reject) => {
+    // A fresh identity verifies the KEY without replacing this Mac's live room.
+    const signingKey = randomSecret();
+    const publicKey = signingPublicKey(signingKey);
+    const macId = macIdForKey(publicKey);
+    const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
+    const endpoint = `${relay}/ws/mac/${macId}`;
+    const socket = proxy && endpoint.startsWith('wss:') ? new RelaySocket(endpoint, { proxy }) : new RelaySocket(endpoint);
+    let sentKey = false;
+    let done = false;
+    const finish = (error?: HostError) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      socket.close();
+      if (error) reject(error); else resolve();
+    };
+    const timer = setTimeout(() => finish(new HostError('UNAVAILABLE', '官方 KEY 验证超时，请稍后重试')), 5_000);
+    socket.onmessage = ({ data }) => {
+      if (done || typeof data !== 'string') return;
+      let message: unknown;
+      try { message = JSON.parse(data); } catch { return; }
+      const parsed = relayControlSchema.safeParse(message);
+      if (!parsed.success) return;
+      const control = parsed.data;
+      if (control.type === 'relay.challenge') {
+        socket.send(JSON.stringify({ type: 'mac.authenticate', publicKey, signature: signRelayChallenge(signingKey, macId, control.nonce) }));
+      } else if (control.type === 'relay.keyRequired') {
+        sentKey = true;
+        socket.send(JSON.stringify({ type: 'relay.useKey', key }));
+      } else if (control.type === 'relay.authenticated') {
+        finish(sentKey ? undefined : new HostError('UNAVAILABLE', '官方中继未启用 KEY 校验，请联系发布者'));
+      }
+    };
+    socket.onclose = ({ code }) => {
+      const failure = relayKeyFailure(code);
+      finish(new HostError(failure ? 'BAD_REQUEST' : 'UNAVAILABLE', failure ? officialKeyIssues[failure] : '无法验证官方 KEY，请检查网络后重试'));
+    };
+    socket.onerror = () => finish(new HostError('UNAVAILABLE', '无法验证官方 KEY，请检查网络后重试'));
+  });
+}
 
 export function lanHosts(): string[] {
   return [...new Set(Object.values(networkInterfaces()).flatMap(items =>
@@ -112,7 +161,10 @@ export class TransportSettings {
 
   draft(input: TransportDraft): Config {
     const next = { ...this.preferences, mode: input.mode };
-    if (input.mode === 'official' && input.officialKey) next.officialKey = input.officialKey;
+    if (input.mode === 'official') {
+      if (input.officialKey) next.officialKey = input.officialKey;
+      if (!next.officialKey) throw new HostError('BAD_REQUEST', officialKeyIssues.key_required);
+    }
     if (input.mode === 'vps') {
       next.vpsUrl = normalizeVps(input.vpsUrl ?? '');
       if (next.vpsUrl === this.officialRelay) throw new HostError('BAD_REQUEST', '此地址为官方中继，请选择官方服务器');

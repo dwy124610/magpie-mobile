@@ -2,18 +2,21 @@ import { startRelay } from './server';
 import { QuotaPush } from './quotaPush';
 import { QuotaDatabase } from './quota';
 import { parseArgs } from 'node:util';
+import { UNLIMITED_RELAY_QUOTA } from '@magpie-mobile/protocol';
 
 const path = process.env.MAGPIE_RELAY_QUOTA_DB ?? '/var/lib/magpie-mobile-relay/quota.sqlite';
 const [command, subcommand, ...args] = process.argv.slice(2);
-const usage = 'Usage: magpie-mobile-relay [key create --quota <bytes|KiB|MiB|GiB> [--label <label>] | key list | key revoke <key_id>]';
+const usage = 'Usage: magpie-mobile-relay [key create [--quota <bytes|KiB|MiB|GiB|GB|unlimited>] [--label <label>] | key list | key revoke <key_id>] (default: 10GB)';
 const mib = 1024 ** 2;
 
 function keyCommand(db: QuotaDatabase) {
   if (subcommand === 'create') {
     const { values } = parseArgs({ args, options: { quota: { type: 'string' }, label: { type: 'string' } } });
-    const match = /^(\d+)(KiB|MiB|GiB)?$/.exec(values.quota ?? '');
-    const units = { KiB: 1024, MiB: mib, GiB: 1024 ** 3 };
-    const bytes = match ? Number(match[1]) * (units[match[2] as keyof typeof units] ?? 1) : 0;
+    const amount = values.quota ?? '10GB';
+    const match = /^(\d+)(KiB|MiB|GiB|GB)?$/.exec(amount);
+    const units = { KiB: 1024, MiB: mib, GiB: 1024 ** 3, GB: 1_000_000_000 };
+    const bytes = amount === 'unlimited' ? UNLIMITED_RELAY_QUOTA
+      : match ? Number(match[1]) * (units[match[2] as keyof typeof units] ?? 1) : 0;
     if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new Error(usage);
     const { keyId, key } = db.create(bytes, values.label);
     console.log(JSON.stringify({ keyId, key }));

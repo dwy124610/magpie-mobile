@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-mobile-full",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "repository": { "type": "git", "url": "git+https://github.com/dwy124610/magpie-mobile.git", "directory": "packages/plugin" },
   "license": "UNLICENSED",
   "private": true,

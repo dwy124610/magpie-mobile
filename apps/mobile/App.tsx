@@ -393,7 +393,7 @@ function Shell() {
           const route = selected && activeTransport ? activeTransport : describeRelay(item.relay);
           const quota = selected && online ? route.quota : undefined;
           const remaining = quota && (Math.max(0, quota.quotaBytes - quota.usedBytes) / 1024 ** 3).toFixed(1);
-          const detail = route.kind !== 'official' ? route.host : remaining ? `余 ${remaining} GiB`
+          const detail = route.kind !== 'official' ? route.host : quota?.quotaBytes === Number.MAX_SAFE_INTEGER ? '不限量' : remaining ? `余 ${remaining} GiB`
             : selected && exhausted ? '流量已用尽' : selected && online ? '已连接' : '';
           const relayLabel = [transportNames[route.kind], detail].filter(Boolean).join(' · ');
           return <Card key={item.macId} style={selected ? { borderColor: p.primary, backgroundColor: p.primarySoft } : undefined}>

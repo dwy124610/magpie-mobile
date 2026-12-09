@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { UNLIMITED_RELAY_QUOTA } from '@magpie-mobile/protocol';
 
 export type KeyStatus = 'active' | 'revoked' | 'exhausted';
 type Key = { keyId: string; usedBytes: number; quotaBytes: number; status: KeyStatus };
@@ -30,6 +31,7 @@ export class QuotaDatabase {
   }
 
   create(quotaBytes: number, label?: string) {
+    if (!Number.isSafeInteger(quotaBytes) || quotaBytes <= 0) throw new Error('Invalid KEY quota');
     const keyId = randomUUID();
     const key = `mmk_${randomBytes(32).toString('base64url')}`;
     this.db.query('INSERT INTO keys (key_id, key_hash, quota_bytes, status, label, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -57,7 +59,7 @@ export class QuotaDatabase {
 
   flush(keyId: string, usedBytes: number) {
     this.db.query(`UPDATE keys SET used_bytes = ?2, status = CASE
-      WHEN status = 'active' AND ?2 >= quota_bytes THEN 'exhausted' ELSE status END WHERE key_id = ?1`).run(keyId, usedBytes);
+      WHEN status = 'active' AND quota_bytes != ${UNLIMITED_RELAY_QUOTA} AND ?2 >= quota_bytes THEN 'exhausted' ELSE status END WHERE key_id = ?1`).run(keyId, usedBytes);
   }
 
   close() { this.db.close(); }
