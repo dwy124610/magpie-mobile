@@ -426,3 +426,71 @@ test('relay setup starts the Agent with free-form SSH details, then connects, st
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('desktop quota analysis reads through the page session and keeps the edition boundary', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-page-quota-'));
+  const disk = new IdentityStore(dir);
+  const mac = { ...fixtureMac, macId: disk.current.macId };
+  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const bucket = { calls: 1, errors: 0, inputTokens: 50, outputTokens: 5, cacheReadTokens: 20,
+    costUsd: 0, costComplete: true, byModel: [], byAgent: [] };
+  let quotaReads = 0;
+  let usageReads = 0;
+  let windowReads = 0;
+  const at = new Date().toISOString();
+  const quota = { providerId: 'openai', providerName: 'OpenAI', accountPin: 'opaque-account-pin',
+    kind: 'account' as const, displayLabel: 'Work seat', accountHint: 'private@example.invalid', enabled: true,
+    signInStatus: 'ok' as const, windows: [{ name: 'Weekly', resetsAt: at, usedPercent: 40 }] };
+  const page = serveBindingPage(port, bridge, 'fixture-quota-session', undefined, undefined, {
+    async subscriptions() {
+      quotaReads++;
+      return { historyAvailable: false, groups: [] };
+    },
+    async usage() {
+      usageReads++;
+      return { today: bucket, '7d': { ...bucket, costComplete: false,
+        dailyBars: [{ ...bucket, date: '2026-12-08' }] }, '30d': { ...bucket, dailyBars: [] } };
+    },
+    async accounts() { return { quotas: [quota], quotaHistorySupported: true }; },
+    async windowUsage(params) {
+      windowReads++;
+      expect(params).toEqual({ accountPin: quota.accountPin, windowIndex: 0, windowName: 'Weekly' });
+      return { scope: 'window', startsAt: at, endsAt: at, bucketMinutes: 30, partial: false, calls: 0,
+        buckets: [], projects: [], recent: [] };
+    },
+  });
+  const headers = { 'X-Magpie-Bridge': 'fixture-quota-session' };
+  const endpoint = origin + '/api/quota-analysis/';
+  try {
+    expect(await (await fetch(origin)).text()).toContain('id="quota-analysis-nav"');
+    expect((await fetch(origin + '/quotaAnalysis.js')).headers.get('content-type')).toContain('javascript');
+    expect((await fetch(endpoint + 'usage')).status).toBe(403);
+    expect((await fetch(endpoint + 'subscriptions', { headers: { ...headers, Origin: 'https://foreign.example' } })).status).toBe(404);
+    expect((await fetch(endpoint + 'subscriptions', { headers, method: 'POST' })).status).toBe(404);
+    expect(quotaReads).toBe(0);
+    expect(usageReads).toBe(0);
+
+    const subscriptions = await fetch(endpoint + 'subscriptions', { headers: { ...headers, Origin: 'null' } });
+    expect(subscriptions.headers.get('Cache-Control')).toBe('no-store');
+    expect(await subscriptions.json()).toMatchObject({ subscriptions: { historyAvailable: false, groups: [] } });
+    expect(quotaReads).toBe(1);
+    const usage = await fetch(endpoint + 'usage', { headers }).then(response => response.json());
+    expect(usage).toMatchObject({ usage: { today: { costUsd: 0, costComplete: true },
+      '7d': { costComplete: false, dailyBars: [{ date: '2026-12-08', costUsd: 0, costComplete: true }] } } });
+    expect(usageReads).toBe(1);
+    const account = await fetch(endpoint + 'accounts', { headers }).then(response => response.json());
+    expect(account).toMatchObject({ quotas: [{ accountPin: quota.accountPin, displayLabel: 'Work seat' }], quotaHistorySupported: true });
+    expect(JSON.stringify(account)).not.toContain('private@example.invalid');
+    expect((await fetch(endpoint + 'window-usage?windowIndex=', { headers })).status).toBe(400);
+    expect(windowReads).toBe(0);
+    const detail = await fetch(endpoint + 'window-usage?accountPin=opaque-account-pin&windowIndex=0&windowName=Weekly', { headers });
+    expect(await detail.json()).toMatchObject({ quotaUsage: { scope: 'window', calls: 0 } });
+    expect(windowReads).toBe(1);
+  } finally {
+    await page.stop(true);
+    bridge.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

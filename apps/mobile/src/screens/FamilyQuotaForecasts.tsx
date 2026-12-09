@@ -6,9 +6,8 @@ import { useClockValue } from '../clock';
 import type { Companion } from '../companion';
 import { Button, Card, Label, Section } from '../ui';
 import { QuotaForecastChart, quotaPercent } from './QuotaForecastChart';
-import type { QuotaFamily } from './quotaFamilies';
-import { familySubscriptions, forecastFamilyQuota } from './quotaForecast';
-import { resetCountdown } from './quotaUsage';
+import type { QuotaFamily } from '@magpie-mobile/protocol';
+import { familySubscriptions, forecastFamilyQuota, resetCountdown } from '@magpie-mobile/protocol';
 
 const minute = 60_000;
 const windows = [

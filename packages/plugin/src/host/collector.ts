@@ -1,11 +1,12 @@
 import { botModelIdSchema, snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
-import type { ActionParams, BotModel, MagpieStateSnapshot, RpcResult } from '@magpie-mobile/protocol';
+import type { ActionParams, BotModel, MagpieStateSnapshot, QuotaUsage, RpcResult } from '@magpie-mobile/protocol';
 import type { BotHost, MagpieHost } from '../hostContract';
 import { HostError } from '../hostContract';
 import type { HostOptions } from './access';
 import { readAccounts, readJSON, requestJSON } from './access';
 import { Accounts, cachedAccounts, collectQuotas } from './collectAccounts';
 import { requiredArray, row, str } from './collectSafe';
+import type { Row } from './collectSafe';
 import { collectAgents, collectGroups, collectPresets, collectProfiles, collectSessions, collectTemplates, desktopCache, unavailableTemplates } from './collectState';
 import { collectBotTraces, collectSeatHealth, collectTraces, ConcurrencySamples, terminalFailures, traceRoutes } from './collectTrace';
 import { recordList, requestAdmin } from './executeAdmin';
@@ -16,16 +17,28 @@ import { readQuotaUsage } from './quotaUsage';
 
 const templateTtlMs = 60_000;
 type GroupTemplates = MagpieStateSnapshot['groupTemplates'];
+type Quotas = MagpieStateSnapshot['quotas'];
+type QuotaSample = { accounts: Accounts; quotas: Quotas; settings: Row };
+
+type CollectorReads = {
+  botModels: BotHost['models'];
+  botTraces: BotHost['traces'];
+  quotaUsage(params: ActionParams<'quota.usage'>): Promise<RpcResult>;
+  readUsage(): Promise<MagpieStateSnapshot['usage']>;
+  desktopQuotas(version: string | undefined): Promise<{ quotas: Quotas; quotaHistorySupported: boolean }>;
+  desktopQuotaUsage(params: ActionParams<'quota.usage'>): Promise<QuotaUsage>;
+};
 
 export function createCollector(options: HostOptions, botResponseIds: ReadonlySet<string> = new Set()): Pick<MagpieHost, 'collect' | 'traces'> &
-  { botModels: BotHost['models']; botTraces: BotHost['traces']; quotaUsage(params: ActionParams<'quota.usage'>): Promise<RpcResult> } {
+  CollectorReads {
   const usage = new UsageReader(options.configDir);
   const nativeUsage = new NativeUsageReader(options);
   const restricted = options.allowedProvider !== undefined;
   const concurrencySamples = new ConcurrencySamples();
   const handoff = restricted ? undefined : createInspectionHandoff(options.configDir);
   let lastAccounts: Accounts | undefined;
-  let quotaSample: { accounts: Accounts; quotas: MagpieStateSnapshot['quotas']; trace: unknown; settings: ReturnType<typeof row> } | undefined;
+  let quotaSample: (QuotaSample & { trace: unknown }) | undefined;
+  let desktopSample: QuotaSample | undefined;
   let traceRequest: Promise<unknown> | undefined;
   let templateSample: { until: number; value: GroupTemplates } | undefined;
   let templateRequest: Promise<GroupTemplates> | undefined;
@@ -93,21 +106,49 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       .finally(() => { templateRequest = undefined; });
   }
 
+  async function loadQuotas(version: string | undefined, now: Date) {
+    const [loaded, settings, rawQuotas, checkins] = await Promise.all([
+      loadAccounts(version, !restricted), readJSON(options, 'settings.json').then(row),
+      // Under a provider restriction, CachedCards would still enumerate all providers.
+      restricted ? readJSON(options, 'quotas.json') : requestJSON(options, '/v1/magpie/quotas?kept=1'),
+      readJSON(options, 'plugin-checkin.json').then(row),
+    ]);
+    const cards = restricted ? loaded.accounts.keptCards(rawQuotas) : requiredArray(rawQuotas, 'data', '缓存额度');
+    const quotas = collectQuotas(options, loaded.accounts, cards, settings, loaded.logins, checkins, loaded.cache, now);
+    return { ...loaded, settings, quotas };
+  }
+
+  function readUsageTotals(now: Date) {
+    return restricted ? usage.read(now).then(usage => ({ usage, sessions: undefined })) : nativeUsage.read();
+  }
+
+  function quotaWindow<T extends QuotaSample>(sample: T | undefined, { accountPin, windowIndex, windowName }: ActionParams<'quota.usage'>) {
+    if (restricted) throw new HostError('FORBIDDEN', '供应商白名单模式下请在 Mac 查看请求明细');
+    if (!sample) throw new HostError('UNAVAILABLE', '请刷新配额后查看请求明细');
+    const account = [...sample.accounts.byPin.values()].find(account => account.opaquePin === accountPin);
+    const window = sample.quotas.find(quota => quota.accountPin === accountPin)?.windows[windowIndex];
+    if (!account || !window || window.name !== windowName) throw new HostError('CONFLICT', '配额窗口已更新，请返回上一级重新选择');
+    return { account, window, sample };
+  }
+
   return {
+    async readUsage() { return (await readUsageTotals(new Date())).usage; },
+    async desktopQuotas(version) {
+      const { accounts, settings, quotas } = await loadQuotas(version, new Date());
+      desktopSample = { accounts, settings, quotas };
+      return { quotas, quotaHistorySupported: !restricted };
+    },
+    async desktopQuotaUsage(params) {
+      const { account, window, sample } = quotaWindow(desktopSample, params);
+      return readQuotaUsage(options, account, window, new Date(), traceRoutes(await readTrace()), sample.settings);
+    },
     async collect(mac, revision) {
       const now = new Date();
-      const [{ accounts, file, cache, logins }, state, selected, settings, profiles, trace, concurrency, quotas, checkins, totals, groupTemplates] = await Promise.all([
-        loadAccounts(mac.magpieVersion, !restricted), desktopCache(options, 'agents', mac.magpieVersion), agentModels(),
-        readJSON(options, 'settings.json').then(row), readJSON(options, 'profiles.json').then(row), readTrace(),
-        requestJSON(options, '/v1/magpie/concurrency').then(row),
-        // kept=1 never asks vendors. Under the acceptance red line it still
-        // isn't passive enough: CachedCards also walks provider.All().
-        restricted ? readJSON(options, 'quotas.json') : requestJSON(options, '/v1/magpie/quotas?kept=1'),
-        readJSON(options, 'plugin-checkin.json').then(row),
-        restricted ? usage.read(now).then(usage => ({ usage, sessions: undefined })) : nativeUsage.read(),
-        templates(),
+      const [{ accounts, file, cache, settings, quotas }, state, selected, profiles, trace, concurrency, totals, groupTemplates] = await Promise.all([
+        loadQuotas(mac.magpieVersion, now), desktopCache(options, 'agents', mac.magpieVersion), agentModels(),
+        readJSON(options, 'profiles.json').then(row), readTrace(), requestJSON(options, '/v1/magpie/concurrency').then(row),
+        readUsageTotals(now), templates(),
       ]);
-      const cards = restricted ? accounts.keptCards(quotas) : requiredArray(quotas, 'data', '缓存额度');
       if (!concurrency.data || !Array.isArray(concurrency.active)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法读取的并发状态');
       const { failures, tickets } = terminalFailures(options, trace, accounts, botResponseIds);
       const recent = new Map(failures.map(item => [item.id, item]));
@@ -118,7 +159,7 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
         canUpdateAccounts: !restricted && !!options.adminKey, quotaHistorySupported: !restricted,
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
         recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
-        inspectionFailures: [...recent.values()], seatHealth: concurrencySamples.observe(seats, now.getTime()), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
+        inspectionFailures: [...recent.values()], seatHealth: concurrencySamples.observe(seats, now.getTime()), quotas,
         providers: accounts.providers(), usage: totals.usage, routingGroups: collectGroups(file, state, accounts),
         groupTemplates, providerPresets: collectPresets(cache),
       });
@@ -127,13 +168,8 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       if (!restricted) quotaSample = { accounts, quotas: snapshot.data.quotas, trace, settings };
       return snapshot.data;
     },
-    async quotaUsage({ accountPin, windowIndex, windowName }) {
-      if (restricted) throw new HostError('FORBIDDEN', '供应商白名单模式下请在 Mac 查看请求明细');
-      const sample = quotaSample;
-      if (!sample) throw new HostError('UNAVAILABLE', '请刷新配额后查看请求明细');
-      const account = [...sample.accounts.byPin.values()].find(account => account.opaquePin === accountPin);
-      const window = sample.quotas.find(quota => quota.accountPin === accountPin)?.windows[windowIndex];
-      if (!account || !window || window.name !== windowName) throw new HostError('CONFLICT', '配额窗口已更新，请返回上一级重新选择');
+    async quotaUsage(params) {
+      const { account, window, sample } = quotaWindow(quotaSample, params);
       return { quotaUsage: await readQuotaUsage(options, account, window, new Date(), traceRoutes(sample.trace), sample.settings) };
     },
     async traces() {

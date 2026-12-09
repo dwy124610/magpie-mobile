@@ -1,4 +1,4 @@
-import { quotaWindowMinutes } from '@magpie-mobile/protocol';
+import { quotaWindowMinutes, familyEstimates, quotaFamilies, WEEKLY_WINDOW_MINUTES, windowLabel, resetCountdown } from '@magpie-mobile/protocol';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, BackHandler, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -13,10 +13,7 @@ import { BadgePill, Card, Label, usePalette } from '../ui';
 import { formatAccountIdentity } from './accountDisplay';
 import { FamilyQuotaForecasts } from './FamilyQuotaForecasts';
 import { QuotaWindowDetail, quotaNumber } from './QuotaWindowDetail';
-import { familyEstimates, quotaFamilies, WEEKLY_WINDOW_MINUTES, windowLabel } from './quotaFamilies';
-import { resetCountdown } from './quotaUsage';
-import type { QuotaEstimate, QuotaFamily } from './quotaFamilies';
-import type { QuotaAccount } from './quotaUsage';
+import type { QuotaEstimate, QuotaFamily, QuotaAccount } from '@magpie-mobile/protocol';
 
 type Level = 0 | 1 | 2;
 type Selection = { accountPin: string; windowIndex: number; windowName: string };

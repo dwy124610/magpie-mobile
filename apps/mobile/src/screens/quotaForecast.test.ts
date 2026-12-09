@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { SubscriptionKind, Subscriptions, SubscriptionWindow } from '@magpie-mobile/protocol';
-import { quotaFamilies } from './quotaFamilies';
-import { familySubscriptions, forecastFamilyQuota } from './quotaForecast';
+import { quotaFamilies, familySubscriptions, forecastFamilyQuota } from '@magpie-mobile/protocol';
 
 const now = Date.parse('2026-12-09T08:00:00Z');
 const hour = 3_600_000;

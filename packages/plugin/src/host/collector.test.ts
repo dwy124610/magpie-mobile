@@ -367,3 +367,33 @@ test('kept quota failure is surfaced without vendor response or fallback', () =>
   await expect(createCollector(options).collect(mac, 1)).rejects.toThrow('本机 Magpie 没有完成操作（HTTP 502）');
   expect(calls.filter((c) => c.includes('/quotas'))).toEqual(['GET /v1/magpie/quotas?kept=1']);
 }));
+
+test('desktop reads and validates account windows without a phone snapshot', () => isolated(async ({ options, respond, calls }) => {
+  respond('/v1/magpie/accounts?models=1', { data: [
+    { provider: command, id: commandPin.split('/')[1], pin: commandPin, user: commandUser,
+      label: 'Work seat', kind: 'account', on: true, models: ['small'] },
+  ] });
+  respond('/v1/magpie/quotas?kept=1', { data: [
+    { provider: command, kind: 'subscription', user: commandUser,
+      windows: [{ name: 'Weekly', resetsAt: until, used: 20 }] },
+  ] });
+  const collector = createCollector(options);
+  const selection = { accountPin: opaquePin(options, commandPin), windowIndex: 0, windowName: 'Weekly' };
+  const desktop = await collector.desktopQuotas(mac.magpieVersion);
+  expect(desktop).toMatchObject({ quotaHistorySupported: true,
+    quotas: [{ accountPin: selection.accountPin, windows: [{ name: 'Weekly', usedPercent: 20 }] }] });
+  expect(calls.sort()).toEqual(['GET /v1/magpie/accounts?models=1', 'GET /v1/magpie/quotas?kept=1']);
+  await expect(collector.desktopQuotaUsage({ ...selection, windowName: '5h' })).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(collector.quotaUsage(selection)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+
+  const day = 86_400_000;
+  const date = (at: number) => new Date(at).toISOString().slice(0, 10);
+  const query = new URLSearchParams({ provider: command, period: date(Date.parse(until) - 8 * day) + '..' + date(Date.now() + day),
+    limit: '500', offset: '0', account: commandUser });
+  respond('/v1/magpie/usage/requests?' + query, { total: 1, offset: 0,
+    rows: [{ t: at, provider: command, providerAccount: commandUser, agent: 'codex', model: commandModel }] });
+  const usage = await collector.desktopQuotaUsage(selection);
+  expect(usage).toMatchObject({ calls: 1, partial: false, scope: 'window',
+    projects: [{ name: '未归因项目', calls: 1 }] });
+  noPrivateValues(usage);
+}));

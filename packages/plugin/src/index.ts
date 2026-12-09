@@ -15,6 +15,7 @@ import { lockBridge } from './lock';
 import { usesLaunchAgent } from './macosProfile';
 import type { BridgeOptions } from './macosProfile';
 import { serveBindingPage } from './page';
+import { quotaAnalysisScript } from './quotaAnalysis';
 import { TransportSettings } from './transport';
 import { createRelayAgentCatalog } from './relayAgents';
 import { createRelayDeployment } from './relayDeploy';
@@ -102,15 +103,20 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
     }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider), subscriptions, push,
     createModelTraceCaller(configDir, allowedProvider), fingerprintPush);
     // An open native frame can keep the previous page script after an update.
-    const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
+    const [pageScript, quotaScript] = await Promise.all([
+      readFile(new URL('../page/page.js', import.meta.url)), quotaAnalysisScript().then(script => script.arrayBuffer()),
+    ]);
     const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
-      .update('magpie-mobile-bridge-page-session-v1\0').update(pageScript).digest('base64url');
+      .update('magpie-mobile-bridge-page-session-v1\0').update(pageScript).update(Buffer.from(quotaScript)).digest('base64url');
     const page = serveBindingPage(port, bridge, sessionSecret, {
       apkUrl: process.env.MAGPIE_MOBILE_APK_URL || options.apkUrl,
       appVersion: process.env.MAGPIE_MOBILE_APP_VERSION || options.appVersion,
       iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
       tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
-    }, relaySetup);
+    }, relaySetup, {
+      subscriptions, usage: host.readUsage, accounts: () => host.desktopQuotas(gateway().version),
+      windowUsage: allowedProvider ? undefined : host.desktopQuotaUsage,
+    });
     let stopping: Promise<void> | undefined;
     const stop = () => {
       if (stopping) return stopping;

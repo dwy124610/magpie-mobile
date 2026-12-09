@@ -7,6 +7,7 @@
   <title>Magpie 移动端操控</title>
   <link rel="stylesheet" href="page.css">
   <script defer src="page.js"></script>
+  <script defer src="quotaAnalysis.js"></script>
   <script defer src="chat.js"></script>
 </head>
 <body>
@@ -59,6 +60,10 @@
       <button type="button" id="binding-tab" class="nav-item" data-view="binding" aria-current="page">
         <svg class="icon" aria-hidden="true"><use href="#icon-phone"/></svg>
         <span>设备绑定</span>
+      </button>
+      <button type="button" id="quota-analysis-nav" class="nav-item" data-view="quota-analysis">
+        <svg class="icon" aria-hidden="true"><use href="#icon-pulse"/></svg>
+        <span>额度分析</span>
       </button>
       <button type="button" id="bot-tab" class="nav-item" data-view="bot">
         <svg class="icon" aria-hidden="true"><use href="#icon-chip"/></svg>
@@ -408,6 +413,14 @@
             </div>
           </div>
         </section>
+      </div>
+
+      <div class="form-stack quota-analysis" data-panel="quota-analysis" data-quota-accounts="true" hidden>
+        <div class="card quota-toolbar">
+          <div id="quota-analysis-tabs"></div>
+          <button type="button" id="quota-refresh" class="btn-secondary btn-sm">刷新</button>
+        </div>
+        <div id="quota-analysis-content"></div>
       </div>
 
       <!-- P-M2: 模型与号池 -->

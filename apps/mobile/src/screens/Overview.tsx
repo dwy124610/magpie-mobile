@@ -8,7 +8,7 @@ import type { ScreenProps } from '../screenProps';
 import { BadgePill, Button, Card, Chip, Label, Section, Segmented, Sheet, StatTile, usePalette } from '../ui';
 import { modelProviderPrefix, relativeTimeLabel, shortModelName } from './accountDisplay';
 import { ChoiceRow, ModelChoices } from './ScreenModelPicker';
-import { completeCost, costLabel } from './cost';
+import { completeCost, costLabel } from '@magpie-mobile/protocol';
 import { agentFilterCounts, filterAgents, isCustomSlotModel, summarizeExtraSlots } from './overviewHelpers';
 import type { Agent, AgentFilter } from './overviewHelpers';
 import { compactCount, dateTimeLabel, shortProjectPath, useScreenAction } from './screenHelpers';

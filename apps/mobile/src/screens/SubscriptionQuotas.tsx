@@ -1,4 +1,4 @@
-import { forecastSubscription, projectSubscriptionGroup, subscriptionReadingStale } from '@magpie-mobile/protocol';
+import { forecastSubscription, projectSubscriptionGroup, subscriptionReadingStale, resetCountdown } from '@magpie-mobile/protocol';
 import type { SubscriptionKind, Subscriptions, SubscriptionWindow } from '@magpie-mobile/protocol';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -6,7 +6,6 @@ import { useClockValue } from '../clock';
 import { Icon } from '../icons';
 import { Button, Card, Label, Segmented, usePalette } from '../ui';
 import { QuotaForecastChart, quotaPercent } from './QuotaForecastChart';
-import { resetCountdown } from './quotaUsage';
 import { dateTimeLabel } from './screenHelpers';
 
 const windowLabels = { '5h': '5 小时', week: '周额度' } as const;

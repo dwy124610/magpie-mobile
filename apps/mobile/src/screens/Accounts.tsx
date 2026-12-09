@@ -10,7 +10,7 @@ import { formatAccountIdentity, strategyMeta } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
 import { buildProviderGroups, computeWeightShares, filterProviderGroups, seatStatusForAccount, summarizePool } from './poolHelpers';
 import type { PoolAccount, PoolFilter, PoolProvider, PoolSeat } from './poolHelpers';
-import { quotaTone } from './quotaUsage';
+import { quotaTone } from '@magpie-mobile/protocol';
 import { useScreenAction } from './screenHelpers';
 
 type Preset = MagpieStateSnapshot['providerPresets'][number];

@@ -54,7 +54,7 @@ async function verify() {
     assert.equal(manifest.version, pluginManifest.version);
     assert.deepEqual(manifest.repository, pluginManifest.repository);
     assert.equal(manifest.license, pluginManifest.license);
-    for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js',
+    for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js', 'src/page/quotaAnalysis.js',
       'src/page/chat.js', 'src/relay/relay.js', 'src/relay/install.sh', 'src/bot/attachmentWorker.js', 'src/bot/pdfjs/legacy/build/pdf.worker.mjs']) {
       assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
     }
@@ -63,6 +63,10 @@ async function verify() {
       assert.equal(await Bun.file(join(packageRoot, 'src', 'page', file)).text(),
         await Bun.file(join(pluginRoot, 'page', file)).text(), `Packaged ${file} must match the current source`);
     }
+    const quota = await Bun.build({ entrypoints: [join(pluginRoot, 'page', 'quotaAnalysis.ts')], target: 'browser', format: 'iife' });
+    assert(quota.success && quota.outputs[0]);
+    assert.equal(await Bun.file(join(packageRoot, 'src', 'page', 'quotaAnalysis.js')).text(),
+      await quota.outputs[0].text(), 'Packaged quota script must match the current source');
     const bundle = await Bun.build({ entrypoints: [join(pluginRoot, 'src', 'index.ts')],
       target: 'bun', format: 'esm', env: 'disable', allowUnresolved: [''], metafile: true });
     assert(bundle.success && bundle.outputs.length === 1);
@@ -86,6 +90,7 @@ async function verify() {
       try {
         const html = await fetch(origin).then(response => response.text());
         assert(html.includes('id="transport-mode"'));
+        assert(html.includes('id="quota-analysis-nav"'));
         assert(html.includes('id="bot-tab"'));
         csrf = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1] ?? '';
         status = await readStatus();
@@ -93,6 +98,10 @@ async function verify() {
       } catch { /* Wait for the packaged plugin's deferred server startup. */ }
       await Bun.sleep(30);
     }
+    const quotaAsset = await fetch(`${origin}/quotaAnalysis.js`);
+    assert.equal(quotaAsset.status, 200);
+    assert.equal(await quotaAsset.text(), await quota.outputs[0].text());
+    assert.equal((await fetch(`${origin}/api/quota-analysis/usage`)).status, 403);
     assert.equal(status?.transport.selected, false, 'Fresh pack should wait for a saved transport');
     assert.equal(status.connected, false);
     const saved = await fetch(`${origin}/api/transport`, {

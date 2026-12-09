@@ -6,6 +6,8 @@ import pluginPackage from '../package.json';
 import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
+import { quotaAnalysisResponse, quotaAnalysisScript } from './quotaAnalysis';
+import type { QuotaAnalysisReaders } from './quotaAnalysis';
 import { transportDraftSchema } from './transport';
 import { relayBundle } from './relayDeploy';
 import { relayInstallSchema, relayStopSchema, type RelaySetup } from './relaySetup';
@@ -71,7 +73,7 @@ async function readJson(request: Request, limit = 2048): Promise<unknown> {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig, relaySetup?: RelaySetup) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig, relaySetup?: RelaySetup, quotaAnalysis?: QuotaAnalysisReaders) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
@@ -142,6 +144,9 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
         return new Response('中继文件暂时不可下载', { status: 503, headers });
       }
     }
+    if (request.method === 'GET' && url.pathname === '/quotaAnalysis.js') {
+      return new Response(await quotaAnalysisScript(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } });
+    }
     const suppliedOrigin = request.headers.get('origin');
     if (!url.pathname.startsWith('/api/') || (suppliedOrigin && suppliedOrigin !== 'null' && suppliedOrigin !== origin)) return new Response('Not found', { status: 404 });
     if (request.method === 'OPTIONS' && suppliedOrigin === 'null') return new Response(null, { status: 204, headers: {
@@ -193,6 +198,9 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
         }
         return json(result.botSelfTest);
       } catch (error) { return failed(error); }
+    }
+    if (request.method === 'GET' && quotaAnalysis && url.pathname.startsWith('/api/quota-analysis/')) {
+      return quotaAnalysisResponse(url, quotaAnalysis, json);
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
     if (url.pathname === '/api/app-download' && request.method === 'GET') {

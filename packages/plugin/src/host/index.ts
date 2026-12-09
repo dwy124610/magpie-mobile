@@ -5,7 +5,7 @@ import { createCollector } from './collector';
 import { executeAccountTest } from './executeGateway';
 import { createExecutor } from './executor';
 
-export function createMagpieHost(options: HostOptions): MagpieHost {
+export function createMagpieHost(options: HostOptions): MagpieHost & Pick<ReturnType<typeof createCollector>, 'readUsage' | 'desktopQuotas' | 'desktopQuotaUsage'> {
   const responseIds = new Set<string>();
   const observe = (reply: unknown) => {
     const id = replyId(reply);
@@ -13,11 +13,12 @@ export function createMagpieHost(options: HostOptions): MagpieHost {
     responseIds.add(id);
     if (responseIds.size > 200) responseIds.delete(responseIds.values().next().value!);
   };
-  const { collect, traces, botModels, botTraces, quotaUsage } = createCollector(options, responseIds);
+  const { collect, traces, botModels, botTraces, quotaUsage, readUsage, desktopQuotas, desktopQuotaUsage } = createCollector(options, responseIds);
   const executor = createExecutor(options);
   const unrestricted = options.allowedProvider === undefined;
   return {
-    collect, traces, execute: action => action.method === 'quota.usage' ? quotaUsage(action.params) : executor.execute(action),
+    collect, traces, readUsage, desktopQuotas, desktopQuotaUsage,
+    execute: action => action.method === 'quota.usage' ? quotaUsage(action.params) : executor.execute(action),
     bot: {
       models: botModels, traces: botTraces, complete: completion(options, observe),
       probe: params => executeAccountTest(options, params, { headers: botHeaders(), observe }),

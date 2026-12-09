@@ -1,50 +1,4 @@
-import type { MagpieStateSnapshot, UsageAggregateBucket } from '@magpie-mobile/protocol';
-import { completeCost } from './cost';
-
-export type UsagePeriod = keyof MagpieStateSnapshot['usage'];
-export type QuotaAccount = MagpieStateSnapshot['quotas'][number];
-type ResetBank = NonNullable<QuotaAccount['resets']>;
-
-export function toggleUsageDate(current: string | undefined, date: string) {
-  return current === date ? undefined : date;
-}
-
-export function usageDetails(usage: MagpieStateSnapshot['usage'], period: UsagePeriod, selectedDate?: string) {
-  const day = period !== 'today' && selectedDate
-    ? usage[period].dailyBars.find(({ date }) => date === selectedDate)
-    : undefined;
-  const bucket: UsageAggregateBucket = day ?? usage[period];
-  const costUsd = completeCost(bucket);
-  function byConsumption(a: UsageAggregateBucket['byModel'][number] | UsageAggregateBucket['byAgent'][number], b: typeof a) {
-    // Partial prices are not comparable across rows. Keep rankings useful by sorting by usage instead.
-    return (costUsd === undefined ? 0 : b.costUsd - a.costUsd) || b.tokens - a.tokens || b.calls - a.calls;
-  }
-  return {
-    date: day?.date,
-    calls: bucket.calls,
-    totalTokens: bucket.inputTokens + bucket.outputTokens,
-    // The collector includes cached reads in inputTokens.
-    cacheHitPercent: bucket.inputTokens > 0 ? 100 * bucket.cacheReadTokens / bucket.inputTokens : undefined,
-    costUsd,
-    models: [...bucket.byModel].sort(byConsumption),
-    agents: [...bucket.byAgent].sort(byConsumption),
-  };
-}
-
-export function quotaTone(usedPercent: number) {
-  return usedPercent >= 95 ? 'danger' : usedPercent >= 80 ? 'warning' : 'success';
-}
-
-export function resetCountdown(resetsAt: string, now: number) {
-  const seconds = Math.ceil((Date.parse(resetsAt) - now) / 1_000);
-  if (seconds <= 0) return '已到重置时间';
-  const hours = Math.floor(seconds / 3_600);
-  const minutes = Math.floor((seconds % 3_600) / 60);
-  if (hours >= 24) return `距重置 ${Math.floor(hours / 24)} 天 ${hours % 24} 小时`;
-  if (hours > 0) return `距重置 ${hours} 小时 ${minutes} 分钟`;
-  if (minutes > 0) return `距重置 ${minutes} 分钟`;
-  return `距重置 ${seconds} 秒`;
-}
+import type { QuotaAccount } from '@magpie-mobile/protocol';
 
 const resetWindows = [
   { key: '5h', field: 'fiveHour', label: '5 小时窗口', shortLabel: '5 小时' },
@@ -89,11 +43,4 @@ export function resetChoices(quota: QuotaAccount): ResetChoice[] {
     const count = choice.count ?? (knownCount >= resets.count ? 0 : undefined);
     return { ...choice, count, available: resets.count > 0 && (count === undefined || count > 0) };
   });
-}
-
-export function nearestResetExpiry(resets: ResetBank) {
-  return resets.nearestExpiresAt ?? resets.cards?.reduce<string | undefined>((earliest, card) => {
-    if (!card.expiresAt) return earliest;
-    return !earliest || Date.parse(card.expiresAt) < Date.parse(earliest) ? card.expiresAt : earliest;
-  }, undefined);
 }

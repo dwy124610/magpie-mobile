@@ -993,6 +993,7 @@ $('confirm-remove').addEventListener('click', async () => {
 // ============================================================================
 const views = {
   binding: ['设备绑定', '扫码绑定这台电脑，或获取 iOS / Android 手机端。'],
+  'quota-analysis': ['额度分析', '查看本机订阅剩余额度和网关用量。'],
   bot: ['模型与号池', '原地搜索配置主模型、备用模型与固定账号，测连无误后统一保存。'],
   rules: ['巡检与提醒', '管理巡检开关、提醒规则与对应数值阈值。'],
   records: ['巡检记录', '按处理状态筛选检测到的告警事件与恢复记录。'],
@@ -1047,7 +1048,7 @@ function showView(next, { focus, hashTarget } = {}) {
   } catch { /* Embedded pages may restrict history. */ }
 
   for (const panel of panels) panel.hidden = panel.dataset.panel !== view;
-  $('bot-service-status').hidden = view === 'binding' || view === 'chat';
+  $('bot-service-status').hidden = !['bot', 'rules', 'records'].includes(view);
 
   for (const button of document.querySelectorAll('[data-view]')) {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
@@ -1067,7 +1068,7 @@ function showView(next, { focus, hashTarget } = {}) {
     (focus ?? $('view-title')).focus({ preventScroll: true });
   }
   document.dispatchEvent(new CustomEvent('magpie-view-changed', { detail: view }));
-  if (view !== 'binding' && view !== 'chat') void refreshBot();
+  if (['bot', 'rules', 'records'].includes(view)) void refreshBot();
 }
 
 for (const button of document.querySelectorAll('button[data-view]')) {
@@ -1985,7 +1986,7 @@ function renderBot(state) {
 }
 
 async function refreshBot() {
-  if (view === 'binding' || view === 'chat' || botPolling) return;
+  if (botPolling || !['bot', 'rules', 'records'].includes(view)) return;
   botPolling = true;
   const status = $('bot-service-status');
   if (!botState && !status.hasChildNodes()) feedback(status, 'neutral', '正在读取管家设置…');

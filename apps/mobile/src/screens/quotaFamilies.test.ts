@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { QuotaAccount } from './quotaUsage';
-import { familyEstimates, quotaFamilies } from './quotaFamilies';
+import type { QuotaAccount } from '@magpie-mobile/protocol';
+import { familyEstimates, quotaFamilies } from '@magpie-mobile/protocol';
 
 const now = Date.parse('2026-12-05T08:00:00Z');
 const fiveHours = { name: '5h', resetsAt: '2026-12-05T10:00:00Z', usedPercent: 20,
