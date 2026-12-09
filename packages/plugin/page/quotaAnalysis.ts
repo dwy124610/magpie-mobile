@@ -1,8 +1,9 @@
 import {
-  completeCost, costLabel, familyEstimates, familySubscriptions, forecastFamilyQuota, nearestResetExpiry,
-  quotaFamilies, quotaTone, quotaUnit, resetCountdown, toggleUsageDate, usageDetails, windowLabel,
+  completeCost, costLabel, familyEstimates, familySubscriptions, forecastFamilyQuota, hasQuotaAccountData, nearestResetExpiry,
+  quotaAccountActive, quotaAccountSummary, quotaFamilies, quotaNeedsAttention, quotaPointIndex, quotaTone, quotaUnit, resetChoices, resetCountdown,
+  toggleUsageDate, usageDetails, windowLabel,
 } from '../../protocol/src/quotaAnalysis';
-import type { QuotaAccount, UsagePeriod } from '../../protocol/src/quotaAnalysis';
+import type { QuotaAccount, QuotaEstimate, UsagePeriod } from '../../protocol/src/quotaAnalysis';
 import { forecastSubscription, projectSubscriptionGroup, subscriptionReadingStale } from '../../protocol/src/subscriptionForecast';
 import type { SubscriptionKind, SubscriptionWindow } from '../../protocol/src/subscriptionForecast';
 import type { Subscriptions } from '../../protocol/src/subscriptions';
@@ -12,6 +13,7 @@ import type { QuotaUsage } from '../../protocol/src/quota';
 declare function api(path: string, data?: undefined, options?: { timeoutMs: number }): Promise<unknown>;
 
 type Mode = 'subscriptions' | 'usage';
+type AccountFilter = 'enabled' | 'all' | 'attention';
 type Metric = 'cost' | 'tokens' | 'calls';
 type Point = { at: number; value: number };
 type WindowSelection = { accountPin: string; windowIndex: number; windowName: string };
@@ -20,6 +22,8 @@ type State<T> = { value?: T; error?: string; request?: Promise<void> };
 const periods = { today: '今日', '7d': '近 7 天', '30d': '近 30 天' } as const;
 const kinds = { '5h': '5 小时', week: '周额度' } as const;
 const metrics = { cost: '花费 USD', tokens: 'Token', calls: '请求数' } as const;
+const accountFilters = { enabled: '已启用', all: '全部', attention: '需关注' } as const;
+const chartSelections = new Map<string, number>();
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const percent = (value: number) => number.format(value) + '%';
 const amount = (value: number, unit: string) => number.format(value) + ' ' + quotaUnit(unit);
@@ -102,52 +106,142 @@ function table(label: string, columns: string[], entries: (string | Node)[][]) {
   return wrap;
 }
 
-function plot(label: string, points: readonly Point[], max: number, unit: string, resets: number[] = [], forecast = false) {
-  const figure = el('figure', 'quota-plot');
+type PlotOptions = {
+  key: string;
+  max: number;
+  unit: string;
+  resets?: number[];
+  forecast?: boolean;
+  timeRange?: (index: number) => string;
+};
+
+function plot(label: string, points: readonly Point[], { key, max, unit, resets = [], forecast, timeRange }: PlotOptions) {
   const first = points[0], last = points.at(-1);
   if (!first || !last) return hint('暂无曲线数据');
+  const figure = el('figure', 'quota-plot');
+  const { at: startAt, value: startValue } = first;
+  const endAt = last.at;
   const canvas = el('canvas');
   canvas.width = 900;
   canvas.height = 168;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', label + '，范围 0 至 ' + max + ' ' + unit);
+  const position = el('span', 'quota-point tabular');
+  position.setAttribute('aria-live', 'polite');
+  const previous = button(timeRange ? '上一时段' : '上一点', key + '-previous', () => choose(index - 1), 'btn-ghost btn-sm');
+  const next = button(timeRange ? '下一时段' : '下一点', key + '-next', () => choose(index + 1), 'btn-ghost btn-sm');
   const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const theme = getComputedStyle(document.documentElement);
-    const w = canvas.width, h = canvas.height;
-    const x = (at: number) => first.at === last.at ? w / 2 : 2 + (w - 4) * (at - first.at) / (last.at - first.at);
-    const y = (value: number) => h - 6 - (h - 12) * value / Math.max(max, 1);
-    ctx.strokeStyle = theme.getPropertyValue('--border-strong').trim();
+  const theme = getComputedStyle(document.documentElement);
+  const accent = theme.getPropertyValue('--accent').trim();
+  const forecastColor = theme.getPropertyValue('--warn').trim();
+  const border = theme.getPropertyValue('--border-strong').trim();
+  const w = canvas.width, h = canvas.height;
+  const x = (at: number) => startAt === endAt ? w / 2 : 2 + (w - 4) * (at - startAt) / (endAt - startAt);
+  const y = (value: number) => h - 6 - (h - 12) * value / Math.max(max, 1);
+  let index = Math.min(chartSelections.get(key) ?? (timeRange ? points.length - 1 : 0), points.length - 1);
+
+  function choose(candidate: number) {
+    index = Math.max(0, Math.min(candidate, points.length - 1));
+    chartSelections.set(key, index);
+    draw();
+  }
+
+  function draw() {
+    const point = points[index]!;
+    const value = unit === '%' ? percent(point.value) : number.format(point.value) + ' ' + unit;
+    position.textContent = (timeRange ? timeRange(index) : timestamp(point.at)) + ' · ' + (forecast ? '预计 ' : '实测 ') + value;
+    previous.disabled = index === 0;
+    next.disabled = index === points.length - 1;
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = border;
     ctx.lineWidth = 1.5;
+    ctx.setLineDash([]);
     for (const mark of [0, max / 2, max]) {
       ctx.beginPath();
       ctx.moveTo(0, y(mark));
       ctx.lineTo(w, y(mark));
       ctx.stroke();
     }
-    ctx.setLineDash([5, 6]);
-    for (const reset of resets) {
+    ctx.setLineDash([2, 5]);
+    for (const reset of new Set(resets)) {
+      if (reset < startAt || reset > endAt) continue;
       ctx.beginPath();
       ctx.moveTo(x(reset), 0);
       ctx.lineTo(x(reset), h);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(x(point.at), 0);
+    ctx.lineTo(x(point.at), h);
+    ctx.stroke();
+
     ctx.setLineDash(forecast ? [10, 6] : []);
-    ctx.strokeStyle = ctx.fillStyle = theme.getPropertyValue('--accent').trim();
+    ctx.strokeStyle = ctx.fillStyle = forecast ? forecastColor : accent;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(x(first.at), y(first.value));
-    for (const point of points.slice(1)) ctx.lineTo(x(point.at), y(point.value));
+    ctx.moveTo(x(startAt), y(startValue));
+    for (const reading of points.slice(1)) ctx.lineTo(x(reading.at), y(reading.value));
     ctx.stroke();
-    if (points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(x(first.at), y(first.value), 4, 0, 2 * Math.PI);
-      ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x(point.at), y(point.value), 4, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+
+  canvas.addEventListener('click', event => {
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width) return;
+    const offset = Math.max(0, Math.min(1, ((event.clientX - bounds.left) * w / bounds.width - 2) / (w - 4)));
+    choose(quotaPointIndex(points, startAt + offset * (endAt - startAt)));
+  });
+  figure.append(hint(label + ' · ' + (forecast ? '虚线为预测' : '实线为实测') + (resets.length ? ' · 点线为重置' : '')),
+    canvas, row(el('small', 'tabular', timestamp(first.at)), el('small', 'tabular', timestamp(last.at))),
+    row(previous, position, next));
+  draw();
+  return figure;
+}
+
+function proportion(label: string, value: number, total: number) {
+  if (!total) return el('span', 'tabular', '—');
+  const meter = el('meter', 'quota-meter-track');
+  meter.max = total;
+  meter.value = value;
+  meter.setAttribute('aria-label', label);
+  const cell = el('span', 'quota-proportion tabular');
+  cell.append(meter, el('span', '', percent(100 * value / total)));
+  return cell;
+}
+
+function estimateReading(estimate: QuotaEstimate) {
+  const period = windowLabel(estimate.minutes);
+  const value = estimate.relative ? '平均剩余'
+    : '剩余 ' + amount(estimate.remaining, estimate.unit) + ' / ' + amount(estimate.limit, estimate.unit);
+  const label = [period, estimate.lane, estimate.accounts + ' 个启用账号有读数'].filter(Boolean).join(' · ');
+  return row(hint(label + ' · ' + value), proportion(label + ' 剩余占比', estimate.remaining, estimate.limit));
+}
+
+function quotaAccountStatus(account: QuotaAccount, now: number) {
+  const checkin = account.checkin;
+  const resets = account.resets;
+  const items = [account.enabled ? '已启用' : '已停用', account.signInStatus === 'expired' ? '登录失效' : undefined,
+    checkin?.enabled ? (checkin.checkedInToday ? '今日已签到' : '今日待签到') : undefined,
+    checkin?.enabled && checkin.streakDays ? '连续签到 ' + checkin.streakDays + ' 天' : undefined];
+  if (resets) {
+    const label = !resets.byWindow && resets.team !== undefined ? '团队重置卡' : '重置卡';
+    const expiry = nearestResetExpiry(resets);
+    items.push(label + ' ' + resets.count + ' 张');
+    if (resets.byWindow) for (const choice of resetChoices(account)) {
+      if (choice.count !== undefined) items.push(choice.shortLabel + ' ×' + choice.count);
+    }
+    if (expiry) items.push((Date.parse(expiry) <= now ? '最近到期时间已过 ' : '最近到期 ') + timestamp(expiry));
+    else if (resets.count > 0) items.push('未提供到期时间');
+    if (account.providerId === 'codex' || resets.autoSpendExpiring) {
+      items.push('临期自动用' + (resets.autoSpendExpiring ? '已开启' : '已关闭'));
     }
   }
-  figure.append(hint(label + ' · 0–' + max + ' ' + unit), canvas,
-    row(el('small', 'tabular', timestamp(first.at)), el('small', 'tabular', timestamp(last.at))));
-  return figure;
+  return hint(items.filter(Boolean).join(' · '));
 }
 
 function windowLine(window: QuotaWindow, now: number) {
@@ -188,12 +282,15 @@ function mount(panel: HTMLElement) {
   let date: string | undefined;
   let windowSelection: WindowSelection | undefined;
   let windowData: State<{ capturedAt: string; quotaUsage: QuotaUsage }> = {};
-  let bucketIndex: number | undefined;
+  let accountFilter: AccountFilter = 'enabled';
+  let providerFilter = '';
+  let autoRefresh: ReturnType<typeof setInterval> | undefined;
 
   const drawTabs = () => tabs.replaceChildren(choices('额度分析视图', { subscriptions: '订阅额度', usage: '用量账单' },
     mode, next => {
       if (mode === next) return;
       mode = next;
+      syncRefreshTimer();
       render('额度分析视图' + next);
       refresh();
     }));
@@ -245,6 +342,15 @@ function mount(panel: HTMLElement) {
     }
   }
 
+  function syncRefreshTimer() {
+    const active = !panel.hidden && mode === 'subscriptions' && !windowSelection && !document.hidden;
+    if (active && autoRefresh === undefined) autoRefresh = setInterval(refresh, 60_000);
+    if (!active && autoRefresh !== undefined) {
+      clearInterval(autoRefresh);
+      autoRefresh = undefined;
+    }
+  }
+
   function disclosure(key: string, title: Node, fill: () => Node[]) {
     const detail = el('details', 'quota-detail');
     const summary = el('summary');
@@ -274,10 +380,12 @@ function mount(panel: HTMLElement) {
 
   function renderSubscriptions(parent: HTMLElement, now: number) {
     const { value } = subscriptions;
-    if (subscriptions.request || subscriptions.error || value) parent.append(stateLine(subscriptions, '订阅读数'));
+    parent.append(choices('订阅组窗口', kinds, kind, next => { kind = next; render(); }));
+    const scope = hasAccounts ? '已启用账号的订阅读数' : '订阅读数 · 官方接口未提供启用状态';
+    parent.append(stateLine(subscriptions, scope));
     if (!value) return;
     if (!value.subscriptions.historyAvailable) parent.append(hint('历史暂不可用，当前额度仍可查看', true));
-    if (!value.subscriptions.groups.length) parent.append(hint('本机暂无订阅额度'));
+    if (!value.subscriptions.groups.length) parent.append(hint(hasAccounts ? '已启用账号暂无可核对的订阅读数' : '本机暂无订阅额度'));
     for (const group of value.subscriptions.groups) {
       const readings = group.accounts.map(account => ({ account, window: account.windows.find(item => item.kind === kind) }));
       const forecasts = readings.map(({ window }) => group.comparable && window ? forecastSubscription(window, now) : undefined);
@@ -289,7 +397,8 @@ function mount(panel: HTMLElement) {
         ? ' · 组 ' + group.id.slice(-4) : '');
       const block = card(title, hint(covered + ' / ' + readings.length + ' 个订阅账号可预测'));
       if (group.comparable && covered > 0 && covered === readings.length) {
-        block.append(plot('预计可用账号数', points, readings.length, '个', forecasts.flatMap(item => item?.resetAt ?? []), true));
+        block.append(plot('预计可用账号数', points, { key: group.id + '-' + kind, max: readings.length, unit: '个账号',
+          resets: forecasts.flatMap(item => item?.resetAt ?? []), forecast: true }));
         if (projection.outage) block.append(hint('预计整组额度断档 ' + timestamp(projection.outage.startsAt) +
           ' 至 ' + timestamp(projection.outage.endsAt), true));
       } else block.append(hint(group.comparable ? '有效读数或历史不足，整组趋势待更新'
@@ -306,7 +415,7 @@ function mount(panel: HTMLElement) {
           const points = actualHistory(window);
           const read = window.readAt === undefined ? '上次读取时间未知' : '上次读取 ' + timestamp(window.readAt);
           return [hint(read + (window.resetsAt === undefined ? '' : ' · 重置 ' + timestamp(window.resetsAt))),
-            plot('历史剩余额度', points, 100, '%'),
+            plot('历史剩余额度', points, { key: 'history-' + group.id + '-' + account.id + '-' + kind, max: 100, unit: '%' }),
             ...(points.length ? [table('账号历史读数', ['时间', '剩余额度'],
               points.slice().reverse().map(point => [timestamp(point.at), percent(point.value)]))] : [])];
         }));
@@ -320,13 +429,18 @@ function mount(panel: HTMLElement) {
     const { accountPin, windowIndex, windowName } = windowSelection;
     const account = accounts.value?.quotas.find(item => item.accountPin === accountPin);
     const window = account?.windows[windowIndex];
-    const back = button('返回账号', 'quota-back', () => { windowSelection = undefined; render('window-' + accountPin + '-' + windowIndex); });
+    const back = button('返回账号', 'quota-back', () => {
+      windowSelection = undefined;
+      syncRefreshTimer();
+      render('window-' + accountPin + '-' + windowIndex);
+    });
     parent.append(row(back));
     if (!account || !window || window.name !== windowName) {
       parent.append(hint('额度窗口已更新，请返回账号重新选择', true));
       return;
     }
-    parent.append(card(account.displayLabel + ' · ' + [window.name, window.lane].filter(Boolean).join(' · '), ...windowSummary(window, now)));
+    parent.append(card(account.displayLabel + ' · ' + [window.name, window.lane].filter(Boolean).join(' · '),
+      ...windowSummary(window, now), quotaAccountStatus(account, now)));
     if (!accounts.value?.quotaHistorySupported) {
       parent.append(hint('当前配置只提供额度读数'));
       return;
@@ -335,22 +449,17 @@ function mount(panel: HTMLElement) {
     if (!value || windowData.request || windowData.error) parent.append(stateLine(windowData, '请求明细'));
     if (!value) return;
     const data = value.quotaUsage;
-    const index = Math.min(bucketIndex ?? data.buckets.length - 1, data.buckets.length - 1);
-    const bucket = data.buckets[index];
-    const move = (offset: number) => { bucketIndex = index + offset; render(); };
-    const prev = button('上一时段', 'quota-window-prev', () => move(-1));
-    const next = button('下一时段', 'quota-window-next', () => move(1));
-    prev.disabled = index <= 0;
-    next.disabled = index >= data.buckets.length - 1;
+    const points = data.buckets.map(entry => ({ at: Date.parse(entry.startsAt), value: entry.calls }));
     parent.append(card('请求趋势',
       hint((data.scope === 'window' ? '当前额度窗口' : '近 24 小时') + ' · ' + timestamp(data.startsAt) +
         ' 至 ' + timestamp(data.endsAt) + ' · 请求 ' + number.format(data.calls) + ' 次'),
       ...(data.partial ? [hint('图表覆盖已读到的近期记录', true)] : []),
-      plot('每 ' + windowLabel(data.bucketMinutes) + ' 请求数', data.buckets.map(entry => ({ at: Date.parse(entry.startsAt), value: entry.calls })),
-        Math.max(1, ...data.buckets.map(entry => entry.calls)), '次'),
-      ...(bucket ? [row(prev, el('span', 'tabular', timestamp(bucket.startsAt) + ' · ' + number.format(bucket.calls) + ' 次'), next)] : [])),
+      plot('每 ' + windowLabel(data.bucketMinutes) + ' 请求数', points, {
+        key: 'request-' + accountPin + '-' + windowIndex, max: Math.max(1, ...points.map(point => point.value)), unit: '次',
+        timeRange: index => timestamp(data.buckets[index]!.startsAt) + '–' + timestamp(data.buckets[index]!.endsAt),
+      })),
       card('按项目分布', data.projects.length ? table('项目分布', ['项目', '请求数', '占比'], data.projects.map(project =>
-        [project.name, number.format(project.calls), data.calls ? percent(100 * project.calls / data.calls) : '—'])) : hint('这个时段暂无请求记录')),
+        [project.name, number.format(project.calls), proportion(project.name + ' 请求占比', project.calls, data.calls)])) : hint('这个时段暂无请求记录')),
       card('最近使用', data.recent.length ? table('最近请求', ['时间', '项目', 'Agent', '模型'], data.recent.map(entry =>
         [timestamp(entry.occurredAt), entry.project || '未归因项目', entry.agent, entry.model])) : hint('这个时段暂无使用记录')));
   }
@@ -360,47 +469,73 @@ function mount(panel: HTMLElement) {
     parent.append(stateLine(accounts, '模型家族与账号'));
     if (!accounts.value) return;
     if (windowSelection) return renderWindow(parent, now);
-    const families = quotaFamilies(accounts.value.quotas);
+    const all = accounts.value.quotas.filter(hasQuotaAccountData);
+    const summary = quotaAccountSummary(all);
+    const activeSummary = quotaAccountSummary(all.filter(account => account.enabled));
+    const pool = accounts.value.quotas;
+    const provider = el('select', 'quota-provider');
+    provider.setAttribute('aria-label', '供应商');
+    provider.dataset.quotaFocus = 'quota-provider';
+    provider.append(new Option('全部供应商', ''));
+    for (const [id, name] of summary.providers) provider.append(new Option(name, id));
+    if (providerFilter && !summary.providers.some(([id]) => id === providerFilter)) providerFilter = '';
+    provider.value = providerFilter;
+    provider.addEventListener('change', () => { providerFilter = provider.value; render(); });
+
+    parent.append(card('账号概览', stats([
+      ['号池已启用', pool.filter(account => account.enabled).length + ' / ' + pool.length],
+      ['需关注', String(summary.alerts)], ['启用账号重置卡', String(activeSummary.totalResets)],
+      ['启用账号今日签到', activeSummary.checkinEnabled ? activeSummary.checkedIn + ' / ' + activeSummary.checkinEnabled : '—'],
+    ]), row(choices('账号范围', accountFilters, accountFilter, next => { accountFilter = next; render(); }), provider)));
+
+    const families = quotaFamilies(all);
+    const activeFamilies = quotaFamilies(all.filter(quotaAccountActive));
     const subscriptionData = subscriptions.value?.subscriptions;
-    if (!families.length) parent.append(hint('本机暂无账号额度'));
+    let shownFamilies = 0;
     for (const family of families) {
+      const displayed = family.accounts.filter(account => (!providerFilter || account.providerId === providerFilter) &&
+        (accountFilter === 'all' || (accountFilter === 'enabled' ? account.enabled : quotaNeedsAttention(account))));
+      if (!displayed.length) continue;
+      shownFamilies++;
+      const enabled = family.accounts.filter(account => account.enabled).length;
       const estimates = familyEstimates(family.accounts, now);
-      parent.append(disclosure('family-' + family.key, row(el('strong', '', family.name),
-        el('span', 'tabular', family.accounts.length + ' 个账号' + (estimates[0] ? ' · ' +
-          windowLabel(estimates[0].minutes) + ' · 剩余 ' + (estimates[0].relative
-            ? percent(100 * estimates[0].remaining / estimates[0].limit)
-            : amount(estimates[0].remaining, estimates[0].unit)) : ''))), () => {
+      const title = el('div', 'quota-family-summary');
+      title.append(row(el('strong', '', family.name), el('span', 'tabular', '已启用 ' + enabled + ' / ' + family.accounts.length + ' 个账号')));
+      if (estimates.length) title.append(...estimates.map(estimateReading));
+      else title.append(hint('暂无启用账号可比较的当前窗口读数'));
+      parent.append(disclosure('family-' + family.key, title, () => {
         const info = el('div', 'quota-detail-body');
-        for (const estimate of estimates) {
-          const scope = [windowLabel(estimate.minutes), estimate.lane, estimate.accounts + ' 个账号'].filter(Boolean).join(' · ');
-          info.append(hint(scope + ' · ' + (estimate.relative ? '平均剩余 ' + percent(100 * estimate.remaining / estimate.limit)
-            : '剩余 ' + amount(estimate.remaining, estimate.unit) + ' / ' + amount(estimate.limit, estimate.unit))));
+        const activeFamily = activeFamilies.find(candidate => candidate.key === family.key);
+        const groups = activeFamily && subscriptionData?.historyAvailable
+          ? familySubscriptions(activeFamily, activeFamilies, subscriptionData) : [];
+        const forecasts = el('div', 'quota-family-forecasts');
+        for (const period of Object.keys(kinds) as SubscriptionKind[]) {
+          const name = period === '5h' ? '5 小时额度预测' : '周额度预测';
+          const { points, resets, covered, total } = forecastFamilyQuota(groups, period, now);
+          const area = el('section', 'quota-family-forecast');
+          area.append(el('h3', '', name));
+          if (total) area.append(hint(covered + ' / ' + total + ' 个已启用订阅账号可预测'));
+          const first = points[0];
+          if (first) {
+            area.append(plot('预计平均剩余 ' + percent(first.value), points, {
+              key: family.key + '-' + period, max: 100, unit: '%', resets, forecast: true,
+            }));
+            if (resets[0] !== undefined) area.append(hint('最早重置 ' + timestamp(resets[0])));
+          } else area.append(hint('此窗口有效读数或历史不足'));
+          forecasts.append(area);
         }
-        const forecast = subscriptionData?.historyAvailable
-          ? forecastFamilyQuota(familySubscriptions(family, families, subscriptionData), kind, now) : undefined;
-        const first = forecast?.points[0];
-        if (forecast?.total) info.append(hint(kinds[kind] + ' · ' + forecast.covered + ' / ' + forecast.total + ' 个订阅账号可预测'));
-        if (forecast && first) {
-          info.append(plot('预计平均剩余 ' + percent(first.value), forecast.points, 100, '%', forecast.resets, true));
-          if (forecast.resets[0] !== undefined) info.append(hint('最早重置 ' + timestamp(forecast.resets[0])));
-        } else info.append(hint('暂无可归入家族的有效历史用于预测'));
-        for (const account of family.accounts) {
+        info.append(forecasts);
+        for (const account of displayed) {
           const identity = account.displayLabel || '身份未提供';
-          const resets = account.resets;
-          const expiry = resets && nearestResetExpiry(resets);
-          const state = [account.providerName, account.planName, account.enabled ? undefined : '已停用',
-            account.signInStatus === 'expired' ? '登录失效' : undefined,
-            account.checkin?.enabled ? (account.checkin.checkedInToday ? '今日已签到' : '今日待签到') : undefined,
-            resets ? '重置卡 ' + resets.count + ' 张' : undefined,
-            expiry ? '最近到期 ' + timestamp(expiry) : undefined].filter(Boolean).join(' · ');
           const accountSection = el('section', 'quota-account');
-          accountSection.append(el('strong', '', identity), hint(state));
+          accountSection.append(el('strong', '', identity), hint([account.providerName, account.planName].filter(Boolean).join(' · ')),
+            quotaAccountStatus(account, now));
           if (!account.windows.length) accountSection.append(hint('暂无额度窗口'));
           account.windows.forEach((window, index) => {
             const picker = button(windowLine(window, now), 'window-' + account.accountPin + '-' + index, () => {
               windowSelection = { accountPin: account.accountPin, windowIndex: index, windowName: window.name };
-              bucketIndex = undefined;
               windowData = {};
+              syncRefreshTimer();
               render('quota-back');
               content.scrollIntoView({ block: 'start' });
               readWindow();
@@ -413,6 +548,7 @@ function mount(panel: HTMLElement) {
         return [info];
       }));
     }
+    if (!shownFamilies) parent.append(hint('当前筛选下暂无额度账号'));
   }
 
   function dayValue(day: UsageDay) {
@@ -444,6 +580,12 @@ function mount(panel: HTMLElement) {
       pick.append(bar, el('small', '', day.date.slice(8)));
       bars.append(pick);
     }
+    const chosen = days.find(day => day.date === selected);
+    if (chosen) {
+      const selectedReading = hint('已选 ' + chosen.date + ' · ' + valueLabel(dayValue(chosen)));
+      selectedReading.setAttribute('aria-live', 'polite');
+      block.append(selectedReading);
+    }
     block.append(bars, hint(values.length ? '日峰值 ' + valueLabel(peak) +
       ' · 日均 ' + valueLabel(values.reduce((total, value) => total + value, 0) / values.length) : '该指标暂无有效读数'),
     disclosure('usage-days-table', el('span', '', '每日明细'), () => [
@@ -461,7 +603,7 @@ function mount(panel: HTMLElement) {
     return card(title + (useCost ? '消耗排行' : ' Token 排行'), rows.length ? table(title + '消耗排行',
       [title, '请求数', 'Token', '费用', '占比'], rows.map((item, i) =>
         [String(i + 1) + '. ' + item.name, number.format(item.calls), number.format(item.tokens), costLabel(completeCost(item)),
-          total ? percent(100 * metricValue(item) / total) : '—'])) : hint('暂无消耗记录'));
+          proportion(item.name + ' 消耗占比', metricValue(item), total)])) : hint('暂无消耗记录'));
   }
 
   function renderUsage(parent: HTMLElement) {
@@ -496,7 +638,6 @@ function mount(panel: HTMLElement) {
     if (mode === 'usage') renderUsage(body);
     else {
       const now = Date.now();
-      body.append(choices('订阅窗口', kinds, kind, next => { kind = next; render(); }));
       renderAccounts(body, now);
       if (!windowSelection) renderSubscriptions(body, now);
     }
@@ -511,9 +652,12 @@ function mount(panel: HTMLElement) {
   refreshButton.addEventListener('click', refresh);
   document.addEventListener('magpie-view-changed', event => {
     if ((event as CustomEvent<string>).detail === 'quota-analysis') { render(); refresh(); }
+    syncRefreshTimer();
   });
+  document.addEventListener('visibilitychange', syncRefreshTimer);
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   if (!panel.hidden) { render(); refresh(); }
+  syncRefreshTimer();
 }
 
 const panel = document.querySelector<HTMLElement>('[data-panel="quota-analysis"]');

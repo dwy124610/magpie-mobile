@@ -2231,3 +2231,30 @@ body[data-view="chat"] #chat-tab { display: none; }
   body:has([data-quota-accounts="true"]) .nav { flex-wrap: wrap; }
   body:has([data-quota-accounts="true"]) .nav-item { flex-basis: 29%; }
 }
+
+.quota-plot canvas { cursor: crosshair; }
+.quota-point { font-size: 12px; color: var(--text-secondary); text-align: center; }
+.quota-family-summary {
+  display: inline-grid;
+  gap: 4px;
+  width: calc(100% - 20px);
+  vertical-align: middle;
+}
+.quota-detail summary .quota-family-summary .quota-row { display: flex; width: 100%; }
+.quota-family-forecasts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px;
+}
+.quota-family-forecast {
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  padding: 8px;
+}
+.quota-family-forecast h3 { margin: 0 0 5px; font-size: 13px; }
+.quota-proportion { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.quota-meter-track { width: 54px; height: 8px; }
+.quota-meter-track::-webkit-meter-bar { background: var(--bg-hover); border: 0; }
+.quota-meter-track::-webkit-meter-optimum-value { background: var(--accent); }
+.quota-provider { max-width: 100%; }
