@@ -1,3 +1,4 @@
+import { quotaPointIndex } from '@magpie-mobile/protocol';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
@@ -41,8 +42,7 @@ export function QuotaForecastChart({ points, resets = [], max, unit, actual, tes
           if (!width) return;
           const offset = Math.max(0, Math.min(1, (event.nativeEvent.locationX / width * 320 - 5) / 310));
           const at = start + offset * (end - start);
-          const next = points.findIndex(point => point.at > at);
-          select(next < 0 ? points.length - 1 : Math.max(0, next - 1));
+          select(quotaPointIndex(points, at));
         }}>
         <View pointerEvents="none">
           <Svg width="100%" height={96} viewBox="0 0 320 96" preserveAspectRatio="none">

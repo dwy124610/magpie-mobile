@@ -1,10 +1,10 @@
-import { botModelIdSchema, snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
+import { botModelIdSchema, quotaAccountActive, snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
 import type { ActionParams, BotModel, MagpieStateSnapshot, QuotaUsage, RpcResult } from '@magpie-mobile/protocol';
 import type { BotHost, MagpieHost } from '../hostContract';
 import { HostError } from '../hostContract';
 import type { HostOptions } from './access';
 import { readAccounts, readJSON, requestJSON } from './access';
-import { Accounts, cachedAccounts, collectQuotas } from './collectAccounts';
+import { Accounts, accountForQuotaCard, cachedAccounts, collectQuotas } from './collectAccounts';
 import { requiredArray, row, str } from './collectSafe';
 import type { Row } from './collectSafe';
 import { collectAgents, collectGroups, collectPresets, collectProfiles, collectSessions, collectTemplates, desktopCache, unavailableTemplates } from './collectState';
@@ -14,6 +14,7 @@ import { UsageReader } from './usage';
 import { createInspectionHandoff } from '../inspectionHandoff';
 import { NativeUsageReader } from './nativeUsage';
 import { readQuotaUsage } from './quotaUsage';
+import type { SubscriptionFilter } from './subscriptions';
 
 const templateTtlMs = 60_000;
 type GroupTemplates = MagpieStateSnapshot['groupTemplates'];
@@ -26,6 +27,7 @@ type CollectorReads = {
   quotaUsage(params: ActionParams<'quota.usage'>): Promise<RpcResult>;
   readUsage(): Promise<MagpieStateSnapshot['usage']>;
   desktopQuotas(version: string | undefined): Promise<{ quotas: Quotas; quotaHistorySupported: boolean }>;
+  desktopSubscriptionFilter(version: string | undefined): Promise<SubscriptionFilter>;
   desktopQuotaUsage(params: ActionParams<'quota.usage'>): Promise<QuotaUsage>;
 };
 
@@ -39,6 +41,7 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
   let lastAccounts: Accounts | undefined;
   let quotaSample: (QuotaSample & { trace: unknown }) | undefined;
   let desktopSample: QuotaSample | undefined;
+  let desktopLoading: Promise<QuotaSample> | undefined;
   let traceRequest: Promise<unknown> | undefined;
   let templateSample: { until: number; value: GroupTemplates } | undefined;
   let templateRequest: Promise<GroupTemplates> | undefined;
@@ -118,6 +121,13 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
     return { ...loaded, settings, quotas };
   }
 
+  function readDesktopSample(version: string | undefined) {
+    return desktopLoading ??= loadQuotas(version, new Date()).then(({ accounts, settings, quotas }) => {
+      desktopSample = { accounts, settings, quotas };
+      return desktopSample;
+    }).finally(() => { desktopLoading = undefined; });
+  }
+
   function readUsageTotals(now: Date) {
     return restricted ? usage.read(now).then(usage => ({ usage, sessions: undefined })) : nativeUsage.read();
   }
@@ -134,9 +144,18 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
   return {
     async readUsage() { return (await readUsageTotals(new Date())).usage; },
     async desktopQuotas(version) {
-      const { accounts, settings, quotas } = await loadQuotas(version, new Date());
-      desktopSample = { accounts, settings, quotas };
+      const { quotas } = await readDesktopSample(version);
       return { quotas, quotaHistorySupported: !restricted };
+    },
+    async desktopSubscriptionFilter(version) {
+      const { accounts, quotas } = await readDesktopSample(version);
+      const eligible = new Set(quotas.filter(quotaAccountActive).map(account => account.accountPin));
+      return ({ provider, user, kind, from }) => {
+        const identity = user?.trim();
+        if (!identity || from || (kind !== 'subscription' && kind !== 'plan')) return false;
+        const match = accountForQuotaCard(accounts, provider, identity, kind);
+        return match !== undefined && eligible.has(match.opaquePin);
+      };
     },
     async desktopQuotaUsage(params) {
       const { account, window, sample } = quotaWindow(desktopSample, params);

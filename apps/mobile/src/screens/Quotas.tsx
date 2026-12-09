@@ -1,4 +1,4 @@
-import type { MagpieStateSnapshot, UsageDay, QuotaAccount, UsagePeriod } from '@magpie-mobile/protocol';
+import type { MagpieStateSnapshot, UsageDay, QuotaAccount, UsagePeriod, ResetChoice } from '@magpie-mobile/protocol';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FlatList, ScrollView, StyleSheet, Switch, View } from 'react-native';
@@ -10,11 +10,12 @@ import type { ScreenProps } from '../screenProps';
 import { BadgePill, Button, Card, Chip, Label, Section, Segmented, Sheet, StatTile, usePalette } from '../ui';
 import { formatAccountIdentity, shortModelName } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
-import { completeCost, costLabel, nearestResetExpiry, quotaTone, resetCountdown, toggleUsageDate, usageDetails } from '@magpie-mobile/protocol';
+import {
+  completeCost, costLabel, hasQuotaAccountData, nearestResetExpiry, primaryWindowUsage, quotaAccountSummary,
+  quotaNeedsAttention, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails,
+} from '@magpie-mobile/protocol';
 import { compactCount, dateTimeLabel, useScreenAction } from './screenHelpers';
 import { QuotaDrilldown } from './QuotaDrilldown';
-import { resetChoices } from './quotaUsage';
-import type { ResetChoice } from './quotaUsage';
 
 const quotaTabs = ['订阅配额', '用量账单'] as const;
 const periods: Record<UsagePeriod, string> = { today: '今日', '7d': '近 7 天', '30d': '近 30 天' };
@@ -32,13 +33,6 @@ function quotaDisplayName(quota: QuotaAccount) {
   return id.secondary ? `${id.primary} (${id.secondary})` : id.primary;
 }
 
-function primaryWindowUsage(quota: QuotaAccount): { used: number; name: string } | undefined {
-  const candidates = quota.windows.filter(w => w.usedPercent !== undefined && !w.aside);
-  const pool = candidates.length ? candidates : quota.windows.filter(w => w.usedPercent !== undefined);
-  if (!pool.length) return undefined;
-  const peak = pool.reduce((best, cur) => (cur.usedPercent! > best.usedPercent! ? cur : best), pool[0]!);
-  return { used: peak.usedPercent!, name: peak.name || '额度' };
-}
 
 function Countdown({ until }: { until: string }) {
   const label = useClockValue(now => resetCountdown(until, now));
@@ -130,33 +124,10 @@ function QuotaList({ quotas, pending, allowedProvider, onAutoSpend, onOpenReset,
 }) {
   const [filter, setFilter] = useState<'all' | 'alert' | string>('all');
 
-  const stats = useMemo(() => {
-    let alerts = 0;
-    let totalResets = 0;
-    let checkinEnabled = 0;
-    let checkedIn = 0;
-    const providers = new Map<string, string>();
-    for (const q of quotas) {
-      providers.set(q.providerId, q.providerName || q.providerId);
-      const peak = primaryWindowUsage(q);
-      if (q.signInStatus === 'expired' || (peak && peak.used >= 80)) alerts++;
-      totalResets += q.resets?.count ?? 0;
-      if (q.checkin?.enabled) {
-        checkinEnabled++;
-        if (q.checkin.checkedInToday) checkedIn++;
-      }
-    }
-    return { alerts, totalResets, checkinEnabled, checkedIn, providers: [...providers] };
-  }, [quotas]);
-
+  const stats = useMemo(() => quotaAccountSummary(quotas), [quotas]);
   const filtered = useMemo(() => {
     if (filter === 'all') return quotas;
-    if (filter === 'alert') {
-      return quotas.filter(q => {
-        const peak = primaryWindowUsage(q);
-        return q.signInStatus === 'expired' || !q.enabled || (peak !== undefined && peak.used >= 80);
-      });
-    }
+    if (filter === 'alert') return quotas.filter(quotaNeedsAttention);
     return quotas.filter(q => q.providerId === filter);
   }, [quotas, filter]);
 
@@ -471,7 +442,7 @@ function QuotasScreen({ snapshot, run, quotaFocus, onQuotaNestedChange, companio
   }, [execute]);
   const { allowedProvider } = snapshot;
   const quotas = useMemo(() => snapshot.quotas.filter(quota => quotaFocus ? quota.accountPin === quotaFocus :
-    quota.kind === 'account' || quota.planName || quota.windows.length || quota.checkin || quota.resets), [snapshot.quotas, quotaFocus]);
+    hasQuotaAccountData(quota)), [snapshot.quotas, quotaFocus]);
   const canCheckIn = !allowedProvider && quotas.some(quota => quota.enabled && quota.signInStatus === 'ok' && quota.checkin?.enabled && !quota.checkin.checkedInToday);
   const refreshTargets = [...new Map([...snapshot.providers, ...quotas]
     .filter(({ providerId }) => !allowedProvider || providerId === allowedProvider)

@@ -442,7 +442,9 @@ test('desktop quota analysis reads through the page session and keeps the editio
   const at = new Date().toISOString();
   const quota = { providerId: 'openai', providerName: 'OpenAI', accountPin: 'opaque-account-pin',
     kind: 'account' as const, displayLabel: 'Work seat', accountHint: 'private@example.invalid', enabled: true,
-    signInStatus: 'ok' as const, windows: [{ name: 'Weekly', resetsAt: at, usedPercent: 40 }] };
+    signInStatus: 'ok' as const, windows: [{ name: 'Weekly', resetsAt: at, usedPercent: 40 }],
+    resets: { count: 1, byWindow: true, autoSpendExpiring: false,
+      cards: [{ id: 'fixture-private-reset-id', window: 'week', expiresAt: at }] } };
   const page = serveBindingPage(port, bridge, 'fixture-quota-session', undefined, undefined, {
     async subscriptions() {
       quotaReads++;
@@ -482,6 +484,8 @@ test('desktop quota analysis reads through the page session and keeps the editio
     expect(usageReads).toBe(1);
     const account = await fetch(endpoint + 'accounts', { headers }).then(response => response.json());
     expect(account).toMatchObject({ quotas: [{ accountPin: quota.accountPin, displayLabel: 'Work seat' }], quotaHistorySupported: true });
+    expect(account).toMatchObject({ quotas: [{ resets: { nearestExpiresAt: at, cards: [{ window: 'week', expiresAt: at }] } }] });
+    expect(JSON.stringify(account)).not.toContain('fixture-private-reset-id');
     expect(JSON.stringify(account)).not.toContain('private@example.invalid');
     expect((await fetch(endpoint + 'window-usage?windowIndex=', { headers })).status).toBe(400);
     expect(windowReads).toBe(0);

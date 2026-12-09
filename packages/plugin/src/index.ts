@@ -75,13 +75,14 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
       webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
     const host = createMagpieHost(hostOptions);
     let subscriptionSource: { origin: string; read: ReturnType<typeof createSubscriptionReader> } | undefined;
-    const subscriptions = async () => {
+    const subscriptionReader = () => {
       const origin = gatewayOrigin();
       if (subscriptionSource?.origin !== origin) {
         subscriptionSource = { origin, read: createSubscriptionReader(origin, disk.current.exchangeKey, allowedProvider) };
       }
-      return subscriptionSource.read();
+      return subscriptionSource.read;
     };
+    const subscriptions = () => subscriptionReader()();
     const pushEndpoint = process.env.MAGPIE_MOBILE_QUOTA_PUSH_URL;
     const modelTracePushEndpoint = options.modelTracePushUrl?.trim() || pushEndpoint;
     const push = pushEndpoint ? new SubscriptionPush(join(configDir, 'mobile-quota-push.json'), disk.current.macId, pushEndpoint,
@@ -114,7 +115,11 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
       iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
       tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
     }, relaySetup, {
-      subscriptions, usage: host.readUsage, accounts: () => host.desktopQuotas(gateway().version),
+      async subscriptions() {
+        const include = await host.desktopSubscriptionFilter(gateway().version);
+        return subscriptionReader()(include);
+      },
+      usage: host.readUsage, accounts: () => host.desktopQuotas(gateway().version),
       windowUsage: allowedProvider ? undefined : host.desktopQuotaUsage,
     });
     let stopping: Promise<void> | undefined;

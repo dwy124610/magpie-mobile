@@ -230,15 +230,19 @@ function readCheckin(account: HostAccount, cache: Row, settings: Row, pluginId: 
     streakDays: count(entry.streak), lastMessage: checkinMessages.get(outcome) };
 }
 
+export function accountForQuotaCard(accounts: Accounts, provider: string, user: string, kind: string) {
+  const account = accounts.identify(provider, user, kind === 'subscription' ? 'account' : 'key');
+  // Some plans stand in for a subscription, but a named user must match it.
+  return account ?? (kind === 'plan' && user ? accounts.identify(provider, user, 'account') : undefined);
+}
+
 export function collectQuotas(options: HostOptions, accounts: Accounts, cards: unknown[], settings: Row, logins: unknown, checkins: Row, cache: Row, now: Date): Quota[] {
   const cardsByPin = new Map<string, Row[]>();
   for (const value of cards) {
     const card = row(value);
     if (card.from || !['subscription', 'plan', 'balance'].includes(str(card.kind))) continue;
     const provider = str(card.provider);
-    const account = accounts.identify(provider, str(card.user), card.kind === 'subscription' ? 'account' : 'key');
-    // Some plans stand in for a subscription, but a named user must match it.
-    const matched = account ?? (card.kind === 'plan' && card.user ? accounts.identify(provider, str(card.user), 'account') : undefined);
+    const matched = accountForQuotaCard(accounts, provider, str(card.user), str(card.kind));
     if (!matched) continue;
     const list = cardsByPin.get(matched.pin) ?? [];
     list.push(card);

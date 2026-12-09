@@ -26,7 +26,8 @@ export async function quotaAnalysisResponse(path: URL, readers: QuotaAnalysisRea
         const { quotas, quotaHistorySupported } = await readers.accounts();
         return json({ capturedAt, quotaHistorySupported, quotas: accountRows.parse(quotas.map(quota => ({
           ...quota, weight: undefined, accountHint: undefined,
-          resets: quota.resets && { ...quota.resets, nearestExpiresAt: nearestResetExpiry(quota.resets), cards: undefined },
+          resets: quota.resets && { ...quota.resets, nearestExpiresAt: nearestResetExpiry(quota.resets),
+            cards: quota.resets.cards?.map(({ window, expiresAt }) => ({ window, expiresAt })) },
         }))) });
       }
       case '/api/quota-analysis/window-usage': {

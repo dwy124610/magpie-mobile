@@ -9,6 +9,7 @@ import { defaultBotConfig } from '../bot/store';
 import { opaquePin } from './access';
 import type { HostOptions } from './access';
 import { createCollector } from './collector';
+import { createSubscriptionReader } from './subscriptions';
 import { createMagpieHost } from './index';
 
 const command = 'commandcode-plan';
@@ -396,4 +397,37 @@ test('desktop reads and validates account windows without a phone snapshot', () 
   expect(usage).toMatchObject({ calls: 1, partial: false, scope: 'window',
     projects: [{ name: '未归因项目', calls: 1 }] });
   noPrivateValues(usage);
+}));
+
+test('desktop forecasts admit only matching enabled, signed-in local accounts and follow a changed checkbox', () => isolated(async ({ options, respond }) => {
+  const other = 'off@example.invalid', unknown = 'unknown@example.invalid';
+  const seat = (user: string, id: string, on: boolean, provider = command) =>
+    ({ provider, id, pin: `${provider}/${id}`, user, label: user, kind: 'account', on, models: ['small'] });
+  const configured = (first: boolean, second: boolean) => [
+    seat(commandUser, commandPin.split('/')[1]!, first), seat(other, 'bbbb121212121212', second),
+    seat(codexUser, codexPin.split('/')[1]!, true, 'codex'),
+  ];
+  const card = (user: string, remaining: number, provider = command) =>
+    ({ provider, user, kind: 'subscription', plan: 'Plan', readAt: at,
+      windows: [{ name: '5h', used: 100 - remaining, remaining, resetsAt: until }] });
+  respond('/v1/magpie/accounts?models=1', { data: configured(true, false) });
+  respond('/v1/magpie/quotas?kept=1', { data: [
+    card(commandUser.toUpperCase(), 12), card(other, 99), card(unknown, 100), card(codexUser, 80, 'codex'),
+    { ...card(commandUser, 90), from: 'another-host' },
+  ] });
+  respond('/v1/magpie/quotas/history?days=7', { data: [] });
+  const collector = createCollector(options);
+  const read = createSubscriptionReader(options.gatewayUrl, options.pinSalt);
+  const all = await read();
+  expect(all.groups.find(group => group.provider === command)?.accounts).toHaveLength(3);
+  const filtered = await read(await collector.desktopSubscriptionFilter(mac.magpieVersion));
+  expect(filtered.groups).toHaveLength(1);
+  expect(filtered.groups[0]).toMatchObject({ provider: command, comparable: true, accounts: [{ windows: [{ left: 12 }, { kind: 'week' }] }] });
+  expect(filtered.groups[0]?.accounts).toHaveLength(1);
+
+  respond('/v1/magpie/accounts?models=1', { data: configured(false, true) });
+  const selected = await read(await collector.desktopSubscriptionFilter(mac.magpieVersion));
+  expect(selected.groups[0]?.accounts).toHaveLength(1);
+  expect(selected.groups[0]?.accounts[0]?.windows[0]?.left).toBe(99);
+  expect(await read()).toEqual(all);
 }));
