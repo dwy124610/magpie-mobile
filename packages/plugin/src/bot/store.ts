@@ -146,7 +146,7 @@ export class BotStore {
   }
   cursor(data: Readonly<BotData> = this.data): BotCursor {
     const unread = data.messages.filter(message => message.role === 'system_alert' && botReadOrder(message) > data.readThrough &&
-      message.card?.cardType === 'alert' && message.card.status === 'active');
+      message.card?.cardType === 'alert' && message.card.status === 'active' && message.card.severity !== 'info');
     const top = unread.filter(message => message.card?.cardType === 'alert' && message.card.severity !== 'info')
       .sort((a, b) => botReadOrder(b) - botReadOrder(a))[0];
     const latestUnreadAlert = data.config.enabled && top?.card?.cardType === 'alert' && top.card.severity !== 'info'

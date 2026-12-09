@@ -78,6 +78,13 @@ export type TransportKind = z.infer<typeof transportKindSchema>;
 export type TransportQuota = z.infer<typeof transportQuotaSchema>;
 export type TransportInfo = z.infer<typeof transportSchema>;
 
+export const inspectionFailureSchema = z.object({
+  id, model: label, statusCode: count.min(500).max(599), at: timestamp, accountPin: id.optional(),
+  stage: z.enum(['queued', 'checking', 'clear', 'inconclusive', 'pending_off', 'off', 'restored', 'released']).optional(),
+  detail: z.string().max(550).optional(), updatedAt: timestamp.optional(),
+});
+export type InspectionFailure = z.infer<typeof inspectionFailureSchema>;
+
 export const snapshotSchema = z.object({
   schemaVersion: z.literal(1), revision: count, capturedAt: timestamp,
   allowedProvider: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/).optional(),
@@ -96,8 +103,9 @@ export const snapshotSchema = z.object({
   seatHealth: z.array(z.object({
     restKey: id, accountPin: id, providerId: id, providerName: label, displayLabel: label, accountHint: label.optional(), modelId: id.optional(),
     state: z.enum(['resting', 'busy']), reason: label.optional(), restUntil: timestamp.optional(),
-    loadPercent: pct.optional(), canUnrest: z.boolean(), cooldownAlertable: z.boolean().optional(),
+    busyRequests: count.optional(), highConcurrency: z.boolean().optional(), loadPercent: pct.optional(), canUnrest: z.boolean(), cooldownAlertable: z.boolean().optional(),
   })),
+  inspectionFailures: z.array(inspectionFailureSchema).optional(),
   quotas: z.array(quotaSchema),
   providers: z.array(z.object({
     providerId: id, providerName: label, accountCount: count, poolStrategy: label, availablePoolStrategies: labels,

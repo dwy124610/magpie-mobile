@@ -1,4 +1,6 @@
 import type { LiveRouteTraceItem, MagpieStateSnapshot, TraceBatch } from '@magpie-mobile/protocol';
+import type { InspectionFailure } from '@magpie-mobile/protocol';
+import type { IncidentTicket } from '../inspectionHandoff';
 import type { BotTrace } from '../bot/advisor';
 import type { HostOptions } from './access';
 import { opaquePin } from './access';
@@ -124,12 +126,60 @@ export function collectBotTraces(options: HostOptions, trace: unknown, accounts:
   }).slice(0, 20);
 }
 
+export function terminalFailures(options: HostOptions, trace: unknown, accounts: Accounts, botIds: ReadonlySet<string>) {
+  const failures: InspectionFailure[] = [], tickets: IncidentTicket[] = [];
+  const pid = count(row(trace).pid) ?? 0;
+  for (const route of traceRoutes(trace)) {
+    const status = statusCode(route.status), started = iso(route.time), id = count(route.id);
+    const agent = str(route.agent);
+    if (route.done !== true || !status || status < 500 || !started || id === undefined || route.for != null ||
+        !agent || /^magpie(?:$|[-/])/i.test(agent) || /^magpie-mobile-bot-/i.test(str(route.session)) || botIds.has(str(route.responseId))) continue;
+    const attempt = observations(route).at(-1);
+    if (attempt?.fail === 'canceled' || route.err_type === 'agent_canceled') continue;
+    const order = candidates(route);
+    const candidate = attempt && order.find(c => c.id === attempt.id && (!attempt.model || c.model === attempt.model))
+      || (attempt && order.find(c => c.id === attempt.id));
+    // Only the final, actually failed attempt can identify the account. An eligible candidate alone is not evidence.
+    const attributable = attempt && attempt.done !== false && (statusCode(attempt.status) ?? 0) >= 500 &&
+      (str(attempt.id).includes('@') || str(attempt.id).includes('#') || !!str(candidate?.who));
+    const account = attributable ? matchTry(attempt, order, accounts).account : undefined;
+    if (options.allowedProvider && account?.provider !== options.allowedProvider) continue;
+    const model = ref(route.model) ?? '未知模型';
+    const at = new Date(Date.parse(started) + (number(route.ms) ?? 0)).toISOString();
+    const failure = { id: opaquePin(options, `route\0${pid}\0${id}\0${started}`), model, at, statusCode: status, accountPin: account?.opaquePin };
+    failures.push(failure);
+    if (!options.allowedProvider && account?.provider === 'codex' && account.kind === 'account' && account.on) {
+      const seat = str(attempt?.id);
+      const identity = seat.startsWith('codex@') ? seat.slice('codex@'.length) : str(candidate?.who);
+      if (identity && (identity === account.id || identity.toLowerCase() === account.user?.toLowerCase())) {
+        tickets.push({ ...failure, accountPin: account.opaquePin, nativePin: account.pin });
+      }
+    }
+  }
+  return { failures, tickets };
+}
+
+export class ConcurrencySamples {
+  private previous = new Map<string, { since: number; at: number }>();
+  observe(seats: MagpieStateSnapshot['seatHealth'], now: number) {
+    const next = new Map<string, { since: number; at: number }>();
+    for (const seat of seats) {
+      if (seat.state !== 'busy' || (seat.busyRequests ?? 0) <= 20) continue;
+      const prior = this.previous.get(seat.accountPin);
+      const since = prior && now >= prior.at && now - prior.at <= 75_000 ? prior.since : now;
+      seat.highConcurrency = now - since >= 30_000;
+      next.set(seat.accountPin, { since, at: now });
+    }
+    this.previous = next;
+    return seats;
+  }
+}
+
 type Seat = MagpieStateSnapshot['seatHealth'][number];
 export function collectRestingSeats(options: HostOptions, trace: unknown, accounts: Accounts, now: Date, canUnrest = false) {
   const rests = new Map<string, { at: number; seat: Seat }>();
-  const failedCooldowns = new Set<string>();
   const lifted = row(row(trace).lifted);
-  const observe = (rest: Row, id: string, provider: string | undefined, who: string, at: number, failed: boolean) => {
+  const observe = (rest: Row, id: string, provider: string | undefined, who: string, at: number) => {
     const key = str(rest.key);
     const restUntil = iso(rest.until);
     const liftedAt = Object.hasOwn(lifted, key) ? iso(lifted[key]) : undefined;
@@ -137,48 +187,43 @@ export function collectRestingSeats(options: HostOptions, trace: unknown, accoun
         (liftedAt && Date.parse(liftedAt) >= at)) return;
     const account = accounts.seat(id, provider, who);
     if (!account) return;
-    if (failed && rest.why === 'other') failedCooldowns.add(JSON.stringify([key, restUntil]));
     if ((rests.get(key)?.at ?? -Infinity) > at) return;
     rests.set(key, { at, seat: { restKey: opaquePin(options, `rest\0${key}`), providerId: account.provider,
       accountPin: account.opaquePin, providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account),
       accountHint: accounts.hint(account), modelId: ref(rest.model), state: 'resting', reason: reasons.get(str(rest.why)), restUntil,
-      canUnrest: canUnrest && options.allowedProvider === undefined, cooldownAlertable: rest.why === 'other' ? false : undefined } });
+      canUnrest: canUnrest && options.allowedProvider === undefined, cooldownAlertable: false } });
   };
   for (const r of traceRoutes(trace)) {
     const at = Date.parse(iso(r.time) ?? '');
     const order = candidates(r);
     const tries = observations(r);
-    const failed = r.done === true && (statusCode(r.status) ?? 0) >= 500;
-    for (const c of order) observe(row(c.rest), str(c.id), providerId(c.provider), str(c.who), at, failed && tries.length === 0);
+    for (const c of order) observe(row(c.rest), str(c.id), providerId(c.provider), str(c.who), at);
     for (const attempt of tries) {
       const same = order.find((c) => c.id === attempt.id && c.model === attempt.model) ?? order.find((c) => c.id === attempt.id);
       const started = iso(attempt.start);
       const finished = (started ? Date.parse(started) : at) + (number(attempt.ms) ?? 0);
-      const failedAttempt = attempt.done !== false && ((statusCode(attempt.status) ?? 0) >= 500 || attempt.fail === 'other');
-      observe(row(attempt.rest), str(attempt.id), providerId(same?.provider), str(same?.who), finished, failed && failedAttempt);
+      observe(row(attempt.rest), str(attempt.id), providerId(same?.provider), str(same?.who), finished);
     }
-  }
-  // A fallback can serve the request while the original seat is still cooling.
-  for (const [key, { seat }] of rests) {
-    if (seat.cooldownAlertable === false) seat.cooldownAlertable = failedCooldowns.has(JSON.stringify([key, seat.restUntil]));
   }
   return rests;
 }
 
 export function collectSeatHealth(options: HostOptions, trace: unknown, concurrency: unknown, accounts: Accounts, now: Date, canUnrest = false): Seat[] {
   const seats = [...collectRestingSeats(options, trace, accounts, now, canUnrest).values()].map(({ seat }) => seat);
-  const busyAccounts = new Set<string>();
+  const busyAccounts = new Map<string, Seat>();
   for (const [id, raw] of Object.entries(row(row(concurrency).data))) {
     const lane = row(raw);
     const busy = count(lane.busy) ?? 0;
     if (busy === 0 && !(count(lane.waiting) ?? 0)) continue;
     const account = accounts.seat(id);
-    if (!account || busyAccounts.has(account.opaquePin)) continue;
+    if (!account) continue;
+    const existing = busyAccounts.get(account.opaquePin);
+    if (existing) { existing.busyRequests = sumCounts(existing.busyRequests ?? 0, busy); continue; }
     const limit = count(lane.limit);
     seats.push({ restKey: opaquePin(options, `busy\0${account.pin}`), providerId: account.provider, accountPin: account.opaquePin,
       providerName: accounts.providerName(account.provider), displayLabel: accounts.label(account), accountHint: accounts.hint(account), state: 'busy', canUnrest: false,
-      loadPercent: limit ? Math.min(100, 100 * busy / limit) : undefined });
-    busyAccounts.add(account.opaquePin);
+      busyRequests: busy, loadPercent: limit ? Math.min(100, 100 * busy / limit) : undefined });
+    busyAccounts.set(account.opaquePin, seats[seats.length - 1]!);
   }
   return seats.sort((a, b) => a.restKey.localeCompare(b.restKey));
 }

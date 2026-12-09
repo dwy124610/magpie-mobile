@@ -1616,7 +1616,7 @@ function discardModelDrafts() {
 // P-M3: Rules & Inline Linked Thresholds
 // ============================================================================
 const botRules = [
-  ['cooldownAlert', '席位冷却', '席位因限流进入冷却，或发生导致请求失败的服务冷却时提醒。', []],
+  ['cooldownAlert', '请求异常与持续高并发', '业务请求最终返回 5xx，或单账号连续两次巡检超过 20 个在途请求时提醒。', []],
   ['quotaLowAlert', '额度预警', '额度用量达到预警阈值或耗尽时提醒。', ['quotaLowThreshold']],
   ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。', ['resetLeadMinutes', 'resetUnderusedMax']],
   ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。', ['resetCardLeadHours']],
@@ -1879,7 +1879,7 @@ const filterButtons = [...$('record-filters').querySelectorAll('[data-filter]')]
 function renderFilteredRecords() {
   const counts = { all: cachedAlerts.length, active: 0, handled: 0, recovered: 0 };
   for (const item of cachedAlerts) {
-    if (Object.hasOwn(counts, item.card.status)) counts[item.card.status]++;
+    if (!(item.card.status === 'active' && item.card.severity === 'info') && Object.hasOwn(counts, item.card.status)) counts[item.card.status]++;
   }
   for (const btn of filterButtons) {
     const key = btn.dataset.filter;
@@ -1890,7 +1890,7 @@ function renderFilteredRecords() {
 
   const filtered = recordFilter === 'all'
     ? cachedAlerts
-    : cachedAlerts.filter(item => item.card.status === recordFilter);
+    : cachedAlerts.filter(item => item.card.status === recordFilter && !(recordFilter === 'active' && item.card.severity === 'info'));
 
   const root = $('bot-records');
   if (!filtered.length) {
@@ -1910,7 +1910,7 @@ function renderFilteredRecords() {
 
     const main = element('div', 'record-main');
     const head = element('div', 'record-head');
-    const cat = element('span', 'pill', categories[card.category] || card.category);
+    const cat = element('span', 'pill', card.category === 'cooldown' && !card.title.endsWith('正在冷却') ? '运行异常' : categories[card.category] || card.category);
     cat.dataset.tone = severityTone;
     head.append(cat, element('h3', '', card.title));
     if (context?.displayLabel && !card.title.includes(context.displayLabel)) {
@@ -1921,8 +1921,8 @@ function renderFilteredRecords() {
     main.append(head, element('p', 'record-summary', card.summary));
 
     const right = element('div', 'record-right');
-    const st = element('span', 'pill', alertStates[card.status] || card.status);
-    st.dataset.tone = card.status === 'recovered' ? 'success' : card.status === 'active' ? 'warning' : 'neutral';
+    const st = element('span', 'pill', card.status === 'active' && card.severity === 'info' ? '仅记录' : alertStates[card.status] || card.status);
+    st.dataset.tone = card.status === 'recovered' ? 'success' : card.status === 'active' && card.severity !== 'info' ? 'warning' : 'neutral';
     const ts = element('time', 'record-time tabular', dateTime(createdAt));
     ts.dateTime = createdAt;
     right.append(st, ts);

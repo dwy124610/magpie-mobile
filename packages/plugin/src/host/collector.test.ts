@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { snapshotSchema, traceBatchSchema } from '@magpie-mobile/protocol';
@@ -178,7 +179,7 @@ test('live accounts recover display identity only from an exact cached account I
   noPrivateValues(state);
 }));
 
-test('service cooldown alerts require a failed request in the same cooldown cycle', () => isolated(async ({ options, respond }) => {
+test('only a terminal request failure creates an incident, independent of the backoff cycle', () => isolated(async ({ options, respond }) => {
   const rest = { ...keptRest, why: 'other', status: 529, model: '' };
   const failedAttempt = { ...baseRoute.tries[0], rest, status: 529, fail: 'other' };
   respond('/v1/magpie/concurrency', { ...concurrency, data: { [commandSeat]: { busy: 1, limit: 4 } } });
@@ -195,10 +196,57 @@ test('service cooldown alerts require a failed request in the same cooldown cycl
   const failed = { ...fallback, tries: [failedAttempt], status: 529 };
   const later = new Date(Date.parse(at) + 1000).toISOString();
   const copied = { ...baseRoute, time: later, order: [{ ...candidates[0], rest }], tries: [] };
-  expect(await cooldownSignals([failed, copied])).toEqual([expect.objectContaining({ card: expect.objectContaining({ summary: '服务异常' }) })]);
+  expect(await cooldownSignals([failed, copied])).toEqual([expect.objectContaining({ card: expect.objectContaining({ summary: expect.stringContaining('HTTP 529') }) })]);
   const next = { ...rest, until: new Date(Date.parse(until) + 1000).toISOString() };
-  expect(await cooldownSignals([failed, { ...copied, order: [{ ...candidates[0], rest: next }] }])).toEqual([]);
-  expect(await cooldownSignals([{ ...fallback, tries: [baseRoute.tries[0], baseRoute.tries[1]] }])).toHaveLength(1);
+  expect(await cooldownSignals([failed, { ...copied, order: [{ ...candidates[0], rest: next }] }])).toHaveLength(1);
+  expect(await cooldownSignals([{ ...fallback, tries: [baseRoute.tries[0], baseRoute.tries[1]] }])).toHaveLength(0);
+}));
+
+test('only the final attributed 5xx crosses the local fingerprint bridge, even after an offline restart', () => isolated(async ({options, respond}) => {
+  respond('/v1/magpie/accounts?models=1', {data: [
+    {provider:'codex', id:codexPin.split('/')[1], pin:codexPin, user:codexUser, kind:'account', on:true, models:['large']},
+  ]});
+  respond('/v1/magpie/quotas?kept=1', {data:[]});
+  respond('/v1/magpie/agent-models', {agents:{}});
+  const route = {...baseRoute, tries:[{...baseRoute.tries[0], status:529}, baseRoute.tries[1]]};
+  const trace = (routes:unknown[]) => respond('/v1/magpie/trace', {...traceResponse, routes});
+  const outbox = join(options.configDir, 'mobile-inspection-outbox.json');
+  const collector = createCollector(options);
+  trace([route, {...route,id:2,done:false}, {...route,id:3,status:499}]);
+  expect((await collector.collect(mac,1)).inspectionFailures).toEqual([]);
+  await expect(readFile(outbox)).rejects.toMatchObject({code:'ENOENT'});
+
+  const failure = {...route, id:4, status:503, tries:[route.tries[0], {...route.tries[1],status:503}]};
+  trace([failure, {...failure,id:5,tries:[]}, {...failure,id:6,agent:'Magpie-ModelTrace'}, {...failure,id:7,for:5}]);
+  const incidents = (await collector.collect(mac,2)).inspectionFailures!;
+  expect(incidents).toHaveLength(2);
+  expect(incidents.find(f => !f.accountPin)?.stage).toBeUndefined();
+  const [ticket] = JSON.parse(await readFile(outbox, 'utf8'));
+  expect(ticket).toMatchObject({nativePin:codexPin,accountPin:opaquePin(options,codexPin),statusCode:503});
+  expect(incidents).toContainEqual(expect.objectContaining({id:ticket.id,stage:'queued'}));
+  noPrivateValues(incidents);
+
+  const key = randomBytes(32).toString('base64url');
+  const received: unknown[] = [];
+  const server = Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req) {
+    if (new URL(req.url).pathname !== '/v1/mobile' || req.headers.get('x-modeltrace-service') !== key) return new Response(null,{status:403});
+    const body = await req.json();
+    expect(body.input.op).toBe('guardIncidents');
+    received.push(...body.input.events);
+    return Response.json({history:[]});
+  }});
+  try {
+    const dir = join(options.configDir,'model-trace-batch');
+    await mkdir(dir);
+    await writeFile(join(dir,'mobile-v1.json'),JSON.stringify({version:1,port:server.port,key}),{mode:0o600});
+    const restarted = createCollector(options);
+    await restarted.collect(mac,3);
+    const until = Date.now() + 2_000;
+    while ((await readFile(outbox,'utf8')) !== '[]' && Date.now() < until) await Bun.sleep(10);
+    expect(JSON.parse(await readFile(outbox,'utf8'))).toEqual([]);
+    await restarted.collect(mac,4);
+    expect(received).toEqual([ticket]);
+  } finally { await server.stop(true); }
 }));
 
 test('collector exposes the native OpenCode small slot before a model is selected', () => isolated(async ({ options, respond, put }) => {

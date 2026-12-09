@@ -246,6 +246,8 @@ Air 接手后在 Magpie `0.1.5418` 上的补充结果与剩余门禁见 [Air 实
 
 自用版 Magpie Mobile 配合独立的 [Magpie 模型指纹插件](https://github.com/dwy124610/model-trace-batch) 使用。在手机「管家 → 模型指纹巡检」查看批次、启动检测、启停定时巡检和停用或恢复账号。停用账号需要在检测插件所在电脑配置本机管理网关键。巡检使用官方 ChatGPT 登录，按北京时间 08:00、12:00、18:00 执行。
 
+在 Mac 的「模型指纹批检 → 官方 ChatGPT 巡检」开启 Luna 自动处置。业务请求最终返回 5xx 且能确定官方订阅账号时，后台定向检测该账号。两轮均可信判为 Luna 才会停用，定期复测确认非 Luna 后恢复。失败、停用、拒停和恢复结果可在「移动端操控 → 巡检记录」查看。单账号超过 20 个在途请求持续两个采样点时单独提醒。
+
 后台提醒使用 Expo/APNs，手机在模型指纹页单独开启授权。锁屏只显示通用提醒，点击通知后从原配对电脑读取对应批次。
 
 使用独立推送中继时，把插件的 `modelTracePushUrl` 选项和手机构建的 `EXPO_PUBLIC_MAGPIE_MODELTRACE_PUSH_URL` 都设为中继的完整 HTTPS 路径（含 `/v1/quota-push/`）。保留现有配对的 `relayUrl`。构建时通过 `EXPO_PUBLIC_MAGPIE_EXPO_PROJECT_ID` 指定项目，通过 `MAGPIE_IOS_PROVISIONING_PROFILE` 指向本机安装的生产 APNs 描述文件。只有测试设备收到通知才能验证实际送达。

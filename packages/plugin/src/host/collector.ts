@@ -7,9 +7,10 @@ import { readAccounts, readJSON, requestJSON } from './access';
 import { Accounts, cachedAccounts, collectQuotas } from './collectAccounts';
 import { requiredArray, row, str } from './collectSafe';
 import { collectAgents, collectGroups, collectPresets, collectProfiles, collectSessions, collectTemplates, desktopCache, unavailableTemplates } from './collectState';
-import { collectBotTraces, collectSeatHealth, collectTraces, traceRoutes } from './collectTrace';
+import { collectBotTraces, collectSeatHealth, collectTraces, ConcurrencySamples, terminalFailures, traceRoutes } from './collectTrace';
 import { recordList, requestAdmin } from './executeAdmin';
 import { UsageReader } from './usage';
+import { createInspectionHandoff } from '../inspectionHandoff';
 import { NativeUsageReader } from './nativeUsage';
 import { readQuotaUsage } from './quotaUsage';
 
@@ -21,6 +22,8 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
   const usage = new UsageReader(options.configDir);
   const nativeUsage = new NativeUsageReader(options);
   const restricted = options.allowedProvider !== undefined;
+  const concurrencySamples = new ConcurrencySamples();
+  const handoff = restricted ? undefined : createInspectionHandoff(options.configDir);
   let lastAccounts: Accounts | undefined;
   let quotaSample: { accounts: Accounts; quotas: MagpieStateSnapshot['quotas']; trace: unknown; settings: ReturnType<typeof row> } | undefined;
   let traceRequest: Promise<unknown> | undefined;
@@ -106,12 +109,16 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       ]);
       const cards = restricted ? accounts.keptCards(quotas) : requiredArray(quotas, 'data', '缓存额度');
       if (!concurrency.data || !Array.isArray(concurrency.active)) throw new HostError('HOST_ERROR', '本机 Magpie 返回了无法读取的并发状态');
+      const { failures, tickets } = terminalFailures(options, trace, accounts, botResponseIds);
+      const recent = new Map(failures.map(item => [item.id, item]));
+      for (const item of handoff?.(tickets) ?? []) recent.set(item.id, item);
+      const seats = collectSeatHealth(options, trace, concurrency, accounts, now, true);
       const snapshot = snapshotSchema.safeParse({
         schemaVersion: 1, revision, capturedAt: now.toISOString(), macInfo: mac, allowedProvider: options.allowedProvider,
         canUpdateAccounts: !restricted && !!options.adminKey, quotaHistorySupported: !restricted,
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
         recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
-        seatHealth: collectSeatHealth(options, trace, concurrency, accounts, now, true), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
+        inspectionFailures: [...recent.values()], seatHealth: concurrencySamples.observe(seats, now.getTime()), quotas: collectQuotas(options, accounts, cards, settings, logins, checkins, cache, now),
         providers: accounts.providers(), usage: totals.usage, routingGroups: collectGroups(file, state, accounts),
         groupTemplates, providerPresets: collectPresets(cache),
       });
