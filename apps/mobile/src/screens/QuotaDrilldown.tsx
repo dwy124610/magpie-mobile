@@ -5,11 +5,13 @@ import { Animated, BackHandler, Easing, PanResponder, Platform, Pressable, Scrol
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useClockValue } from '../clock';
 import { EmptyIllustration, ProportionBar } from '../charts';
+import type { Companion } from '../companion';
 import { BrandBadge, Icon } from '../icons';
 import { useReduceMotion } from '../motion';
 import type { RunAction } from '../screenProps';
 import { BadgePill, Card, Label, usePalette } from '../ui';
 import { formatAccountIdentity } from './accountDisplay';
+import { FamilyQuotaForecasts } from './FamilyQuotaForecasts';
 import { QuotaWindowDetail, quotaNumber } from './QuotaWindowDetail';
 import { familyEstimates, quotaFamilies, WEEKLY_WINDOW_MINUTES, windowLabel } from './quotaFamilies';
 import { resetCountdown } from './quotaUsage';
@@ -59,8 +61,9 @@ function Estimates({ group, summary }: { group: QuotaFamily; summary?: boolean }
   });
 }
 
-export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllowed, historySupported, onNestedChange }: {
+export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllowed, historySupported, companion, forecastSupported, onNestedChange }: {
   quotas: QuotaAccount[]; header: ReactNode; resetControls: (account: QuotaAccount) => ReactNode; run: RunAction;
+  companion: Companion; forecastSupported: boolean;
   historyAllowed: boolean; historySupported: boolean; onNestedChange?: (nested: boolean) => void;
 }) {
   const p = usePalette();
@@ -198,6 +201,8 @@ export function QuotaDrilldown({ quotas, header, resetControls, run, historyAllo
             <Label size={24} weight="bold">{group.name}</Label>
             <Label size={13} tone="muted">{group.accounts.length} 个账号</Label>
           </View>
+          <FamilyQuotaForecasts key={group.key} family={group} families={groups} companion={companion}
+            supported={forecastSupported} active={level === 1} />
           <Card><Estimates group={group} summary /></Card>
           <Label size={17} weight="bold">按账号查看</Label>
           {group.accounts.map((entry, index) => {
