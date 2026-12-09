@@ -8,7 +8,7 @@ import { Button, Card, Field, Label, Sheet, usePalette } from '../ui';
 import { shortModelName } from '../screens/accountDisplay';
 
 const rules = [
-  ['cooldownAlert', '席位冷却'], ['quotaLowAlert', '额度见底'], ['resetWasteAlert', '窗口临近重置'],
+  ['cooldownAlert', '请求异常与持续高并发'], ['quotaLowAlert', '额度见底'], ['resetWasteAlert', '窗口临近重置'],
   ['expiryAlert', '登录及重置卡到期'], ['checkinAlert', '漏签与签到失败'],
 ] as const;
 const thresholds = [

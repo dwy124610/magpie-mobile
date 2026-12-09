@@ -13,6 +13,8 @@ test('five rules respect observed fields, business windows, thresholds and Beiji
   const rules = defaultBotConfig.rules;
   const snapshot = fixture.state;
   const categories = () => inspect(snapshot, rules, caps, noon).map(signal => signal.category);
+  expect(categories()).not.toContain('cooldown');
+  snapshot.inspectionFailures = [{id:'failed', model:'codex/test', at:new Date(noon).toISOString(), statusCode:503}];
   expect(new Set(categories())).toEqual(new Set(['cooldown', 'quota_low', 'reset_waste', 'account_expired', 'reset_card_expiring', 'checkin_missed']));
   const checkin = snapshot.quotas[0]!.checkin!;
   checkin.lastMessage = undefined;
@@ -124,6 +126,6 @@ test('a 5h reset reminder survives timestamp jitter and a restart, and alerts ag
     applyInspection(restarted, fixture.state, caps, noon + 5 * 60 * 60_000);
     expect(restarted.current.messages).toHaveLength(2);
     expect(restarted.current.messages[0]).toMatchObject({ id, card: { status: 'recovered' } });
-    expect(restarted.cursor().summary.unread).toBe(1);
+    expect(restarted.cursor().summary.unread).toBe(0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
