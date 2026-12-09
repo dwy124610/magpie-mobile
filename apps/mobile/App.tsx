@@ -9,7 +9,7 @@ import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { BotAlertBanner, BotTopPill } from './src/bot/BotSheet';
 import { BotSurface } from './src/bot/BotChat';
-import { ModelTraceSummaryCard } from './src/bot/ModelTraceSheet';
+import { ModelTraceSheet, ModelTraceSummaryCard } from './src/bot/ModelTraceSheet';
 import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
 import { Icon } from './src/icons';
@@ -134,6 +134,7 @@ function Shell() {
       .finally(() => setPushBusy(false));
   };
   const [moreOpen, setMoreOpen] = useState(false);
+  const [modelTraceOpen, setModelTraceOpen] = useState(false);
   const [arenaMounted, setArenaMounted] = useState(false);
   const openArena = useCallback(() => { setMoreOpen(false); setArenaMounted(true); setTab('竞技场'); }, []);
   const closeArena = useCallback(() => setTab('控制台'), []);
@@ -180,6 +181,7 @@ function Shell() {
   }, [state.activeMacId, state.hasSnapshot]);
 
   useEffect(() => {
+    setModelTraceOpen(false); setMoreOpen(false);
     setBotOpen(false); setBotMounted(false); setBotAnchor(undefined); setDismissed(new Set()); setQuotaTrip(undefined);
     setUnbinding(undefined);
   }, [state.activeMacId]);
@@ -373,6 +375,12 @@ function Shell() {
       </View>}
     </>}
     {moreOpen && <Sheet title="更多" onClose={() => setMoreOpen(false)}>
+      <Pressable accessibilityRole="button" accessibilityLabel="模型指纹" testID="menu-model-trace" onPress={() => { setMoreOpen(false); setModelTraceOpen(true); }}
+        style={({ pressed }) => [styles.menuItem, { backgroundColor: pressed ? p.primarySoft : p.soft }]}>
+        <View style={[styles.menuIcon, { backgroundColor: p.primarySoft }]}><Icon name="scan" size={24} color={p.primary} /></View>
+        <View style={styles.menuText}><Label size={16} weight="bold">模型指纹</Label><Label size={13} tone="muted">批量检测、定时巡检与结果复核</Label></View>
+        <Icon name="chevron-right" size={18} color={p.muted} />
+      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="竞技场" testID="tab-arena" onPress={openArena}
         style={({ pressed }) => [styles.menuItem, { backgroundColor: pressed ? p.primarySoft : p.soft }]}>
         <View style={[styles.menuIcon, { backgroundColor: p.primarySoft }]}><Icon name="trophy" size={24} color={p.primary} /></View>
@@ -380,6 +388,7 @@ function Shell() {
         <Icon name="chevron-right" size={18} color={p.muted} />
       </Pressable>
     </Sheet>}
+    {active && !state.usageOnly && modelTraceOpen && !pairing && <ModelTraceSheet key={active.macId} companion={companion} onClose={() => setModelTraceOpen(false)} />}
     {active && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}

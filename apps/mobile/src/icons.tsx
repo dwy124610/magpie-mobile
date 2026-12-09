@@ -17,6 +17,7 @@ export type IconName =
   | 'alert'
   | 'clock'
   | 'zap'
+  | 'scan'
   | 'trophy'
   | 'sparkles'
   | 'flame'
@@ -65,6 +66,9 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
         <Rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" {...props} />
         <Rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" {...props} />
         <Rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" {...props} />
+      </>}
+      {name === 'scan' && <>
+        <Path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M7 12h10m-8-4v8m6-8v8" {...props} />
       </>}
       {name === 'trophy' && <>
         <Path d="M8 3h8v5a4 4 0 0 1-8 0V3zM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4M12 12v6m-4 3h8m-6-3h4v3" {...props} />
