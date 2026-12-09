@@ -9,7 +9,7 @@
     "ios": {
       "bundleIdentifier": "xin.dwy520ryj.magpiemobile",
       "appleTeamId": "UUH2XCRF4Y",
-      "buildNumber": "32",
+      "buildNumber": "33",
       "infoPlist": {
         "CFBundleDisplayName": "Magpie",
         "ITSAppUsesNonExemptEncryption": false,
