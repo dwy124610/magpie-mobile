@@ -1618,9 +1618,9 @@ function discardModelDrafts() {
 const botRules = [
   ['cooldownAlert', '请求异常与持续高并发', '业务请求最终返回 5xx，或单账号连续两次巡检超过 20 个在途请求时提醒。', []],
   ['quotaLowAlert', '额度预警', '额度用量达到预警阈值或耗尽时提醒。', ['quotaLowThreshold']],
-  ['resetWasteAlert', '窗口临近重置', '额度窗口快重置且余量较多时提醒。', ['resetLeadMinutes', 'resetUnderusedMax']],
+  ['resetWasteAlert', '重置前余量记录', '额度窗口快重置且余量较多时，只保留巡检记录。', ['resetLeadMinutes', 'resetUnderusedMax']],
   ['expiryAlert', '登录及重置卡到期', '登录过期或重置卡临近到期时提醒。', ['resetCardLeadHours']],
-  ['checkinAlert', '漏签与签到失败', '超过提醒时间仍未签到，或签到失败时提醒。', ['checkinRemindHour']],
+  ['checkinAlert', '待签到与签到失败', '到点仍待签到时只保留记录，签到失败时提醒。', ['checkinRemindHour']],
   ['macSystemNotify', 'Mac 系统通知', '每轮新提醒汇总为一条通知。横幅是否显示取决于 macOS 的通知设置。', []],
 ];
 const botThresholdsMeta = {
