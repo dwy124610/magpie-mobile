@@ -55,7 +55,7 @@ export function ArenaSurface({ companion, macId, visible, standalone, onBack }: 
       const request = arenaRequestSchema.safeParse({ ...message.request, id: message.id, version: 1 });
       if (!request.success) return;
       const fail = (status: number, error: string) => respond({ status, data: JSON.stringify({ error }) });
-      if (!visible) return fail(503, '返回晋级场后继续。');
+      if (!visible) return fail(503, '返回竞技场后继续。');
       if (!macId) return fail(503, '绑定 Mac 后即可使用真实模型。');
       if (companion.store.getState().status !== 'online') return fail(503, 'Mac 暂未连接。你可以继续使用演示 Bot。');
       try {
@@ -93,7 +93,7 @@ export function ArenaSurface({ companion, macId, visible, standalone, onBack }: 
   return <View style={[styles.root, { backgroundColor: p.bg }]}>
     {standalone && <View style={styles.back}><Button icon="chevron-left" label="返回绑定" variant="ghost" onPress={onBack} /></View>}
     {failure ? <View style={styles.center} accessibilityLiveRegion="polite">
-      <Label>晋级场加载失败</Label>
+      <Label>竞技场加载失败</Label>
       <Button icon="refresh" label="重试" onPress={reload} />
     </View> : <WebView<unknown> key={generation} ref={web} testID="arena-webview" source={source}
       originWhitelist={['*']} onShouldStartLoadWithRequest={event => isArenaPage(event.url, false)}
@@ -105,7 +105,7 @@ export function ArenaSurface({ companion, macId, visible, standalone, onBack }: 
       onContentProcessDidTerminate={reload} onRenderProcessGone={reload}
       javaScriptCanOpenWindowsAutomatically={false} mixedContentMode="never"
       allowsLinkPreview={false} allowFileAccess={false} setSupportMultipleWindows={false}
-      startInLoadingState renderLoading={() => <View style={[styles.loading, { backgroundColor: p.bg }]}><Label>正在打开晋级场…</Label></View>}
+      startInLoadingState renderLoading={() => <View style={[styles.loading, { backgroundColor: p.bg }]}><Label>正在打开竞技场…</Label></View>}
       style={{ backgroundColor: p.bg }} />}
   </View>;
 }

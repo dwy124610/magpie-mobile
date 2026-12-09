@@ -17,6 +17,7 @@ export type IconName =
   | 'alert'
   | 'clock'
   | 'zap'
+  | 'trophy'
   | 'sparkles'
   | 'flame'
   | 'cpu'
@@ -64,6 +65,9 @@ export const Icon = memo(function Icon({ name, size = 18, color = '#52647D', str
         <Rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" {...props} />
         <Rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" {...props} />
         <Rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" {...props} />
+      </>}
+      {name === 'trophy' && <>
+        <Path d="M8 3h8v5a4 4 0 0 1-8 0V3zM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4M12 12v6m-4 3h8m-6-3h4v3" {...props} />
       </>}
       {name === 'activity' && <Polyline points="22 12 18 12 15 20 9 4 6 12 2 12" {...props} />}
       {name === 'gauge' && <>
