@@ -101,6 +101,10 @@ async function runCLI(options: HostOptions, args: string[], failure: string, jso
   }
 }
 
+export async function executeProviderModelSelection(options: HostOptions, id: string, values: string[]) {
+  await runCLI(options, ['provider', 'models', id, ...values], '未确认本机 Magpie 已保存供应商模型，请刷新检查');
+}
+
 function agentField(agentId: string, slotId: string | undefined): { slot: string; effort?: string } {
   const slots = agents.get(agentId);
   const slot = slotId ?? 'model';

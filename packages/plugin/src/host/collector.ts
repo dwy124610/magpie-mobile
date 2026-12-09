@@ -176,6 +176,7 @@ export function createCollector(options: HostOptions, botResponseIds: ReadonlySe
       const snapshot = snapshotSchema.safeParse({
         schemaVersion: 1, revision, capturedAt: now.toISOString(), macInfo: mac, allowedProvider: options.allowedProvider,
         canUpdateAccounts: !restricted && !!options.adminKey, quotaHistorySupported: !restricted,
+        providerModelEditing: !restricted && options.adminKey ? true : undefined,
         agents: collectAgents(state, selected, cache, settings, accounts), profiles: collectProfiles(profiles, state),
         recentSessions: collectSessions(options, traceRoutes(trace), concurrency, settings, totals.sessions),
         inspectionFailures: [...recent.values()], seatHealth: concurrencySamples.observe(seats, now.getTime()), quotas,

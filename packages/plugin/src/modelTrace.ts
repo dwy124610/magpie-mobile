@@ -16,7 +16,12 @@ export function createModelTraceCaller(configDir: string, providerLimit?: string
       });
       return modelTraceReplySchema.parse(reply);
     } catch (error) {
-      throw new HostError('UNAVAILABLE', error instanceof ModelTraceLocalError ? error.message : '请确认已绑定的电脑正在运行模型指纹插件。');
+      if (!(error instanceof ModelTraceLocalError)) {
+        throw new HostError('UNAVAILABLE', '请确认配对 Mac 已运行模型指纹插件并开启手机操作桥接。');
+      }
+      const code = typeof error.code === 'string' ? error.code : '';
+      throw new HostError(code === 'forbidden' || code === 'admin_required' ? 'FORBIDDEN'
+        : code.endsWith('_busy') ? 'CONFLICT' : code.startsWith('invalid_') ? 'BAD_REQUEST' : 'UNAVAILABLE', error.message);
     }
   };
 }

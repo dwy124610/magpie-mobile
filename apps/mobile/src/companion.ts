@@ -63,7 +63,7 @@ const connectTimeout = 12_000;
 // Allow the host deadline plus one snapshot read. Keep short connection
 // operations bounded separately by connectTimeout.
 const rpcTimeout = (method: ActionMethod) => method === 'account.checkin' ? 130_000
-  : method === 'quota.spendReset' || method === 'quota.refresh' || method === 'bot.confirmAction' ? 60_000 : 35_000;
+  : method === 'quota.spendReset' || method === 'quota.refresh' || method === 'bot.confirmAction' || method === 'provider.models.set' ? 60_000 : 35_000;
 const offline = relayOffline();
 const sessionEnded = 'Mac 会话已断开，请重试。';
 const actionFailed = 'Mac 未完成操作，请重试。';
@@ -503,7 +503,8 @@ export class Companion {
     clearTimeout(pending.timer);
     session.pending.delete(frame.id);
     const bot = isBotMethod(pending.method) ? pending.method : undefined;
-    if ('error' in frame) return pending.reject(new CompanionRpcError(frame.error.code, (bot || pending.method.startsWith('modelTrace.')) ? frame.error.message || actionFailed : actionFailed));
+    if ('error' in frame) return pending.reject(new CompanionRpcError(frame.error.code, (bot || pending.method.startsWith('modelTrace.') ||
+      pending.method.startsWith('provider.models.')) ? frame.error.message || actionFailed : actionFailed));
     const { result } = frame;
     if (bot && !botResultMatches(bot, result)) return pending.reject(new Error('本机插件没有返回管家状态，请在 Mac 检查版本。'));
     if (bot && result.botState) {

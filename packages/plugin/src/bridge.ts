@@ -510,7 +510,7 @@ export class MobileBridge {
       existing.modelTracePending = (existing.modelTracePending ?? 0) + 1;
       void this.modelTrace(action.params).then(modelTrace => {
         this.reply(mobileId, existing, id, { result: { modelTrace } });
-        if (action.params.op === 'apply' || action.params.op === 'restore') void this.refresh().catch(() => {});
+        if (['apply', 'restore', 'guardStop'].includes(action.params.op)) void this.refresh().catch(() => {});
       }).catch(error => {
         this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
       }).finally(() => { existing.modelTracePending = (existing.modelTracePending ?? 1) - 1; });
@@ -555,7 +555,7 @@ export class MobileBridge {
       });
       return;
     }
-    if (action.method === 'quota.usage') {
+    if (action.method === 'quota.usage' || action.method === 'provider.models.get') {
       void this.host.execute(action).then(result => this.reply(mobileId, existing, id, { result })).catch(error => {
         this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
       });

@@ -5,7 +5,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers';
 import { bindingTransport, MobileBridge } from './bridge';
-import { loopbackGateway } from './host/access';
+import { loopbackGateway, readMobileAdminKey } from './host/access';
 import { createSubscriptionReader } from './host/subscriptions';
 import { SubscriptionPush } from './subscriptionPush';
 import { createMagpieHost } from './host';
@@ -72,7 +72,7 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
       throw new HostError('CONFLICT', '后台桥接的连接方式与原配对不一致，请检查中继设置');
     }
     const hostOptions = { configDir, get gatewayUrl() { return gatewayOrigin(); }, allowedProvider, pinSalt: disk.current.exchangeKey,
-      exe: executable ?? process.env.MAGPIE_EXE, adminKey: process.env.MAGPIE_MOBILE_ADMIN_KEY,
+      exe: executable ?? process.env.MAGPIE_EXE, adminKey: await readMobileAdminKey(configDir, process.env.MAGPIE_MOBILE_ADMIN_KEY),
       webUrl: process.env.MAGPIE_MOBILE_WEB_URL, webKey: process.env.MAGPIE_MOBILE_WEB_URL ? process.env.MAGPIE_WEB_KEY : undefined };
     const host = createMagpieHost(hostOptions);
     let subscriptionSource: { origin: string; read: ReturnType<typeof createSubscriptionReader> } | undefined;

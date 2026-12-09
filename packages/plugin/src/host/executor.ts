@@ -6,7 +6,7 @@ import type { MagpieHost } from '../hostContract';
 import type { HostOptions } from './access';
 import { executeAccountTest, executeQuotaRefresh, executeSeatUnrest, executeSpendReset } from './executeGateway';
 import { executeProfileDelete, executeSetAutoReset } from './executeFiles';
-import { executeAccountUpdate, executeAddApiKey, executePoolAndPolicy } from './executeAdmin';
+import { executeAccountUpdate, executeAddApiKey, executePoolAndPolicy, executeProviderModels } from './executeAdmin';
 import { executeGroupCreate, executeGroupDelete, executeGroupUpdate } from './executeGroups';
 import { executeAgentEffort, executeAgentModel, executeCheckin, executeProfileCLI } from './executeCli';
 import { executeAgentServiceTier } from './nativeWeb';
@@ -36,6 +36,8 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'group.delete': return await executeGroupDelete(options, action.params);
             case 'account.checkin': return await executeCheckin(options, action.params);
             case 'provider.setPoolAndPolicy': return await executePoolAndPolicy(options, action.params);
+            case 'provider.models.get':
+            case 'provider.models.set': return await executeProviderModels(options, action.params);
             case 'account.update': return await executeAccountUpdate(options, action.params);
             case 'provider.addApiKey': return await executeAddApiKey(options, action.params);
             case 'subscriptions.status':

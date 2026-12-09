@@ -8,6 +8,7 @@ import type { ScreenProps } from '../screenProps';
 import { BadgePill, Button, Card, Chip, Field, Label, Section, Sheet, usePalette } from '../ui';
 import { formatAccountIdentity, strategyMeta } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
+import { AccountModelsSheet } from './AccountModelsSheet';
 import { buildProviderGroups, computeWeightShares, filterProviderGroups, seatStatusForAccount, summarizePool } from './poolHelpers';
 import type { PoolAccount, PoolFilter, PoolProvider, PoolSeat } from './poolHelpers';
 import { quotaTone } from '@magpie-mobile/protocol';
@@ -15,7 +16,8 @@ import { useScreenAction } from './screenHelpers';
 
 type Preset = MagpieStateSnapshot['providerPresets'][number];
 type Execute = ReturnType<typeof useScreenAction>['execute'];
-type Dialog = { kind: 'strategy'; providerId: string } | { kind: 'rename' | 'weight'; accountPin: string } | { kind: 'add' };
+type Dialog = { kind: 'strategy'; providerId: string } | { kind: 'rename' | 'weight'; accountPin: string } |
+  { kind: 'models'; providerId: string; name: string; accountPin?: string } | { kind: 'add' };
 type ProbeResult = { latencyMs: number } | { failure: string };
 
 function AndroidPoolItem({ children, style }: ComponentProps<typeof StaggeredItem>) {
@@ -46,10 +48,11 @@ function AccountSwitch({ label, testID, disabled, value, onChange }: {
   </View>;
 }
 
-function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe, probing, pending, readOnly, canUpdate, testID, onRename, onWeight, onTest, onEnable }: {
+function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe, probing, pending, readOnly, canUpdate, testID, onRename, onWeight, onTest, onEnable, onModels }: {
   account: PoolAccount; seat?: PoolSeat; weightMode: boolean; expanded: boolean; onToggleExpand: () => void;
   probe?: ProbeResult; probing: boolean; pending: boolean; readOnly: boolean; canUpdate: boolean; testID: string;
   onRename: () => void; onWeight: () => void; onTest: () => void; onEnable: (enabled: boolean) => void;
+  onModels?: () => void;
 }) {
   const p = usePalette();
   const identity = formatAccountIdentity(account);
@@ -89,7 +92,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
               : <BadgePill icon="alert" label="失败" tone="danger" />}
           </View>
         )}
-        {readOnly ? <BadgePill label={account.enabled ? '启用' : '停用'} tone={account.enabled ? 'success' : 'neutral'} /> : (
+        {readOnly || !canUpdate ? <BadgePill label={account.enabled ? '已启用' : '已停用'} tone={account.enabled ? 'success' : 'neutral'} /> : (
           <AccountSwitch testID={`accounts-enabled-${testID}`} label={`${identity.primary}，启用账号`}
             disabled={pending || !canUpdate} value={account.enabled} onChange={onEnable} />
         )}
@@ -103,12 +106,14 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
     <CollapsibleSection expanded={expanded} style={[styles.accountDrawer, { backgroundColor: p.soft, borderColor: p.border }]}>
       {!readOnly && (
         <View style={styles.drawerActions}>
-          <Chip icon="pen" label="改备注" onPress={onRename} disabled={pending || !canUpdate} testID={`accounts-rename-${testID}`} />
+          {canUpdate && <Chip icon="pen" label="改备注" onPress={onRename} disabled={pending} testID={`accounts-rename-${testID}`} />}
           <Chip icon="activity" label={probing ? '测速中…' : '连通测速'} onPress={onTest} disabled={pending} testID={`accounts-test-${testID}`} />
-          {weightMode && <Chip icon="scale" label={`权重：${account.weight ?? '未设置'}`} tone="primary"
+          {weightMode && canUpdate && <Chip icon="scale" label={`权重：${account.weight ?? '未设置'}`} tone="primary"
             disabled={pending} onPress={onWeight} testID={`accounts-weight-${testID}`} />}
         </View>
       )}
+      {onModels && <ChoiceRow icon="sliders" label="可用模型" caption="编辑此账号的模型范围" disclosure disabled={pending}
+        testID={`accounts-models-account-${testID}`} onPress={onModels} />}
       {!!identity.secondary && (
         <Label size={12} tone="muted" numberOfLines={1}>{identity.kindLabel} · {identity.secondary}</Label>
       )}
@@ -315,6 +320,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
   const { pending, execute } = useScreenAction(run);
   const { allowedProvider } = snapshot;
   const canUpdate = !allowedProvider && snapshot.canUpdateAccounts !== false;
+  const canEditModels = canUpdate && snapshot.providerModelEditing === true;
 
   const allGroups = useMemo(() => buildProviderGroups(snapshot.providers, snapshot.quotas), [snapshot.providers, snapshot.quotas]);
   const visibleGroups = useMemo(() => filterProviderGroups(allGroups, filter, snapshot.seatHealth, snapshot.inspectionFailures), [allGroups, filter, snapshot.seatHealth, snapshot.inspectionFailures]);
@@ -384,17 +390,17 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
         </View>
         <Label size={21} weight="bold">号池管理</Label>
       </View>
-      {!allowedProvider && <Chip icon="plus" label="添加供应商" tone="primary" disabled={pending} onPress={() => setDialog({ kind: 'add' })} testID="accounts-add" />}
+      {canUpdate && <Chip icon="plus" label="添加供应商" tone="primary" disabled={pending} onPress={() => setDialog({ kind: 'add' })} testID="accounts-add" />}
     </View>
 
-    {!canUpdate && snapshot.quotas.length > 0 && (
+    {!canUpdate && (
       <Card style={{ backgroundColor: p.soft }}>
         <View style={styles.inlineRow}>
           <Icon name="shield" size={15} color={p.muted} />
           <Label tone="muted" size={12} style={{ flex: 1 }}>
             {allowedProvider
-              ? '当前 Mac 的供应商白名单限制了账号启停和改名。'
-              : '要启停账号或改名，请为桌面插件配置具备本机管理权限的网关键。'}
+              ? '当前 Mac 的供应商白名单限制了号池设置的编辑。'
+              : '要编辑账号和号池，请为配对 Mac 的移动桥接配置仅本机管理网关键。'}
           </Label>
         </View>
       </Card>
@@ -451,7 +457,7 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
     {visibleGroups.map(([providerId, { name, provider, accounts }], index) => {
       const readOnly = !!allowedProvider && providerId !== allowedProvider;
       const expanded = expandedProviders.has(providerId);
-      const canPickStrategy = !readOnly && provider && provider.accountCount > 1 && poolStrategies(provider).length > 0;
+      const canPickStrategy = canUpdate && provider && provider.accountCount > 1 && poolStrategies(provider).length > 0;
       const enabledNum = accounts.filter(a => a.enabled && a.signInStatus === 'ok').length;
       const strat = strategyMeta(provider?.poolStrategy);
       const weightMode = provider?.poolStrategy === 'weight';
@@ -487,6 +493,9 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
         </Pressable>
 
         <CollapsibleSection expanded={expanded} style={[styles.providerBody, { borderTopColor: p.border }]}>
+          {provider && canEditModels && <ChoiceRow icon="sliders" label="管理模型" caption="选择整个供应商启用的模型"
+            disclosure disabled={pending} testID={`accounts-models-provider-${index}`}
+            onPress={() => setDialog({ kind: 'models', providerId, name })} />}
           {provider && (
             <PoolItem index={0}>
               <ChoiceRow icon="sliders" label={`池策略：${strat.title}`} caption={strat.description}
@@ -523,23 +532,27 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
                 probe={probes.get(account.accountPin)} probing={probing === account.accountPin}
                 pending={pending} readOnly={readOnly} canUpdate={canUpdate} testID={`${index}-${row}`}
                 onRename={() => setDialog({ kind: 'rename', accountPin: account.accountPin })}
+                onModels={canEditModels ? () => setDialog({ kind: 'models', providerId, accountPin: account.accountPin,
+                  name: formatAccountIdentity(account).primary }) : undefined}
                 onWeight={() => setDialog({ kind: 'weight', accountPin: account.accountPin })}
                 onTest={() => void measure(account.accountPin)}
                 onEnable={enabled => void execute('更改账号状态失败', 'account.update', { accountPin: account.accountPin, enabled })} />
             </PoolItem>
           ))}
 
-          {provider && <ProviderPolicies provider={provider} index={index} pending={pending || readOnly} execute={execute} />}
+          {provider && <ProviderPolicies provider={provider} index={index} pending={pending || !canUpdate} execute={execute} />}
         </CollapsibleSection>
       </Card>;
     })}
 
-    {dialog?.kind === 'strategy' && selectedProvider && <StrategySheet key={selectedProvider.providerId} provider={selectedProvider}
+    {dialog?.kind === 'strategy' && canUpdate && selectedProvider && <StrategySheet key={selectedProvider.providerId} provider={selectedProvider}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
-    {((dialog?.kind === 'rename' && canUpdate) || dialog?.kind === 'weight') && selectedAccount && <EditAccountSheet
+    {canUpdate && (dialog?.kind === 'rename' || dialog?.kind === 'weight') && selectedAccount && <EditAccountSheet
       key={`${dialog.kind}-${selectedAccount.accountPin}`} kind={dialog.kind} account={selectedAccount}
       pending={pending} execute={execute} onClose={closeWhenIdle} />}
-    {dialog?.kind === 'add' && !allowedProvider && <AddProviderSheet presets={snapshot.providerPresets} run={run} onClose={close} />}
+    {dialog?.kind === 'add' && canUpdate && <AddProviderSheet presets={snapshot.providerPresets} run={run} onClose={close} />}
+    {dialog?.kind === 'models' && canEditModels && <AccountModelsSheet key={dialog.accountPin ?? dialog.providerId}
+      providerId={dialog.providerId} accountPin={dialog.accountPin} name={dialog.name} run={run} onClose={close} />}
   </ScrollView>;
 }
 
@@ -576,8 +589,8 @@ const styles = StyleSheet.create({
   avatarWrap: { position: 'relative' },
   statusMiniDot: { position: 'absolute', right: -1, bottom: -1, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
   accountRight: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  miniChevronBtn: { width: 26, height: 36, alignItems: 'center', justifyContent: 'center' },
-  switchTarget: { minHeight: 44, justifyContent: 'center' },
+  miniChevronBtn: { width: Platform.OS === 'android' ? 48 : 44, height: Platform.OS === 'android' ? 48 : 44, alignItems: 'center', justifyContent: 'center' },
+  switchTarget: { minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center' },
   accountDrawer: { borderWidth: 1, borderRadius: 11, padding: 10, gap: 8 },
   drawerActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   drawerQuotas: { gap: 4 },

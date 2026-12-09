@@ -45,18 +45,27 @@ export type ModelTraceResultStatus = z.infer<typeof modelTraceResultStatusSchema
 export type ModelTraceResultOption = z.infer<typeof resultOption>;
 const scope = { provider: provider.optional(), model: model.optional(), accountId: accountId.optional() };
 const accountSelection = z.array(accountId).max(500).nullish();
+const modelSelection = z.array(model.min(1)).max(500);
+const rowSelection = z.array(rowId).min(1).max(500);
+const concurrencyLimit = z.number().int().min(1).max(6).nullable();
+const inspection = { cron: z.string().max(128), models: modelSelection, accountIds: accountSelection };
 export const modelTraceRequestSchema = z.union([
   z.strictObject({ op: z.literal('start'), mode: z.literal('disabled') }),
   z.discriminatedUnion('op', [
     z.strictObject({ op: z.literal('state') }),
-    z.strictObject({ op: z.literal('preview'), ...scope, includeAccounts: z.boolean().optional(), accountIds: accountSelection }),
-    z.strictObject({ op: z.literal('start'), ...scope, accountIds: accountSelection }),
+    z.strictObject({ op: z.literal('preview'), ...scope, includeAccounts: z.boolean().optional(), accountIds: accountSelection, models: modelSelection.optional() }),
+    z.strictObject({ op: z.literal('start'), ...scope, accountIds: accountSelection, models: modelSelection.optional() }),
     z.strictObject({ op: z.literal('details'), runId, after: count.optional(), status: modelTraceStatusSchema.optional(),
       resultStatus: modelTraceResultStatusSchema.optional() }),
     z.strictObject({ op: z.literal('inspectionReport'), runId, after: count.optional() }),
     z.strictObject({ op: z.literal('cancel'), runId }),
     z.strictObject({ op: z.literal('schedule'), enabled: z.boolean() }),
-    z.strictObject({ op: z.literal('apply'), runId, rowIds: z.array(rowId).min(1).max(500) }),
+    z.strictObject({ op: z.literal('inspection'), cron: inspection.cron.optional(), models: modelSelection.optional(), accountIds: accountSelection }),
+    z.strictObject({ op: z.literal('concurrency'), limit: concurrencyLimit.optional() }),
+    z.strictObject({ op: z.literal('rerun'), runId, rowIds: rowSelection }),
+    z.strictObject({ op: z.literal('guardConfig'), enabled: z.boolean().optional() }),
+    z.strictObject({ op: z.literal('guardStop'), caseId: accountId, confirmed: z.literal(true) }),
+    z.strictObject({ op: z.literal('apply'), runId, rowIds: rowSelection, confirmed: z.literal(true).optional() }),
     z.strictObject({ op: z.literal('restore'), accountIds: z.array(accountId).min(1).max(100) }),
   ]),
 ]);
@@ -80,13 +89,23 @@ const row = z.object({
 export const modelTraceReplySchema = z.union([
   z.object({ version: z.literal(1), manage: z.boolean(), active: runId.nullable(), scheduled: z.boolean(),
     disabledRecheck: z.boolean().optional(), accountPicker: z.boolean().optional(), resultViews: z.boolean().optional(), readOnly: z.boolean().optional(),
+    mobileControls: z.literal(true).optional(), guardEnabled: z.boolean().optional(),
+    progress: z.object({ total: count, completed: count, running: count, pending: count }).nullish(),
+    guardHistory: z.array(z.object({
+      id: accountId, accountId: accountId.nullish(), label: z.string().max(320), model: z.string().max(512),
+      stage: z.string().max(32), at: z.string().max(80), detail: z.string().max(550),
+    })).max(100).optional(),
     history: z.array(modelTraceRunSchema).max(15), blocked: z.array(z.object({ ...account, at: count })) }),
   z.object({ providers: z.array(provider), models: z.array(model), accounts: count, total: count, supported: count,
+    modelOptions: modelSelection.optional(),
     accountOptions: z.array(z.object({ id: accountId, label: z.string().max(320), enabled: z.boolean() })).optional(),
     selectedAccountIds: accountSelection }),
   z.object({ run: modelTraceRunSchema.nullable(), rows: z.array(row).max(60),
     nextAfter: count.min(1).nullable().optional(), resultOptions: z.array(resultOption).max(13).optional() }),
   reportPage,
+  z.object(inspection),
+  z.object({ limit: concurrencyLimit }),
+  z.object({ runId: runId.nullable(), stale: z.array(rowId).max(500) }),
   z.object({ runId, reused: z.boolean() }),
   z.object({ stopped: z.boolean() }),
   z.object({ enabled: z.boolean() }),

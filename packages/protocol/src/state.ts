@@ -93,6 +93,7 @@ export const snapshotSchema = z.object({
   usageOnly: z.literal(true).optional(),
   subscriptionsSupported: z.literal(true).optional(),
   canUpdateAccounts: z.boolean().optional(),
+  providerModelEditing: z.literal(true).optional(),
   quotaHistorySupported: z.boolean().optional(),
   botSummary: botSummarySchema.optional(),
   transport: transportSchema.optional(),

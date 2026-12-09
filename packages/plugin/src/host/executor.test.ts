@@ -379,6 +379,41 @@ test('account edits validate a live disabled key and send only its fingerprint t
   ]);
 }));
 
+test('model range writes are scoped to one live account and reject a stale draft', () => fixture(async ({ options, calls, respond }) => {
+  const ref = models.data[0]!.id;
+  const native = {
+    id: provider,
+    models: [{ id: 'tiny', on: true }, { id: 'vendor/alternate', on: true }, { id: 'not-offered', on: false }],
+    keyList: [{ id: ref, key: dummyValue, on: true }],
+    accountModels: { [ref]: [] as string[], other: ['tiny'] },
+  };
+  respond(({ path, body }) => {
+    if (path === `${accountList}&provider=${provider}`) return Response.json(models);
+    if (path === `${admin}/providers`) return Response.json({ providers: [native] });
+    if (path === `${admin}/provider/accountmodels`) {
+      expect(body).toEqual({ id: provider, account: ref, allow: ['vendor/alternate'], offered: ['tiny', 'vendor/alternate'] });
+      native.accountModels[ref] = ['vendor/alternate'];
+      return Response.json({ providers: [native] });
+    }
+    return unsupported();
+  });
+  const params = { providerId: provider, accountPin: opaquePin(options, rawPin) };
+  await expect(createExecutor(options).execute({ method: 'provider.models.get', params })).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  expect(calls).toHaveLength(0);
+  const { execute } = createExecutor(unrestricted(options));
+  const before = (await execute({ method: 'provider.models.get', params })).providerModels!;
+  expect(before).toMatchObject({ mode: 'all', selected: [], options: [{ id: 'tiny' }, { id: 'vendor/alternate' }] });
+  expect(JSON.stringify(before)).not.toContain(dummyValue);
+  const save = (selected: string[]) => execute({
+    method: 'provider.models.set', params: { ...params, revision: before.revision, mode: 'picked', selected },
+  });
+  await expect(save(['not-offered'])).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  expect((await save(['vendor/alternate'])).providerModels).toMatchObject({ mode: 'picked', selected: ['vendor/alternate'] });
+  await expect(save(['tiny'])).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(native.accountModels.other).toEqual(['tiny']);
+  expect(calls.filter(call => call.method === 'POST')).toHaveLength(1);
+}));
+
 test('account writes require management authorization even when browser access is enabled', () => fixture(async ({ options, calls, write }) => {
   const config = { ...options, allowedProvider: undefined };
   write('web-page.json', { mode: 'local', port: Number(new URL(options.gatewayUrl).port), key: dummyValue });

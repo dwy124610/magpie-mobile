@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HostError } from '../hostContract';
 import { accountIdentity, isMaskedKey } from './collectSafe';
@@ -30,6 +31,19 @@ export interface HostAccount {
 }
 const object = (data: unknown): Record<string, unknown> => data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
 const str = (data: unknown): string => typeof data === 'string' ? data : '';
+
+export async function readMobileAdminKey(configDir: string, supplied: string | undefined): Promise<string | undefined> {
+  const valid = (key: string) => /^[!-~]{1,1024}$/.test(key) ? key : undefined;
+  if (supplied !== undefined) return valid(supplied.trim());
+  try {
+    const file = await open(join(configDir, 'mobile-admin-key'), constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > 1024 || (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o077))) return;
+      return valid((await file.readFile('utf8')).trim());
+    } finally { await file.close(); }
+  } catch { return undefined; }
+}
 
 export function loopbackGateway(address: string): string {
   const url = new URL(address.includes('://') ? address : `http://${address}`);

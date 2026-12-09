@@ -180,7 +180,9 @@ export function Field({ label, value, onChangeText, placeholder, secureTextEntry
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, header, footer, scrollKey }: {
+  title: string; onClose: () => void; children: ReactNode; header?: ReactNode; footer?: ReactNode; scrollKey?: string;
+}) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -193,7 +195,9 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
           maxHeight: height - insets.top - 24, backgroundColor: p.surface, paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={[styles.handle, { backgroundColor: p.track }]} />
           <View style={styles.sheetTitle}><Label size={18} weight="bold">{title}</Label><Chip label="完成" onPress={onClose} /></View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
+          {header && <View style={styles.sheetAccessory}>{header}</View>}
+          <ScrollView key={scrollKey} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>{children}</ScrollView>
+          {footer && <View style={[styles.sheetAccessory, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: p.border }]}>{footer}</View>}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -226,5 +230,6 @@ const styles = StyleSheet.create({
   sheet: { flexShrink: 1, paddingTop: 9, borderTopLeftRadius: 23, borderTopRightRadius: 23, overflow: 'hidden' },
   handle: { width: 40, height: 4, borderRadius: 3, alignSelf: 'center' },
   sheetTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, minHeight: 50 },
+  sheetAccessory: { paddingHorizontal: 18, paddingVertical: 8 },
   sheetContent: { paddingHorizontal: 16, paddingBottom: 12, gap: 10 },
 });

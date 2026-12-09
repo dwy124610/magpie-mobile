@@ -48,9 +48,18 @@ export class ModelTraceLocalError extends Error {
 
   constructor(result: unknown) {
     const code = result && typeof result === 'object' && 'error' in result ? result.error : undefined;
-    super(code === 'admin_required' ? '请先在 Mac 上配置模型指纹的管理网关键。'
-      : code === 'run_busy' || code === 'write_busy' ? '当前有检测或账号操作，请完成后重试。'
-      : '模型指纹操作未完成，请核对本机权限或刷新结果。');
+    const messages = new Map([
+      ['admin_required', '请先在 Mac 上配置模型指纹的管理网关键。'],
+      ['forbidden', '当前 Mac 未授权此模型指纹操作。'],
+      ['run_busy', '当前有检测或账号操作，请完成后重试。'],
+      ['write_busy', '当前有检测或账号操作，请完成后重试。'],
+      ['invalid_cron', '请填写有效的五字段 Cron，留空可关闭定时巡检。'],
+      ['invalid_inspection_accounts', '启用巡检前请选择检测账号。'],
+      ['invalid_inspection_models', '请选择有参考指纹的 GPT 模型。'],
+      ['invalid_selection', '检测范围已变化，请刷新后重新选择。'],
+      ['invalid_concurrency', '并发上限须为 1–6 的整数，留空使用默认值。'],
+    ]);
+    super((typeof code === 'string' && messages.get(code)) || '模型指纹操作未完成，请刷新结果确认。');
     this.code = code;
   }
 }

@@ -13,6 +13,15 @@ const none = z.strictObject({});
 const name = z.string().trim().min(1).max(80);
 const agent = { agentId: id, slotId: id.optional() };
 const alias = z.string().trim().max(80).optional();
+const modelsTarget = { providerId: id, accountPin: id.optional() };
+const providerModelMode = z.enum(['all', 'picked', 'best', 'free', 'none']);
+const selectedModels = z.array(id).max(1000);
+const providerModels = z.strictObject({
+  revision: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  mode: providerModelMode, selected: selectedModels,
+  options: z.array(z.strictObject({ id, name, enabled: z.boolean() })).max(2000),
+});
+export type ProviderModels = z.infer<typeof providerModels>;
 
 const botActionSchemas = {
   'bot.getState': none,
@@ -65,6 +74,8 @@ export const actionSchemas = {
     providerId: id, poolStrategy: id.optional(), accountWeights: z.record(id, z.number().min(0)).optional(),
     limitRestOff: z.boolean().optional(), restCapOff: z.boolean().optional(),
   }),
+  'provider.models.get': z.strictObject(modelsTarget),
+  'provider.models.set': z.strictObject({ ...modelsTarget, revision: providerModels.shape.revision, mode: providerModelMode, selected: selectedModels }),
   'account.test': z.strictObject({ accountPin: id, model: id.optional() }),
   'account.update': z.strictObject({ accountPin: id, enabled: z.boolean().optional(), alias }),
   'provider.addApiKey': z.strictObject({ presetId: id, apiKey: z.string().trim().min(1).max(4096), alias }),
@@ -112,6 +123,7 @@ export const resultSchema = z.strictObject({
   subscriptionAccess: subscriptionAccessSchema.optional(),
   quotaPushTicket: z.strictObject({ ticket: pushTicketSchema, mobileId: transportId }).optional(),
   modelTracePush: z.strictObject({ available: z.boolean(), enabled: z.boolean() }).optional(),
+  providerModels: providerModels.optional(),
   arena: arenaReplySchema.optional(), modelTrace: modelTraceReplySchema.optional(), modelTraceSummary: modelTraceSummarySchema.optional(),
   ...z.object(botResultFields).partial().shape,
 }).refine(result => {

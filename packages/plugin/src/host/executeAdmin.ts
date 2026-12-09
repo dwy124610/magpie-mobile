@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { ActionParams, RpcResult } from '@magpie-mobile/protocol';
+import type { ActionParams, ProviderModels, RpcResult } from '@magpie-mobile/protocol';
 import { HostError } from '../hostContract';
 import { readAccounts, requestJSON } from './access';
 import type { HostAccount, HostOptions } from './access';
+import { ref, refs, text } from './collectSafe';
+import { executeProviderModelSelection } from './executeCli';
 import { executeProviderFilePolicy } from './executeFiles';
 import { asObject, pinRequired, requireProvider, requireUnrestricted, resolveLiveAccount } from './executeGateway';
 
@@ -54,6 +56,77 @@ function loginUser(account: HostAccount): string {
 
 function unconfirmed(): never {
   throw new HostError('HOST_ERROR', '未确认本机 Magpie 已保存更改，请刷新检查');
+}
+
+export async function executeProviderModels(options: HostOptions, params: ActionParams<'provider.models.get'> | ActionParams<'provider.models.set'>): Promise<RpcResult> {
+  requireUnrestricted(options, '当前 Mac 的供应商白名单限制了模型编辑');
+  const id = requireProvider(options, params.providerId);
+  const before = await requestAdmin(options, '/providers');
+  const account = params.accountPin === undefined ? undefined : resolveLiveAccount(await readAccounts(options, id), params.accountPin);
+  if (account && account.provider !== id) throw new HostError('FORBIDDEN', '只能编辑该供应商自己的账号模型');
+  const accountRef = account && (account.kind === 'key' ? account.id : loginUser(account));
+
+  function models(state: Row) {
+    const provider = providerFrom(state, id);
+    const grants = asObject(provider.accountModels) ?? {};
+    if (account?.kind === 'key') keyFrom(provider, account.id);
+    if (account?.kind === 'account' && asObject(provider.account)?.agent !== id) {
+      throw new HostError('UNAVAILABLE', '无法确认此供应商的本机登录管理标识');
+    }
+    const chosen = refs(accountRef && Object.hasOwn(grants, accountRef.toLowerCase())
+      ? grants[accountRef.toLowerCase()] : accountRef ? [] : provider.chosen);
+    const mode: ProviderModels['mode'] = accountRef ? chosen.length ? 'picked' : 'all'
+      : provider.noModels === true ? 'none' : provider.bestInFamily === true ? 'best'
+        : provider.freeOnly === true ? 'free' : chosen.length ? 'picked' : 'all';
+    const selected = mode === 'picked' ? chosen.sort() : [];
+    const catalog = new Map<string, ProviderModels['options'][number]>();
+    for (const item of recordList(provider.models ?? [])) {
+      const refId = ref(item.id);
+      if (refId && (!accountRef || item.on === true)) {
+        catalog.set(refId, { id: refId, name: text(item.name, 80) ?? refId.slice(0, 80), enabled: item.on === true });
+      }
+    }
+    if (accountRef) {
+      for (const [ids, hidden, names] of [
+        [provider.drawIds, provider.hiddenDrawers, provider.drawNames],
+        [provider.filmIds, provider.hiddenVideomakers, undefined],
+      ]) {
+        const excluded = new Set(refs(hidden));
+        for (const refId of refs(ids)) if (!excluded.has(refId) && !catalog.has(refId)) {
+          catalog.set(refId, { id: refId, name: text(asObject(names)?.[refId], 80) ?? refId.slice(0, 80), enabled: true });
+        }
+      }
+    }
+    const offered = [...catalog.keys()];
+    for (const refId of selected) if (!catalog.has(refId)) catalog.set(refId, { id: refId, name: refId.slice(0, 80), enabled: false });
+    const entries = [...catalog.values()].sort((a, b) => a.id.localeCompare(b.id));
+    if (entries.length > 2000 || selected.length > 1000) throw new HostError('UNAVAILABLE', '模型列表超出手机可编辑范围，请在 Mac 上操作');
+    const revision = createHash('sha256').update(JSON.stringify([id, params.accountPin, mode, selected, entries])).digest('base64url');
+    return { offered, value: { revision, mode, selected, options: entries } };
+  }
+
+  const current = models(before);
+  if (!('revision' in params)) return { providerModels: current.value };
+  if (current.value.revision !== params.revision) throw new HostError('CONFLICT', 'Mac 上的模型设置刚刚发生变化，请刷新模型列表');
+  const { mode } = params;
+  const selected = [...new Set(params.selected)].sort();
+  const known = new Set([...current.offered, ...current.value.selected]);
+  if (account && mode !== 'all' && mode !== 'picked' ||
+      (mode === 'picked') !== Boolean(selected.length) ||
+      selected.some(value => !known.has(value) || !account && ['all', 'none', 'best', 'free'].includes(value.toLowerCase()))) {
+    throw new HostError('BAD_REQUEST', '请从当前列表选择有效模型');
+  }
+  const matches = (value: ProviderModels) => value.mode === mode && JSON.stringify(value.selected) === JSON.stringify(selected);
+  if (matches(current.value)) return { providerModels: current.value };
+  if (accountRef) {
+    await requestAdmin(options, '/provider/accountmodels', { id, account: accountRef, allow: selected,
+      ...(selected.length ? { offered: current.offered } : {}) });
+  } else {
+    await executeProviderModelSelection(options, id, mode === 'picked' ? selected : [mode]);
+  }
+  const saved = models(await requestAdmin(options, '/providers')).value;
+  if (!matches(saved)) unconfirmed();
+  return { providerModels: saved };
 }
 
 export function checkedWeight(value: number): number {
