@@ -24,7 +24,7 @@ const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 type SubscriptionAction = Extract<Action, { method: `subscriptions.${string}` }>;
 const isSubscriptionAction = (action: Action): action is SubscriptionAction => action.method.startsWith('subscriptions.');
-const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
+export const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
 
 export class MobileBridge {
   private socket?: WebSocket;

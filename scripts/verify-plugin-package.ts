@@ -23,7 +23,9 @@ async function child() {
   mkdirSync(configDir, { recursive: true, mode: 0o700 });
   writeFileSync(join(configDir, 'gateway.json'), JSON.stringify({ pid: process.ppid, addr: '127.0.0.1:9', version: 'package-fixture' }));
   const { default: plugin } = await import(pathToFileURL(join(packageRoot, 'src', 'index.js')).href);
+  const { startStandalone } = await import(pathToFileURL(join(packageRoot, 'src', 'host/index.js')).href);
   assert.equal(plugin.id, 'magpie-plugin-mobile');
+  assert.equal(typeof startStandalone, 'function', 'Full bundle must expose the LaunchAgent entry point');
   const keepAlive = setInterval(() => {}, 1_000);
   process.once('SIGTERM', () => { clearInterval(keepAlive); process.exit(0); });
   await plugin.server({ directory: configDir }, { port: Number(pagePort), relayUrl: `ws://127.0.0.1:${relayPort}` });

@@ -16,6 +16,14 @@ bun test
 - `apps/mobile`：Expo 原生 App。二维码默认指向生产 WSS，配对也支持输入链接。不要打印或截屏尚未使用的配对链接或二维码。
 - 只有宿主必须经代理才能连接线上中继时，才给宿主进程设置 `MAGPIE_MOBILE_RELAY_PROXY`，例如 `http://127.0.0.1:45684`。只接受无凭证的 HTTP(S) 代理地址；未设置时保持直连。此设置只用于插件的 WSS CONNECT，TLS 验证与配对链接的中继域名不变，不能影响本机页面、网关调用或回环 `ws:`。
 
+## 构建全功能版 Mac 安装包
+
+在 `codex/mobile-full` 通过类型检查和测试后，在 Apple 芯片 Mac 上运行 `bun run plugin:pack:macos`。产物位于 `dist/macos/`，本机验收包的文件名以 `-local.pkg` 结尾。安装包会把助手放在当前用户的 `~/Applications`，点「安装或升级」后由 macOS 管理后台桥接。
+
+正式分发时，在同一验收提交使用 `MAGPIE_MACOS_APP_IDENTITY` 和 `MAGPIE_MACOS_INSTALLER_IDENTITY` 指定本机钥匙串中的 Developer ID 签名身份，用 `MAGPIE_MACOS_NOTARY_PROFILE` 指定已有的公证钥匙串配置，再运行 `bun run plugin:pack:macos --distribution`。构建会提交公证、附加并验证票据。
+
+后台桥接使用原有 Magpie 配置目录及固定插件入口。其他插件重载时桥接继续运行，网关恢复后重新读取实时状态。全功能版的选项继续来自原插件登记记录。对仅传给原插件进程的网关管理、代理等环境变量，安装助手会检查当前用户后台服务的环境能否继承相同值。无法继承时保留原安装，并显示需要核对的变量名。
+
 ## 更新 Mac 上已有的本地插件包
 
 从仓库根目录打包，再使用固定入口更新本机 Magpie：

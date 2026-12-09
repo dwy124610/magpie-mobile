@@ -20,9 +20,9 @@ function lockWindowsFile(path: string): (() => void) | undefined {
   return () => { lib.symbols.CloseHandle(handle); lib.close(); };
 }
 
-export function lockBridge(folder: string): (() => void) | undefined {
+export function lockBridge(folder: string, name = 'mobile-bridge.lock'): (() => void) | undefined {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const file = join(folder, 'mobile-bridge.lock');
+  const file = join(folder, name);
   if (process.platform === 'win32') return lockWindowsFile(file);
   const path = process.platform === 'darwin' ? '/usr/lib/libSystem.B.dylib' : 'libc.so.6';
   const lib = dlopen(path, { flock: { args: ['i32', 'i32'], returns: 'i32' } });

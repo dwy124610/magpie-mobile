@@ -31,7 +31,7 @@ export class RelaySetup {
   private controller?: AbortController;
 
   constructor(private readonly catalog: () => Promise<RelayCatalog>, private readonly deploy: DeployRelay,
-    private readonly gatewayUrl: string, private readonly connect = connectRelayTarget, private readonly agentRun = runRelayAgent) {}
+    private readonly gatewayUrl: string | (() => string), private readonly connect = connectRelayTarget, private readonly agentRun = runRelayAgent) {}
 
   async choices() {
     const { agents, providers } = await this.catalog();
@@ -84,7 +84,8 @@ export class RelaySetup {
       let connecting = false;
       let claimed = false;
       let lastConnectionError: HostError | undefined;
-      agentTask = this.agentRun(agent, job.model, this.gatewayUrl, job.host, async target => {
+      const gatewayUrl = typeof this.gatewayUrl === 'string' ? this.gatewayUrl : this.gatewayUrl();
+      agentTask = this.agentRun(agent, job.model, gatewayUrl, job.host, async target => {
         agentSignal.throwIfAborted();
         if (connecting || claimed) throw new HostError('CONFLICT', '已有连接正在处理');
         // The model may choose how to connect, but the user names the SSH destination.

@@ -2,7 +2,15 @@
 
 Magpie Mobile 由桌面插件和手机 App 组成。本指南适用于 1.3 系列。
 
-## 电脑端 · 安装自用插件
+## Mac · 安装全功能版
+
+适用于 Apple 芯片及 macOS 13 或更高版本。先安装并打开 Magpie，再打开收到的 Magpie Mobile 全功能版安装包。 [Magpie 官网](https://usemagpie.ai/)
+
+1. 安装包完成后，在 Magpie Mobile 安装助手点「安装或升级」。
+2. 如果 macOS 要求授权，打开「登录项与扩展」，允许 Magpie Mobile 在后台运行，然后回到安装助手继续。
+3. 安装完成后，从 Magpie 侧栏打开「插件 → 移动端操控」。升级时可以继续使用原有手机配对。
+
+## 电脑端 · 通过 Magpie 安装自用插件
 
 1. 安装并打开 macOS 或 Windows 版 Magpie，使用自用版的独立配置。 [Magpie 官网](https://usemagpie.ai/)
 2. macOS 运行 `magpie plugin add npm:magpie-plugin-mobile-full`，Windows 运行 `magpie.exe plugin add npm:magpie-plugin-mobile-full`。如果命令不在 PATH 中，请使用 Magpie 可执行文件的完整路径。

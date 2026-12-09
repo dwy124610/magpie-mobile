@@ -1,0 +1,4 @@
+#!/bin/sh
+# The package installs into the current user's home domain.
+/usr/bin/open -a "$HOME/Applications/Magpie Mobile Bridge.app" >/dev/null 2>&1 || :
+exit 0
