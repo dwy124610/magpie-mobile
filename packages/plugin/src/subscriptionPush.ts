@@ -14,13 +14,14 @@ const alertSchema = z.strictObject({
   id: transportId, startsAt: expiry, endsAt: expiry, expiresAt: expiry, finished: z.boolean(),
 });
 const alertKey = z.string().regex(/^(?:[A-Za-z0-9_-]{12}:(?:5h|week)|modeltrace)$/);
-const deviceSchema = pushGrantSchema.extend({ alerts: z.record(alertKey, alertSchema) });
+const deviceSchema = pushGrantSchema.extend({ alerts: z.record(alertKey, alertSchema), reportAfter: z.number().int().nonnegative().optional() });
 const dataSchema = z.strictObject({ devices: z.record(transportId, deviceSchema), revocations: z.array(pushGrantSchema) });
 const verificationSchema = z.strictObject({ ok: z.literal(true), expiresAt: expiry });
 type Data = z.infer<typeof dataSchema>;
 type Grant = z.infer<typeof pushGrantSchema>;
 type Alert = z.infer<typeof alertSchema>;
 type Projection = ReturnType<typeof projectSubscriptionGroup>;
+type ReportPushPage = { findings: { id: string; at: number; sequence?: number }[]; nextAfter: number | null };
 
 export class SubscriptionPush {
   private data?: Data;
@@ -31,7 +32,7 @@ export class SubscriptionPush {
 
   constructor(private readonly path: string, private readonly macId: string, private readonly endpoint: string,
     private readonly allowed: (mobileId: string) => boolean, private readonly read?: () => Promise<Subscriptions>,
-    private readonly modelTrace?: () => Promise<{ id: string; at: number } | null>) {}
+    private readonly modelTrace?: (after: number) => Promise<ReportPushPage>) {}
 
   private get topic() { return this.modelTrace ? 'modeltrace' : undefined; }
 
@@ -78,7 +79,7 @@ export class SubscriptionPush {
     this.edit(data => {
       if (previous && previous.capability !== grant.capability) this.queueRevocation(data, previous);
       if (allowed) {
-        data.devices[mobileId] = { ...grant, alerts: previous?.alerts ?? {} };
+        data.devices[mobileId] = { ...grant, alerts: previous?.alerts ?? {}, reportAfter: previous?.reportAfter };
       } else {
         delete data.devices[mobileId];
         this.queueRevocation(data, grant);
@@ -164,16 +165,7 @@ export class SubscriptionPush {
     }
     if (!this.timer || !Object.keys(this.load().devices).some(mobileId => this.enabled(mobileId))) return;
     if (this.modelTrace) {
-      const finding = await this.modelTrace();
-      const expiresAt = (finding?.at ?? 0) + 120 * minute;
-      if (!finding || expiresAt <= Date.now()) return;
-      for (const mobileId of Object.keys(this.load().devices)) {
-        if (!this.timer || !this.enabled(mobileId)) continue;
-        const previous = this.load().devices[mobileId]?.alerts.modeltrace;
-        const alert = previous?.id === finding.id ? previous :
-          { id: finding.id, startsAt: finding.at, endsAt: expiresAt, expiresAt, finished: false };
-        await this.deliver(mobileId, 'modeltrace', alert, expiresAt);
-      }
+      for (const mobileId of Object.keys(this.load().devices)) await this.deliverReports(mobileId, this.modelTrace);
       return;
     }
     const snapshot = await this.read!();
@@ -194,6 +186,30 @@ export class SubscriptionPush {
         const { outage } = projection;
         if (outage && outage.startsAt <= now + subscriptionAlertLead(kind)) await this.notify(key, kind, outage, now);
       }
+    }
+  }
+
+  private async deliverReports(mobileId: string, read: NonNullable<SubscriptionPush['modelTrace']>) {
+    let after = this.load().devices[mobileId]?.reportAfter ?? 0;
+    while (this.timer && this.enabled(mobileId)) {
+      const page = await read(after);
+      for (const finding of page.findings) {
+        if (!this.timer || !this.enabled(mobileId)) return;
+        const expiresAt = finding.at + 120 * minute;
+        if (expiresAt > Date.now()) {
+          const previous = this.load().devices[mobileId]?.alerts.modeltrace;
+          const alert = previous?.id === finding.id ? previous :
+            { id: finding.id, startsAt: finding.at, endsAt: expiresAt, expiresAt, finished: false };
+          await this.deliver(mobileId, 'modeltrace', alert, expiresAt);
+          const sent = this.load().devices[mobileId]?.alerts.modeltrace;
+          if (sent?.id !== finding.id || !sent.finished) return;
+        }
+        if (finding.sequence !== undefined && finding.sequence > after) {
+          after = finding.sequence;
+          this.edit(data => { if (data.devices[mobileId]) data.devices[mobileId].reportAfter = after; });
+        }
+      }
+      if (!page.nextAfter || page.nextAfter !== after) return;
     }
   }
 

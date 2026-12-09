@@ -1153,7 +1153,8 @@ export function BotSurface({ companion, visible, anchor, fingerprintRun, onFinge
     </Animated.View>
 
     <BotSheet companion={companion} visible={visible && alerts} anchor={anchor} onClose={() => setAlerts(false)} onNavigate={onNavigate}
-      alertsOnly onAsk={(text, id) => void submit(text, undefined, id, true)} />
+      alertsOnly onOpenReport={runId => { setAlerts(false); setFingerprints({ runId }); }}
+      onAsk={(text, id) => void submit(text, undefined, id, true)} />
 
     {inChat && selectedFile && <BotAttachmentSheet item={selectedFile} call={attachmentCall} online={online} onClose={() => setSelectedFile(undefined)} />}
 

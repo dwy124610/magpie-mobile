@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { z } from 'zod';
-import { count, equalSecret, id, isBotAction, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
+import { count, equalSecret, id, isBotAction, modelTraceRunIdSchema, parseAction, randomSecret, transportId } from '@magpie-mobile/protocol';
 import pluginPackage from '../package.json';
 import { DESKTOP_OWNER } from './bot/desktopChat';
 import type { MobileBridge } from './bridge';
@@ -173,6 +173,12 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
       const after = count.safeParse(Number(url.searchParams.get('after') ?? '0'));
       if (!after.success) return json({ error: '聊天事件游标无效', code: 'BAD_REQUEST' }, 400);
       try { return json(bridge.desktopChatUpdates(url.searchParams.get('epoch'), after.data)); }
+      catch (error) { return failed(error); }
+    }
+    if (url.pathname === '/api/bot/inspection-report-link' && request.method === 'GET') {
+      const runId = modelTraceRunIdSchema.safeParse(url.searchParams.get('runId'));
+      if (!runId.success) return json({ error: '巡检批次无效', code: 'BAD_REQUEST' }, 400);
+      try { return json({ url: await bridge.inspectionReportLink(runId.data) }); }
       catch (error) { return failed(error); }
     }
     if (url.pathname === '/api/bot/chat/quota' && request.method === 'GET') {

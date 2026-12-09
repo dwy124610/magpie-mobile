@@ -1,5 +1,7 @@
 import { accountRef, allowedQuotas, BOT_CATALOG_BYTES, botConfigSchema, botReadOrder, botStateSchema, isBotSnapshotPreset, randomId } from '@magpie-mobile/protocol';
 import type { ActionParams, BotAction, BotChatEvent, BotConfigPatch, BotEvent, BotMessage, BotMutation, BotOutcome, BotReceipt, BotState, BotTarget, RpcResult } from '@magpie-mobile/protocol';
+import { inspectionReportMessageId } from '@magpie-mobile/protocol';
+import type { readModelTraceReports } from '../modelTrace';
 import { Serial } from '../atomic';
 import { HostError } from '../hostContract';
 import type { BotHost, MagpieHost } from '../hostContract';
@@ -18,6 +20,7 @@ import { destructive, planDiffs, prepareWrite, readback, resetChoices } from './
 import type { PreparedWrite } from './writes';
 
 const pollMs = 30_000;
+const reportClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 type Body = Omit<BotMessage, 'id' | 'createdAt' | 'order' | 'role'>;
 const safeError = (error: unknown) => error instanceof HostError ? modelSafeText(error.message, 300) : '本机未完成操作，请刷新对应业务页后检查';
@@ -32,6 +35,7 @@ type BotServiceOptions = {
   chatEvent?: (event: BotChatEvent) => void;
   harness?: Harness;
   notify?: (notice: NonNullable<ReturnType<typeof inspectionNotification>>) => Promise<void>;
+  inspectionReports?: (after: number) => ReturnType<typeof readModelTraceReports>;
   now?: () => number;
   report?: (issue: string) => void;
 };
@@ -50,6 +54,7 @@ export class BotService {
   private tick?: ReturnType<typeof setInterval>;
   private expiration?: ReturnType<typeof setTimeout>;
   private running = false;
+  private reportRead?: Promise<void>;
 
   constructor(private readonly options: BotServiceOptions) {
     this.now = options.now ?? Date.now;
@@ -101,6 +106,7 @@ export class BotService {
       this.tick = undefined;
     } else if (!this.tick) {
       const tick = () => {
+        void this.syncInspectionReports().catch(() => this.options.report?.('暂时无法读取模型指纹巡检报告'));
         if (!this.options.online?.() && this.now() - this.lastInspection >= pollMs) {
           void this.options.sample().catch(() => this.options.report?.('无法读取管家的巡检状态'));
         }
@@ -109,6 +115,49 @@ export class BotService {
       tick();
     }
   }
+  syncInspectionReports(): Promise<void> {
+    const read = this.options.inspectionReports;
+    if (!read || !this.running || !this.store.current.config.enabled) return Promise.resolve();
+    this.reportRead ??= this.readInspectionReports(read).finally(() => { this.reportRead = undefined; });
+    return this.reportRead;
+  }
+
+  private async readInspectionReports(read: NonNullable<BotServiceOptions['inspectionReports']>) {
+    let after = this.store.current.modelTraceReportCursor ?? 0;
+    while (this.running && this.store.current.config.enabled) {
+      const page = await read(after);
+      if (!page?.reports.length || !this.running || !this.store.current.config.enabled) return;
+      for (const report of page.reports) {
+        if (report.sequence <= after) continue;
+        if (!this.running || !this.store.current.config.enabled) return;
+        const id = inspectionReportMessageId(report.runId);
+        const metrics = report.comparison === 'compared'
+          ? [{ label: '已恢复', value: String(report.counts.restored) },
+            { label: '新增 Luna 降智', value: String(report.counts.newLuna) },
+            { label: '持续 Luna 降智', value: String(report.counts.continuing) }]
+          : [{ label: '状态', value: report.status === 'completed' ? '暂无可对比结果' : '本轮未完成' },
+            { label: 'Luna 降智', value: String(report.results.find(result => result.status === 'luna')?.count ?? 0) }];
+        const time = reportClock.format(report.startedAt);
+        const exists = this.store.current.messages.some(message => message.id === id);
+        this.store.edit(data => {
+          data.modelTraceReportCursor = report.sequence;
+          if (!exists) addMessage(data, { role: 'system_alert', status: 'done', card: {
+            cardType: 'insight', topic: 'trace_diagnosis', title: 'ChatGPT 巡检报告',
+            sections: [{ heading: time + ' · ' + report.accounts + ' 个账号', rows: metrics }],
+          } }, report.finishedAt, id);
+          return true;
+        });
+        after = report.sequence;
+        if (!exists && this.store.current.config.macSystemNotify && this.options.notify) {
+          const body = metrics.map(({ label, value }) => label + ' ' + value).join(' · ');
+          void this.options.notify({ subtitle: 'ChatGPT 巡检报告 · ' + time, body })
+            .catch(() => this.options.report?.('未能发送 Mac 巡检报告通知'));
+        }
+      }
+      if (!page.nextAfter || page.nextAfter !== after) return;
+    }
+  }
+
   private scheduleExpiration() {
     clearTimeout(this.expiration);
     if (!this.running) return;

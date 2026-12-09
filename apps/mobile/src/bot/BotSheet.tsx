@@ -3,7 +3,7 @@ import { Animated, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Platfo
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSlideProgress } from '../motion';
 import { useStore } from 'zustand';
-import { botReadOrder, boundBotMessage, configCard, isBotSnapshotPreset, quotaCard, randomId, timeLabel } from '@magpie-mobile/protocol';
+import { botReadOrder, boundBotMessage, configCard, isBotSnapshotPreset, quotaCard, randomId, reportRunIdFromMessage, timeLabel } from '@magpie-mobile/protocol';
 import type { BotMessage, BotPreset, BotQuickAction, BotSummary, BotWindow, RpcResult } from '@magpie-mobile/protocol';
 import type { Companion } from '../companion';
 import { Icon } from '../icons';
@@ -51,10 +51,11 @@ export function BotAlertBanner({ alert, open, dismiss }: { alert: Alert; open: (
   </View>;
 }
 
-export function BotSheet({ companion, visible, anchor, onClose, onNavigate, alertsOnly, onAsk, upgradeHint }: {
+export function BotSheet({ companion, visible, anchor, onClose, onNavigate, alertsOnly, onAsk, upgradeHint, onOpenReport }: {
   companion: Companion; visible: boolean; anchor?: { id: string; order: number };
   onClose: () => void; onNavigate: (accountPin: string) => void;
   alertsOnly?: boolean; onAsk?: (text: string, sourceId: string) => void; upgradeHint?: boolean;
+  onOpenReport?: (runId: string) => void;
 }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
@@ -260,10 +261,17 @@ export function BotSheet({ companion, visible, anchor, onClose, onNavigate, aler
           }}
           ListEmptyComponent={state ? <Label tone="muted" style={styles.empty}>当前没有需要处理的事项。</Label> :
             !issues.load ? <Label tone="muted" style={styles.empty}>正在读取管家…</Label> : undefined}
-          renderItem={({ item }) => <BotMessageView message={item} canRun={online} pending={pending.has(item.id)}
-            error={issues[item.id]} quick={(action, window) => quick(item.id, action, window)}
-            choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
-            confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />}
+          renderItem={({ item }) => {
+            const runId = item.role === 'system_alert' && item.card?.cardType === 'insight' && reportRunIdFromMessage(item.id);
+            return <View>
+              <BotMessageView message={item} canRun={online} pending={pending.has(item.id)}
+                error={issues[item.id]} quick={(action, window) => quick(item.id, action, window)}
+                choose={choice?.id === item.id ? choice : undefined} cancelChoice={() => setChoice(undefined)}
+                confirm={(approvalId, decision) => call(item.id, () => run('bot.confirmAction', { approvalId, decision }))} />
+              {runId && onOpenReport && <Button label="查看本轮报告" variant="secondary" testID="bot-open-inspection-report"
+                onPress={() => onOpenReport(runId)} />}
+            </View>;
+          }}
         />
         <Animated.View
           pointerEvents={unseen ? 'auto' : 'none'}

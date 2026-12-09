@@ -1,16 +1,40 @@
-import { modelTraceReplySchema, modelTraceRunSchema } from '@magpie-mobile/protocol';
+import { modelTraceReplySchema, modelTraceReportsSchema, modelTraceRunSchema } from '@magpie-mobile/protocol';
 import type { ModelTraceRequest } from '@magpie-mobile/protocol';
 import { HostError } from './hostContract';
 import { modelTraceLocal, ModelTraceLocalError } from './modelTraceLocal';
 
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
 export function createModelTraceCaller(configDir: string, providerLimit?: string) {
   return async (input: ModelTraceRequest) => {
     try {
-      return modelTraceReplySchema.parse(await modelTraceLocal(configDir, 'mobile', { input, providerLimit }));
+      const reply = await modelTraceLocal(configDir, 'mobile', { input, providerLimit }).catch(error => {
+        if (!providerLimit && missing(error) && ['state', 'details', 'inspectionReport'].includes(input.op)) {
+          return modelTraceLocal(configDir, 'reports', { input });
+        }
+        throw error;
+      });
+      return modelTraceReplySchema.parse(reply);
     } catch (error) {
       throw new HostError('UNAVAILABLE', error instanceof ModelTraceLocalError ? error.message : '请确认已绑定的电脑正在运行模型指纹插件。');
     }
   };
+}
+
+export async function readModelTraceReports(configDir: string, after: number) {
+  try {
+    const input = { op: 'inspectionReports', after };
+    const reply = await modelTraceLocal(configDir, 'reports', { input }).catch(error => {
+      if (!missing(error)) throw error;
+      return modelTraceLocal(configDir, 'mobile', { input });
+    });
+    return modelTraceReportsSchema.parse(reply);
+  } catch (error) {
+    if (missing(error) || error instanceof ModelTraceLocalError && error.code === 'invalid_request') {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export async function latestModelTraceAlert(configDir: string) {

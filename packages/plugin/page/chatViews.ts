@@ -3,6 +3,7 @@ import type { BlockNode, InlineNode } from '../../protocol/src/botMarkdown';
 import type { BotAttachment } from '../../protocol/src/botAttachment';
 import type { BotCard, BotMessage, BotMutation, BotQuickAction } from '../../protocol/src/bot';
 import type { BotChatItem } from '../../protocol/src/botChat';
+import { reportRunIdFromMessage } from '../../protocol/src/modelTrace';
 import { replyFollowUps } from './chatFollowUps';
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
@@ -133,6 +134,7 @@ export function facts(rows: Array<[label: string, value: string]>) {
 type CardOperations = {
   busy?: boolean;
   quick(messageId: string, action: BotQuickAction): void;
+  openReport(runId: string): void;
   confirm(approvalId: string, decision: 'confirm' | 'cancel'): void;
 };
 const mutationStatus: Record<BotMutation['status'], string> = {
@@ -214,7 +216,10 @@ export function messageCards(message: BotMessage, operations: CardOperations) {
   if (message.card) {
     const busy = operations.busy || (message.card.cardType !== 'mutation' &&
       (message.status === 'working' || message.effect?.status === 'pending_confirm'));
-    cards.push(cardView(message.id, message.card, { ...operations, busy }));
+    const card = cardView(message.id, message.card, { ...operations, busy });
+    const runId = message.role === 'system_alert' && message.card.cardType === 'insight' && reportRunIdFromMessage(message.id);
+    if (runId) card.append(button('查看本轮报告', () => operations.openReport(runId)));
+    cards.push(card);
   }
   if (message.effect) cards.push(cardView(message.id, message.effect, operations));
   return cards;

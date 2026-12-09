@@ -157,7 +157,7 @@ function renderMessages(mode: 'normal' | 'older' | 'bottom' = 'normal') {
     let row = rows.get(id);
     if (!row || key !== row.key) {
       const view = messageView(item, {
-        busy, working, latestReply: id === lastReply, copy, file: openFile, quick, confirm,
+        busy, working, latestReply: id === lastReply, copy, file: openFile, quick, confirm, openReport,
         regenerate: messageId => void operation({ kind: 'regenerate', chatId: DESKTOP_CHAT_ID, messageId }, idForRequest()),
         followUp: (messageId, text) => void send(text, undefined, messageId),
         version: (messageId, versionId) => void operation({ kind: 'version', chatId: DESKTOP_CHAT_ID, messageId, versionId }),
@@ -466,6 +466,12 @@ function showSearch() {
   });
   openDialog('搜索消息', field, state, list, more);
   field.focus();
+}
+
+function openReport(runId: string) {
+  void api('bot/inspection-report-link?' + new URLSearchParams({ runId }), undefined, { recover: false }).then(value => {
+    location.assign((value as { url: string }).url);
+  }).catch(report);
 }
 
 function quick(messageId: string, action: BotQuickAction) {

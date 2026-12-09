@@ -1,4 +1,4 @@
-import type { createModelTraceCaller } from './modelTrace';
+import type { createModelTraceCaller, readModelTraceReports } from './modelTrace';
 import { dirname, join } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
@@ -59,7 +59,8 @@ export class MobileBridge {
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
     private readonly arena?: ReturnType<typeof createArenaCaller>,
     private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush,
-    private readonly modelTrace?: ReturnType<typeof createModelTraceCaller>, private readonly fingerprintPush?: SubscriptionPush) {
+    private readonly modelTrace?: ReturnType<typeof createModelTraceCaller>, private readonly fingerprintPush?: SubscriptionPush,
+    private readonly inspectionReports?: { read(after: number): ReturnType<typeof readModelTraceReports>; link(runId: string): Promise<string> }) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     // Upgrades keep an already paired device on its existing relay until the user changes the transport.
@@ -73,6 +74,7 @@ export class MobileBridge {
         sample: () => this.refresh(),
         event: event => this.botEvent(event),
         chatEvent: event => this.chatEvent(event),
+        inspectionReports: this.inspectionReports?.read,
         notify: async ({ subtitle, body }) => {
           if (process.platform !== 'darwin') return;
           const script = 'on run argv\n  display notification (item 2 of argv) with title "Magpie 管家" subtitle (item 1 of argv)\nend run';
@@ -84,14 +86,25 @@ export class MobileBridge {
     } catch { this.issue = '本机管家数据无法读取'; }
   }
 
+  syncInspectionReports() {
+    return this.bot?.syncInspectionReports() ?? Promise.resolve();
+  }
+
+  async inspectionReportLink(runId: string) {
+    if (!this.inspectionReports || !this.modelTrace) throw new HostError('UNAVAILABLE', '请在本机开启模型指纹桥接。');
+    const result = await this.modelTrace({ op: 'details', runId, after: Number.MAX_SAFE_INTEGER });
+    if (!('run' in result) || result.run?.origin !== 'scheduled') throw new HostError('NOT_FOUND', '该巡检报告已过保留期或不存在。');
+    return this.inspectionReports.link(runId);
+  }
+
   private get transportSelected() { return this.settings.hasSelection || this.legacySelection; }
 
   start() {
     if (this.running) return;
     this.running = true;
     this.subscriptionPush?.start();
-    this.fingerprintPush?.start();
     this.bot?.start();
+    this.fingerprintPush?.start();
     if (!this.transportSelected) return;
     const route = this.settings.resolve();
     try {

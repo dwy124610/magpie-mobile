@@ -21,7 +21,8 @@ import { createRelayAgentCatalog } from './relayAgents';
 import { createRelayDeployment } from './relayDeploy';
 import { RelaySetup } from './relaySetup';
 import { createArenaCaller } from './arena';
-import { createModelTraceCaller, latestModelTraceAlert } from './modelTrace';
+import { createModelTraceCaller, latestModelTraceAlert, readModelTraceReports } from './modelTrace';
+import { modelTraceReportLink } from './modelTraceLocal';
 
 interface Gateway {
   addr?: string;
@@ -88,13 +89,24 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
     const push = pushEndpoint ? new SubscriptionPush(join(configDir, 'mobile-quota-push.json'), disk.current.macId, pushEndpoint,
       mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId && device.shareSubscriptions && device.quotaNotifications),
       subscriptions) : undefined;
-    const fingerprintPush = modelTracePushEndpoint && !allowedProvider
+    const inspectionReports = !allowedProvider ? {
+      read: (after: number) => readModelTraceReports(configDir, after),
+      link: (runId: string) => modelTraceReportLink(configDir, runId),
+    } : undefined;
+    const fingerprintPush = modelTracePushEndpoint && inspectionReports
       ? new SubscriptionPush(join(configDir, 'mobile-modeltrace-push.json'), disk.current.macId, modelTracePushEndpoint,
         mobileId => disk.current.pairedMobiles.some(device => device.mobileId === mobileId),
-        undefined, () => latestModelTraceAlert(configDir)) : undefined;
+        undefined, async after => {
+          await bridge.syncInspectionReports();
+          const page = await inspectionReports.read(after);
+          if (page) return { findings: page.reports.map(report => ({ id: report.runId, at: report.finishedAt, sequence: report.sequence })),
+            nextAfter: page.nextAfter };
+          const legacy = await latestModelTraceAlert(configDir);
+          return { findings: legacy ? [legacy] : [], nextAfter: null };
+        }) : undefined;
     const relaySetup = new RelaySetup(createRelayAgentCatalog(hostOptions, () => host.bot?.models() ?? []),
       createRelayDeployment(relayProxy?.origin), gatewayOrigin);
-    const bridge = new MobileBridge(transport, {
+    const bridge: MobileBridge = new MobileBridge(transport, {
       macId: disk.current.macId, hostname: hostname().slice(0, 128) || 'Mac',
       get magpieVersion() { return gateway().version || 'Magpie'; },
       get gatewayPort() {
@@ -102,7 +114,7 @@ async function serveBridge(configDir: string, options: BridgeOptions, gateway: (
         return Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
       },
     }, disk, host, relayProxy?.origin, createArenaCaller(configDir, disk.current.exchangeKey, allowedProvider), subscriptions, push,
-    createModelTraceCaller(configDir, allowedProvider), fingerprintPush);
+    createModelTraceCaller(configDir, allowedProvider), fingerprintPush, inspectionReports);
     // An open native frame can keep the previous page script after an update.
     const [pageScript, quotaScript] = await Promise.all([
       readFile(new URL('../page/page.js', import.meta.url)), quotaAnalysisScript().then(script => script.arrayBuffer()),

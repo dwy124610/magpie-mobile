@@ -1876,6 +1876,7 @@ const categories = {
 const alertStates = { active: '待处理', handled: '已处理', recovered: '已恢复' };
 let cachedAlerts = [];
 let recordFilter = 'all';
+const reportRunId = messageId => /^inspection-report-[a-f0-9-]{36}$/i.test(messageId) ? messageId.slice('inspection-report-'.length) : undefined;
 const filterButtons = [...$('record-filters').querySelectorAll('[data-filter]')];
 
 function renderFilteredRecords() {
@@ -1901,8 +1902,33 @@ function renderFilteredRecords() {
     return;
   }
 
-  const rows = filtered.map(({ card, createdAt, context }) => {
+  const rows = filtered.map(({ id, card, createdAt, context }) => {
     const row = element('article', 'record-row');
+    const runId = reportRunId(id);
+    if (card.cardType === 'insight' && runId) {
+      const dot = element('span', 'record-dot');
+      dot.dataset.tone = 'primary';
+      const main = element('div', 'record-main');
+      const head = element('div', 'record-head');
+      head.append(element('h3', '', card.title));
+      const section = card.sections[0];
+      const status = element('p', 'record-summary', section?.heading ?? '');
+      main.append(head, status, element('p', 'record-summary', section?.rows.map(item => item.label + ' ' + item.value).join(' · ') ?? ''));
+      const action = element('button', 'secondary', '查看本轮报告');
+      action.type = 'button';
+      action.onclick = async () => {
+        action.disabled = true;
+        try {
+          const { url } = await api('bot/inspection-report-link?' + new URLSearchParams({ runId }), undefined, { recover: false });
+          location.assign(url);
+        } catch (error) {
+          status.textContent = error.message;
+          action.disabled = false;
+        }
+      };
+      row.append(dot, main, action);
+      return row;
+    }
     const severityTone = card.status === 'active'
       ? (card.severity === 'info' ? 'primary' : card.severity)
       : card.status === 'recovered' ? 'success' : 'neutral';
@@ -1981,7 +2007,8 @@ function renderBot(state) {
   updateStickyBar();
 
   if (prior?.revision === state.revision) return;
-  cachedAlerts = state.messages.filter(message => message.card?.cardType === 'alert').slice().reverse();
+  cachedAlerts = state.messages.filter(message => message.card?.cardType === 'alert' ||
+    message.card?.cardType === 'insight' && message.role === 'system_alert' && reportRunId(message.id)).slice().reverse();
   renderFilteredRecords();
 }
 

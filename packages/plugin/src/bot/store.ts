@@ -41,7 +41,7 @@ const turnSchema = z.strictObject({
   preset: botPresetSchema.optional(), sourceId: transportId.optional(),
 });
 const stateSchema = legacySchema.extend({
-  version: z.literal(2), messages: z.array(botMessageSchema),
+  version: z.literal(2), messages: z.array(botMessageSchema), modelTraceReportCursor: count.optional(),
   actions: z.array(legacySchema.shape.actions.element), runs: z.array(legacySchema.shape.runs.element),
   approvals: z.array(approvalSchema), chats: z.array(botChatSummarySchema), turns: z.array(turnSchema),
   chatRuns: z.record(transportId, botChatRunSchema),

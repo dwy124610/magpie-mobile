@@ -160,8 +160,12 @@ function Shell() {
       void companion.select(fingerprintLink.macId).catch(() => setFingerprintLink(undefined));
       return;
     }
-    if (state.status !== 'online' || !state.hasSnapshot) return;
+    if (state.status !== 'online' || !state.hasSnapshot) {
+      if (state.status === 'offline') setProblem('巡检所在的 Mac 暂未连接，连接后会打开本轮报告。');
+      return;
+    }
     if (!state.usageOnly) {
+      setProblem('');
       setFingerprintRun(fingerprintLink.runId);
       setBotMounted(true);
       setBotOpen(true);
