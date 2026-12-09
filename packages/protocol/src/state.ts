@@ -68,6 +68,8 @@ export const botSummarySchema = z.strictObject({
   latestUnreadAlert: z.strictObject({ messageId: transportId, order: count, title: z.string().max(160), severity: z.enum(['warning', 'danger']) }).optional(),
 });
 export const transportKindSchema = z.enum(['lan', 'vps', 'official']);
+// Keep the numeric wire format readable by older mobile clients.
+export const UNLIMITED_RELAY_QUOTA = Number.MAX_SAFE_INTEGER;
 export const transportQuotaSchema = z.object({ usedBytes: count, quotaBytes: count.positive() });
 export const transportSchema = z.object({
   kind: transportKindSchema,

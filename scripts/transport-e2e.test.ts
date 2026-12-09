@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +7,8 @@ import { DEFAULT_RELAY, parsePairUri } from '@magpie-mobile/protocol';
 import { Companion } from '../apps/mobile/src/companion';
 import { MobileBridge } from '../packages/plugin/src/bridge';
 import { IdentityStore } from '../packages/plugin/src/identity';
-import { lanHosts, TransportSettings } from '../packages/plugin/src/transport';
+import { serveBindingPage } from '../packages/plugin/src/page';
+import { lanHosts, TransportSettings, verifyOfficialKey } from '../packages/plugin/src/transport';
 import { QuotaDatabase } from '../packages/relay/src/quota';
 import { startRelay } from '../packages/relay/src/server';
 import { probeSnapshot } from './relay-probe';
@@ -30,7 +31,7 @@ function phoneFixture() {
 
 function bridgeFixture(folder: string, settings: TransportSettings, select = true) {
   const disk = new IdentityStore(folder);
-  if (select) settings.save(settings.draft({ mode: 'official' }));
+  if (select) settings.save({ ...settings.preferences, mode: 'official', officialKey: 'fixture-local-key' });
   const mac = { macId: disk.current.macId, hostname: 'Transport QA', magpieVersion: 'QA', gatewayPort: 3425 };
   const bridge = new MobileBridge(settings, mac, disk, {
     async collect(info, revision) { return probeSnapshot(info, revision); },
@@ -49,25 +50,73 @@ test('a fresh plugin sends no relay request until the first transport is saved',
   } });
   const settings = new TransportSettings(folder, undefined, `ws://127.0.0.1:${listener.port}`);
   const { bridge } = bridgeFixture(folder, settings, false);
+  const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+  const pagePort = reservation.port!;
+  await reservation.stop(true);
+  const page = serveBindingPage(pagePort, bridge, 'fixture-page-session');
   try {
     bridge.start();
     expect(bridge.status().transport.selected).toBe(false);
     await expect(bridge.createPairing()).rejects.toThrow('请先选择并保存连接方式');
     await Bun.sleep(60);
     expect(requests).toBe(0);
-    expect(await bridge.configureTransport({ mode: 'official' })).toMatchObject({
-      switched: false, reconnected: true, status: { transport: { selected: true } },
-    });
-    await until(() => requests > 0, 'A saved official transport did not connect');
-    expect(new TransportSettings(folder).hasSelection).toBe(true);
+    await expect(bridge.configureTransport({ mode: 'official' })).rejects.toThrow('需要 KEY');
+    await expect(bridge.configureTransport({ mode: 'official', officialKey: '' })).rejects.toThrow('需要 KEY');
+    for (const officialKey of [undefined, '']) {
+      const response = await fetch(`http://127.0.0.1:${page.port}/api/transport`, {
+        method: 'POST', headers: { 'X-Magpie-Bridge': 'fixture-page-session', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'official', officialKey }),
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toContain('需要 KEY');
+    }
+    expect(requests).toBe(0);
+    expect(new TransportSettings(folder).hasSelection).toBe(false);
   } finally {
     bridge.stop();
+    await page.stop(true);
     await listener.stop(true);
     rmSync(folder, { recursive: true, force: true });
   }
 });
 
-test('a previously paired Mac without saved transport keeps its existing relay', async () => {
+test('invalid, revoked and exhausted KEYs cannot replace saved settings or paired devices', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'magpie-key-validation-'));
+  const quota = new QuotaDatabase(join(folder, 'quota.sqlite'));
+  const relay = startRelay({ port: 0, quota });
+  const settings = new TransportSettings(folder, undefined, `ws://127.0.0.1:${relay.port}`);
+  const { bridge, disk, connected } = bridgeFixture(folder, settings, false);
+  const valid = quota.create(1024 ** 3);
+  const revoked = quota.create(1024);
+  const exhausted = quota.create(1024);
+  quota.revoke(revoked.keyId);
+  quota.flush(exhausted.keyId, 1024);
+  try {
+    bridge.start();
+    await bridge.configureTransport({ mode: 'official', officialKey: valid.key });
+    await until(connected, 'Valid KEY did not connect');
+    const mobileId = randomUUID();
+    disk.add({ mobileId, deviceName: 'Keep paired', mobilePubKey: randomBytes(32).toString('base64url'),
+      authHash: randomBytes(32).toString('base64url'), pairedAt: new Date().toISOString() });
+    const before = readFileSync(join(folder, 'mobile-transport.json'), 'utf8');
+    for (const key of [`mmk_${randomBytes(32).toString('base64url')}`, revoked.key, exhausted.key]) {
+      await expect(bridge.configureTransport({ mode: 'official', officialKey: key })).rejects.toThrow(/KEY 无效|流量已用尽/);
+      expect(readFileSync(join(folder, 'mobile-transport.json'), 'utf8') === before).toBe(true);
+      expect(connected()).toBe(true);
+      expect(disk.current.pairedMobiles.map(device => device.mobileId)).toEqual([mobileId]);
+    }
+    await bridge.configureTransport({ mode: 'official', officialKey: '' });
+    expect(connected()).toBe(true);
+    expect(quota.lookup(valid.key)?.usedBytes).toBe(0);
+  } finally {
+    bridge.stop();
+    await relay.stop(true);
+    quota.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a previously paired Mac without a KEY retains its devices but cannot use the official relay', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'magpie-transport-legacy-'));
   const relay = startRelay({ port: 0 });
   const createSettings = () => new TransportSettings(folder, undefined, `ws://127.0.0.1:${relay.port}`);
@@ -78,13 +127,21 @@ test('a previously paired Mac without saved transport keeps its existing relay',
   const { bridge, connected } = bridgeFixture(folder, createSettings(), false);
   try {
     bridge.start();
-    await until(connected, 'Previously paired Mac did not reconnect');
+    expect(connected()).toBe(false);
+    expect(bridge.status().issue).toContain('需要 KEY');
     expect(bridge.status().devices.map(device => device.mobileId)).toEqual([mobileId]);
   } finally {
     bridge.stop();
     await relay.stop(true);
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test('an official relay that skips KEY authentication cannot validate a KEY', async () => {
+  const relay = startRelay({ port: 0 });
+  try {
+    await expect(verifyOfficialKey(`ws://127.0.0.1:${relay.port}`, 'fixture-local-key')).rejects.toThrow('未启用 KEY 校验');
+  } finally { await relay.stop(true); }
 });
 
 test('two phones use separate one-time codes and stay connected to the same Mac', async () => {
@@ -137,7 +194,9 @@ test('official KEY gates readiness, meters data, exhausts, renews and revokes on
   const quota = new QuotaDatabase(path);
   const relay = startRelay({ port: 0, quota });
   const address = `ws://127.0.0.1:${relay.port}`;
-  const { bridge, disk, connected } = bridgeFixture(folder, new TransportSettings(folder, undefined, address));
+  const settings = new TransportSettings(folder, undefined, address);
+  settings.save({ ...settings.preferences, mode: 'official' });
+  const { bridge, disk, connected } = bridgeFixture(folder, settings, false);
   const { phone, vault, state, online } = phoneFixture();
   function cli(...args: string[]) {
     const result = Bun.spawnSync([process.execPath, new URL('../packages/relay/src/cli.ts', import.meta.url).pathname, 'key', ...args], {
@@ -148,7 +207,7 @@ test('official KEY gates readiness, meters data, exhausts, renews and revokes on
   }
   try {
     const first = JSON.parse(cli('create', '--quota', '10KiB', '--label', 'Trial'));
-    const second = JSON.parse(cli('create', '--quota', '1GiB'));
+    const second = JSON.parse(cli('create', '--quota', 'unlimited'));
     expect(/^mmk_[\w-]{43}$/.test(first.key)).toBe(true);
     expect(cli('list').includes(first.key)).toBe(false);
     expect(cli('list').includes(second.key)).toBe(false);
@@ -193,7 +252,7 @@ test('official KEY gates readiness, meters data, exhausts, renews and revokes on
     expect(state().transportFailure).toBeNull();
     const unchanged = await bridge.configureTransport({ mode: 'official', officialKey: '' });
     expect(unchanged).toMatchObject({ switched: false, reconnected: false });
-    expect((await phone.run('state.getNow', {})).snapshot?.transport?.quota?.quotaBytes).toBe(1024 ** 3);
+    expect((await phone.run('state.getNow', {})).snapshot?.transport?.quota?.quotaBytes).toBe(Number.MAX_SAFE_INTEGER);
 
     cli('revoke', second.keyId);
     const revokeCompleted = performance.now();

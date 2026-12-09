@@ -170,7 +170,7 @@ function relayLabel(data) {
   const { selected, mode: transportMode, host, quota } = data.transport;
   if (selected === false) return '未选择连接方式';
   const label = transportMode === 'official' ? '官方中继' : transportMode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
-  return data.connected && quota ? `${label} · 余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB` : label;
+  return data.connected && quota ? `${label} · ${quota.quotaBytes === Number.MAX_SAFE_INTEGER ? '不限量' : `余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB`}` : label;
 }
 
 function routeKey({ mode: transportMode, host, vpsUrl, lanPort }) {
@@ -198,7 +198,8 @@ function renderTransport() {
     const quota = config.quota;
     $('official-quota').hidden = !bindingReachable || !bindingState.connected || !quota;
     if (quota) {
-      $('official-usage').textContent = `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)} GiB`;
+      $('official-usage').textContent = quota.quotaBytes === Number.MAX_SAFE_INTEGER ? `已用 ${gib(quota.usedBytes)} GiB · 不限量` : `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)} GiB`;
+      $('official-progress').hidden = quota.quotaBytes === Number.MAX_SAFE_INTEGER;
       $('official-progress').max = quota.quotaBytes;
       $('official-progress').value = quota.usedBytes;
     }
@@ -255,7 +256,7 @@ async function saveTransport(draft) {
   transportBusy = true;
   const vps = draft.mode === 'vps';
   if (vps) vpsNotice = { tone: 'neutral', text: '正在检测中继…' };
-  else transportMessage('neutral', '正在保存…');
+  else transportMessage('neutral', draft.mode === 'official' ? '正在验证 KEY…' : '正在保存…');
   renderTransport();
   try {
     const result = await api('transport', draft);
