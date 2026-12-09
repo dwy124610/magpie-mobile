@@ -1,4 +1,4 @@
-import type { QuotaUsage, QuotaWindow } from '@magpie-mobile/protocol';
+import type { QuotaUsage, QuotaWindow, QuotaAccount } from '@magpie-mobile/protocol';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
@@ -8,9 +8,7 @@ import type { RunAction } from '../screenProps';
 import { Button, Card, Label, usePalette } from '../ui';
 import { useClockValue } from '../clock';
 import { dateTimeLabel } from './screenHelpers';
-import type { QuotaAccount } from './quotaUsage';
-import { quotaUnit, windowLabel } from './quotaFamilies';
-import { resetCountdown } from './quotaUsage';
+import { quotaUnit, windowLabel, resetCountdown } from '@magpie-mobile/protocol';
 
 export const quotaNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const amount = (value: number, unit: string) => `${quotaNumber.format(value)} ${quotaUnit(unit)}`;

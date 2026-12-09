@@ -33,9 +33,19 @@ async function verify() {
   const [pagePort, relayPort] = reservations.map(server => server.port!);
   assert(pagePort && relayPort);
   await Promise.all(reservations.map(server => server.stop(true)));
-  const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request =>
-    new URL(request.url).pathname === '/api/hello' ? Response.json({ name: 'magpie', version: 'package-fixture' }) : new Response(null, { status: 404 }),
-  });
+  const today = { calls: 1, errors: 0, input: 3, output: 2, cache_read: 0, cache_write: 0, cost: 0, unpriced: 0 };
+  const gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
+    const url = new URL(request.url);
+    switch (url.pathname) {
+      case '/api/hello': return Response.json({ name: 'magpie', version: 'package-fixture' });
+      case '/v1/magpie/usage': return Response.json({ ...today, period: url.searchParams.get('period'), bucket: 'day', series: [] });
+      case '/v1/magpie/quotas':
+        return Response.json({ data: [{ provider: 'fixture', user: 'fixture@example.invalid', kind: 'subscription',
+          plan: 'Fixture', windows: [{ name: '5h', remaining: 42 }] }] });
+      case '/v1/magpie/quotas/history': return Response.json({ data: [] });
+      default: return new Response(null, { status: 404 });
+    }
+  } });
   let processChild: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
   try {
     const started = performance.now();
@@ -53,7 +63,7 @@ async function verify() {
     assert.equal(manifest.license, 'MIT');
     assert.equal(readFileSync(join(packageRoot, 'LICENSE'), 'utf8'),
       readFileSync(join(import.meta.dir, '..', 'LICENSE'), 'utf8'));
-    for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js']) {
+    for (const file of ['src/index.js', 'src/host/index.js', 'src/page/page.html', 'src/page/page.js', 'src/page/quotaAnalysis.js']) {
       assert(await Bun.file(join(packageRoot, file)).exists(), `Package is missing ${file}`);
     }
     const files = readdirSync(packageRoot, { recursive: true }).map(String);
@@ -67,6 +77,10 @@ async function verify() {
       assert.equal(await Bun.file(join(packageRoot, 'src', 'page', file)).text(),
         await Bun.file(join(pluginRoot, 'page', file)).text(), `Packaged ${file} must match the current source`);
     }
+    const quota = await Bun.build({ entrypoints: [join(pluginRoot, 'page', 'quotaAnalysis.ts')], target: 'browser', format: 'iife' });
+    assert(quota.success && quota.outputs[0]);
+    assert.equal(await Bun.file(join(packageRoot, 'src', 'page', 'quotaAnalysis.js')).text(),
+      await quota.outputs[0].text(), 'Packaged quota script must match the current source');
     const bundle = await Bun.build({ entrypoints: [join(pluginRoot, 'src', 'index.ts')],
       target: 'bun', format: 'esm', env: 'disable', metafile: true });
     assert(bundle.success && bundle.outputs.length === 1);
@@ -91,6 +105,7 @@ async function verify() {
       try {
         const html = await fetch(origin).then(response => response.text());
         assert(html.includes('id="transport-mode"'));
+        assert(html.includes('id="quota-analysis-nav"'));
         assert(html.includes('请求数、Token 和费用汇总'));
         assert(!html.includes('与管家聊'));
         csrf = /name="bridge-session" content="([^"]+)"/.exec(html)?.[1] ?? '';
@@ -99,6 +114,22 @@ async function verify() {
       } catch { /* Wait for the packaged plugin's deferred server startup. */ }
       await Bun.sleep(30);
     }
+    const quotaAsset = await fetch(`${origin}/quotaAnalysis.js`);
+    assert.equal(quotaAsset.status, 200);
+    assert.equal(await quotaAsset.text(), await quota.outputs[0].text());
+    assert.equal((await fetch(`${origin}/api/quota-analysis/usage`)).status, 403);
+    const quotaHeaders = { 'x-magpie-bridge': csrf };
+    const usageResponse = await fetch(origin + '/api/quota-analysis/usage', { headers: quotaHeaders });
+    assert.equal(usageResponse.status, 200);
+    const ledger = await usageResponse.json() as { usage: { today: { costUsd: number; costComplete: boolean; byModel: unknown[] } } };
+    assert.equal(ledger.usage.today.costUsd, 0);
+    assert.equal(ledger.usage.today.costComplete, true);
+    assert.deepEqual(ledger.usage.today.byModel, []);
+    const subscriptionResponse = await fetch(origin + '/api/quota-analysis/subscriptions', { headers: quotaHeaders });
+    assert.equal(subscriptionResponse.status, 200);
+    const quotaPayload = await subscriptionResponse.text();
+    assert(quotaPayload.includes('"left":42') && !quotaPayload.includes('fixture@example.invalid'));
+    assert.equal((await fetch(origin + '/api/quota-analysis/accounts', { headers: quotaHeaders })).status, 404);
     assert.equal(status?.transport.selected, false, 'Fresh pack should wait for a saved transport');
     assert.equal(status.connected, false);
     const saved = await fetch(`${origin}/api/transport`, {

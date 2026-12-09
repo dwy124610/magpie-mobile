@@ -12,7 +12,7 @@ import { formatAccountIdentity, relativeTimeLabel, shortModelName, strategyMeta 
 import { RoutingGroupEditor } from './RoutingGroupEditor';
 import type { RoutingGroup } from './RoutingGroupEditor';
 import { ChoiceRow } from './ScreenModelPicker';
-import { costLabel } from './cost';
+import { costLabel } from '@magpie-mobile/protocol';
 import {
   compactProjectLabel, extractTraceDimensions, groupTraces, hasRetry, isAbnormal, summarizeTraces, traceCachePercent, traceProjectKey, traceProviderKey,
 } from './routingMetrics';

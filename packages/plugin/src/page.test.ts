@@ -326,3 +326,53 @@ test('pairing retries with 60 seconds when an older external relay ignores longe
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('desktop quota analysis reads through the page session and keeps the edition boundary', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-page-quota-'));
+  const disk = new IdentityStore(dir);
+  const mac = { ...fixtureMac, macId: disk.current.macId };
+  const bridge = new MobileBridge('ws://127.0.0.1:1', mac, disk, botFixture({ mac }).host);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const bucket = { calls: 1, errors: 0, inputTokens: 50, outputTokens: 5, cacheReadTokens: 20,
+    costUsd: 0, costComplete: true, byModel: [], byAgent: [] };
+  let quotaReads = 0;
+  let usageReads = 0;
+  const page = serveBindingPage(port, bridge, 'fixture-quota-session', undefined, {
+    async subscriptions() {
+      quotaReads++;
+      return { historyAvailable: false, groups: [] };
+    },
+    async usage() {
+      usageReads++;
+      return { today: bucket, '7d': { ...bucket, costComplete: false,
+        dailyBars: [{ ...bucket, date: '2026-12-08' }] }, '30d': { ...bucket, dailyBars: [] } };
+    },
+  });
+  const headers = { 'X-Magpie-Bridge': 'fixture-quota-session' };
+  const endpoint = origin + '/api/quota-analysis/';
+  try {
+    expect(await (await fetch(origin)).text()).toContain('id="quota-analysis-nav"');
+    expect((await fetch(origin + '/quotaAnalysis.js')).headers.get('content-type')).toContain('javascript');
+    expect((await fetch(endpoint + 'usage')).status).toBe(403);
+    expect((await fetch(endpoint + 'subscriptions', { headers: { ...headers, Origin: 'https://foreign.example' } })).status).toBe(404);
+    expect((await fetch(endpoint + 'subscriptions', { headers, method: 'POST' })).status).toBe(404);
+    expect(quotaReads).toBe(0);
+    expect(usageReads).toBe(0);
+
+    const subscriptions = await fetch(endpoint + 'subscriptions', { headers: { ...headers, Origin: 'null' } });
+    expect(subscriptions.headers.get('Cache-Control')).toBe('no-store');
+    expect(await subscriptions.json()).toMatchObject({ subscriptions: { historyAvailable: false, groups: [] } });
+    expect(quotaReads).toBe(1);
+    const usage = await fetch(endpoint + 'usage', { headers }).then(response => response.json());
+    expect(usage).toMatchObject({ usage: { today: { costUsd: 0, costComplete: true },
+      '7d': { costComplete: false, dailyBars: [{ date: '2026-12-08', costUsd: 0, costComplete: true }] } } });
+    expect(usageReads).toBe(1);
+    expect((await fetch(endpoint + 'accounts', { headers })).status).toBe(404);
+    expect((await fetch(endpoint + 'window-usage', { headers })).status).toBe(404);
+  } finally {
+    await page.stop(true);
+    bridge.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

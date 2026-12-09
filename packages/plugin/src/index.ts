@@ -11,6 +11,7 @@ import { createMarketplaceHost } from './host/marketplace';
 import { IdentityStore } from './identity';
 import { lockBridge } from './lock';
 import { serveBindingPage } from './page';
+import { quotaAnalysisScript } from './quotaAnalysis';
 import { TransportSettings } from './transport';
 
 interface Options {
@@ -59,15 +60,17 @@ async function start(configDir: string, options: Options, attempts = 20): Promis
         gatewayPort: Number(new URL(gatewayUrl).port) || (gatewayUrl.startsWith('https:') ? 443 : 80),
       }, disk, host, relayProxy?.origin, subscriptions, push);
       // An open native frame can keep the previous page script after an update.
-      const pageScript = await readFile(new URL('../page/page.js', import.meta.url));
+      const [pageScript, quotaScript] = await Promise.all([
+        readFile(new URL('../page/page.js', import.meta.url)), quotaAnalysisScript().then(script => script.arrayBuffer()),
+      ]);
       const sessionSecret = createHmac('sha256', disk.current.exchangeKey)
-        .update('magpie-mobile-bridge-page-session-v1\0').update(pageScript).digest('base64url');
+        .update('magpie-mobile-bridge-page-session-v1\0').update(pageScript).update(Buffer.from(quotaScript)).digest('base64url');
       const page = serveBindingPage(port, bridge, sessionSecret, {
         apkUrl: process.env.MAGPIE_MOBILE_APK_URL || options.apkUrl,
         appVersion: process.env.MAGPIE_MOBILE_APP_VERSION || options.appVersion,
         iosPublicUrl: process.env.MAGPIE_MOBILE_IOS_PUBLIC_URL || options.iosPublicUrl,
         tfContact: process.env.MAGPIE_MOBILE_TF_CONTACT || options.tfContact,
-      });
+      }, { subscriptions, usage: host.readUsage });
       process.once('exit', () => { void page.stop(true); bridge.stop(); release(); });
       bridge.start();
     } catch (error) { release(); throw error; }

@@ -1,4 +1,4 @@
-import type { MagpieStateSnapshot, UsageDay } from '@magpie-mobile/protocol';
+import type { MagpieStateSnapshot, UsageDay, QuotaAccount, UsagePeriod } from '@magpie-mobile/protocol';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FlatList, ScrollView, StyleSheet, Switch, View } from 'react-native';
@@ -10,11 +10,11 @@ import type { ScreenProps } from '../screenProps';
 import { BadgePill, Button, Card, Chip, Label, Section, Segmented, Sheet, StatTile, usePalette } from '../ui';
 import { formatAccountIdentity, shortModelName } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
-import { completeCost, costLabel } from './cost';
+import { completeCost, costLabel, nearestResetExpiry, quotaTone, resetCountdown, toggleUsageDate, usageDetails } from '@magpie-mobile/protocol';
 import { compactCount, dateTimeLabel, useScreenAction } from './screenHelpers';
 import { QuotaDrilldown } from './QuotaDrilldown';
-import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails } from './quotaUsage';
-import type { QuotaAccount, ResetChoice, UsagePeriod } from './quotaUsage';
+import { resetChoices } from './quotaUsage';
+import type { ResetChoice } from './quotaUsage';
 
 const quotaTabs = ['订阅配额', '用量账单'] as const;
 const periods: Record<UsagePeriod, string> = { today: '今日', '7d': '近 7 天', '30d': '近 30 天' };

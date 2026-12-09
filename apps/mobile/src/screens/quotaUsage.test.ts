@@ -1,8 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import type { MagpieStateSnapshot, UsageAggregateBucket } from '@magpie-mobile/protocol';
-import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails } from './quotaUsage';
-import type { QuotaAccount } from './quotaUsage';
+import type { MagpieStateSnapshot, UsageAggregateBucket, QuotaAccount } from '@magpie-mobile/protocol';
+import { resetChoices } from './quotaUsage';
+import { nearestResetExpiry, quotaTone, resetCountdown, toggleUsageDate, usageDetails } from '@magpie-mobile/protocol';
 
 const today: UsageAggregateBucket = {
   calls: 7, errors: 1, inputTokens: 100, outputTokens: 30, cacheReadTokens: 84, costUsd: 1.85, costComplete: true,

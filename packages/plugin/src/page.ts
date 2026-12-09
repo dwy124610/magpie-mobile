@@ -4,6 +4,8 @@ import { equalSecret, randomSecret, transportId } from '@magpie-mobile/protocol'
 import pluginPackage from '../package.json';
 import type { MobileBridge } from './bridge';
 import { HostError } from './hostContract';
+import { quotaAnalysisResponse, quotaAnalysisScript } from './quotaAnalysis';
+import type { QuotaAnalysisReaders } from './quotaAnalysis';
 import { transportDraftSchema } from './transport';
 
 export interface AppDownloadConfig {
@@ -64,7 +66,7 @@ async function readJson(request: Request, limit = bodyLimit): Promise<unknown> {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig) {
+export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecret?: string, appDownload?: AppDownloadConfig, quotaAnalysis?: QuotaAnalysisReaders) {
   const origin = `http://127.0.0.1:${port}`;
   const localHost = `127.0.0.1:${port}`;
   const csrf = sessionSecret || randomSecret();
@@ -100,6 +102,9 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     if (request.method === 'GET' && (url.pathname === '/page.css' || url.pathname === '/page.js')) {
       return new Response(asset(url.pathname.slice(1)), { headers });
     }
+    if (request.method === 'GET' && url.pathname === '/quotaAnalysis.js') {
+      return new Response(await quotaAnalysisScript(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } });
+    }
     const suppliedOrigin = request.headers.get('origin');
     if (!url.pathname.startsWith('/api/') || (suppliedOrigin && suppliedOrigin !== 'null' && suppliedOrigin !== origin)) return new Response('Not found', { status: 404 });
     if (request.method === 'OPTIONS' && suppliedOrigin === 'null') return new Response(null, { status: 204, headers: {
@@ -107,6 +112,9 @@ export function serveBindingPage(port: number, bridge: MobileBridge, sessionSecr
     } });
     if (!equalSecret(request.headers.get('x-magpie-bridge') ?? '', csrf)) {
       return json({ error: '绑定页会话已失效，请重新打开绑定页', code: 'SESSION_EXPIRED' }, 403);
+    }
+    if (request.method === 'GET' && quotaAnalysis && url.pathname.startsWith('/api/quota-analysis/')) {
+      return quotaAnalysisResponse(url, quotaAnalysis, json);
     }
     if (url.pathname === '/api/status' && request.method === 'GET') return json(bridge.status());
     if (url.pathname === '/api/app-download' && request.method === 'GET') {

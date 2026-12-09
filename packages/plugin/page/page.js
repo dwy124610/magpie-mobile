@@ -747,6 +747,36 @@ $('confirm-remove').addEventListener('click', async () => {
   }
 });
 
+const views = {
+  binding: ['设备绑定', '扫码绑定这台电脑，或获取 iOS / Android 手机端。'],
+  'quota-analysis': ['额度分析', '查看本机订阅剩余额度和网关用量。'],
+};
+
+function showView(next, focus = true) {
+  const view = Object.hasOwn(views, next) ? next : 'binding';
+  [$('view-title').textContent, $('view-description').textContent] = views[view];
+  document.body.dataset.view = view;
+  for (const panel of document.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== view;
+  for (const item of document.querySelectorAll('button[data-view]')) {
+    if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  try {
+    const url = new URL(location.href);
+    if (view === 'binding') url.searchParams.delete('view');
+    else url.searchParams.set('view', view);
+    if (url.href !== location.href) history.replaceState(null, '', url);
+  } catch { /* Embedded pages may restrict history. */ }
+  window.scrollTo(0, 0);
+  if (focus) $('view-title').focus({ preventScroll: true });
+  document.dispatchEvent(new CustomEvent('magpie-view-changed', { detail: view }));
+}
+
+for (const item of document.querySelectorAll('button[data-view]')) {
+  item.addEventListener('click', () => showView(item.dataset.view));
+}
+showView(new URLSearchParams(location.search).get('view'), false);
+
 setInterval(updateCountdown, 250);
 setInterval(refreshBinding, 1500);
 void refreshBinding();
