@@ -128,7 +128,7 @@ export function PairScreen({ initialLink, onBind, onCancel, onArena }: {
         </View>
       </Card>
       {onCancel ? <Button label="返回" variant="ghost" onPress={onCancel} disabled={working} /> : null}
-      {onArena ? <Button icon="sparkles" label="打开晋级场" variant="ghost" onPress={onArena} disabled={working} testID="pair-open-arena" /> : null}
+      {onArena ? <Button icon="trophy" label="打开竞技场" variant="ghost" onPress={onArena} disabled={working} testID="pair-open-arena" /> : null}
     </ScrollView>
   </KeyboardAvoidingView>;
 }
