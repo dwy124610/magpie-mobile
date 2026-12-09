@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { base64urlnopad } from '@scure/base';
 import { gcm } from '@noble/ciphers/aes.js';
+import { modelTraceReplySchema, modelTraceRequestSchema } from './modelTrace';
 import {
   DEFAULT_RELAY, OTP_TTL, createPairUri, decrypt, deriveSessionKey, encrypt, macControlSchema, macIdForKey, normalizeRelay, otpHash, pairProof, parseAction, parsePairUri,
   randomId, randomSecret, relayControlSchema, relayHttp, relayTransport, rpcEventSchema, signRelayChallenge, signingPublicKey,
@@ -8,6 +9,14 @@ import {
 } from './index';
 
 describe('cross-platform protocol', () => {
+  test('the recheck request has its own scope and older fingerprint replies still decode', () => {
+    expect(modelTraceRequestSchema.parse({ op: 'start', mode: 'disabled' })).toEqual({ op: 'start', mode: 'disabled' });
+    expect(modelTraceRequestSchema.safeParse({ op: 'start', mode: 'disabled', provider: 'codex' }).success).toBe(false);
+    expect(modelTraceReplySchema.safeParse({ version: 1, manage: true, active: null, scheduled: false, history: [], blocked: [] }).success).toBe(true);
+    expect(modelTraceReplySchema.parse({ version: 1, manage: true, active: null, scheduled: false, history: [], blocked: [],
+      disabledRecheck: true })).toHaveProperty('disabledRecheck', true);
+  });
+
   test('uses the intended relay for HTTP claim, WebSocket and pairing URI', () => {
     const pair = { v: 1 as const, macId: randomId(), otp: randomSecret(), pub: xPublicKey(randomSecret()), name: '测试' };
     const relays = [DEFAULT_RELAY, 'wss://relay.example.com:8443', 'ws://127.0.0.1:18787', 'ws://10.1.2.3',

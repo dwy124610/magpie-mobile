@@ -27,7 +27,9 @@ export async function modelTraceLocal(configDir: string, capability: 'mobile' | 
 
 export class ModelTraceLocalError extends Error {
   constructor(result: unknown) {
-    super(result && typeof result === 'object' && 'error' in result && result.error === 'admin_required'
-      ? '请先在 Mac 上配置模型指纹的管理网关键。' : '模型指纹操作未完成，请核对本机权限或刷新结果。');
+    const code = result && typeof result === 'object' && 'error' in result ? result.error : undefined;
+    super(code === 'admin_required' ? '请先在 Mac 上配置模型指纹的管理网关键。'
+      : code === 'run_busy' || code === 'write_busy' ? '当前有检测或账号操作，请完成后重试。'
+      : '模型指纹操作未完成，请核对本机权限或刷新结果。');
   }
 }

@@ -17,6 +17,8 @@ const reason: Record<string, string> = {
   route_unverified: '未确认命中目标', repeat_unconfirmed: '复测未确认差异', not_in_bank: '参考库未覆盖',
   below_absolute_probability_floor: '相似度不足', gateway_unavailable: '网关暂不可用',
 };
+const lunaReason = (value: string | null) => value === 'luna_timeout' ? '请求达到 120 秒'
+  : value === 'luna_request_error' ? '模型请求报错' : value?.startsWith('luna_http_') ? 'HTTP ' + value.slice(10) : '';
 const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' });
 const at = (time: number) => clock.format(time);
 
@@ -106,9 +108,9 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
     setProblem('');
     void action().catch(error => setProblem(error.message)).finally(() => { actionLock.current = false; setBusy(false); });
   }
-  function start(selection: { provider?: string; model?: string; accountId?: string }) {
+  function start(input: Extract<ModelTraceRequest, { op: 'start' }>) {
     act(async () => {
-      const next = await request({ op: 'start', ...selection });
+      const next = await request(input);
       if ('runId' in next) {
         setRunId(next.runId); setMismatchOnly(false); setChecked(new Set());
         await readState(next.runId);
@@ -131,7 +133,7 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
       await readState(run.id, mismatchOnly);
     });
   }
-  const candidates = rows.filter(row => row.status === 'mismatch' && !row.blocked);
+  const candidates = run?.mode === 'disabled' ? [] : rows.filter(row => row.status === 'mismatch' && !row.blocked);
   const appliedCount = new Set(candidates.filter(row => checked.has(row.id)).map(row => row.accountId)).size;
   const latest = state?.history.find(item => item.origin === 'scheduled' && item.status !== 'running');
   const hasProblems = latest && (latest.counts.mismatch || latest.counts.failed || latest.counts.interrupted || latest.status === 'failed');
@@ -159,7 +161,12 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
         </ScrollView>}
         {preview && <Label tone="muted" size={13}>{preview.accounts} 个账号 · {preview.supported}/{preview.total} 个组合在库 · 首测 {preview.supported * 3} 条请求</Label>}
         <Button testID="fingerprint-start" label={state.active ? '查看当前检测' : '开始检测'} disabled={busy || (!state.active && !preview?.supported)}
-          onPress={() => state.active ? (setRunId(state.active), setMismatchOnly(false)) : start({ provider, model })} />
+          onPress={() => state.active ? (setRunId(state.active), setMismatchOnly(false)) : start({ op: 'start', provider, model })} />
+        {state.disabledRecheck && <>
+          <Button testID="fingerprint-recheck-disabled" variant="secondary" label="复检未启用账号" disabled={busy || !!state.active}
+            onPress={() => start({ op: 'start', mode: 'disabled' })} />
+          <Label tone="muted" size={13}>检查所有未启用的官方 ChatGPT 订阅。自动处置开启时，复检通过的自动隔离账号会恢复。</Label>
+        </>}
         {state.active && <Button variant="secondary" label="停止检测" disabled={busy} onPress={() => act(async () => {
           await request({ op: 'cancel', runId: state.active! }); await readState(runId);
         })} />}
@@ -178,11 +185,15 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
       {state.history.length > 0 && <Card>
         <Label weight="bold">最近批次</Label>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-          {state.history.map(item => <Chip key={item.id} label={`${at(item.startedAt).slice(5)} ${item.origin === 'scheduled' ? '巡检' : '手动'}`}
+          {state.history.map(item => <Chip key={item.id} label={`${at(item.startedAt).slice(5)} ${item.mode === 'disabled' ? '未启用复检' : item.origin === 'scheduled' ? '巡检' : '手动'}`}
             selected={item.id === run?.id} onPress={() => { setRunId(item.id); setMismatchOnly(false); setChecked(new Set()); }} />)}
         </ScrollView>
-        {run && <Label size={13} tone="muted">{run.total - run.counts.pending}/{run.total} 已处理 · {run.counts.mismatch} 个建议屏蔽 · {run.counts.review} 个待复核 · {run.counts.failed + run.counts.interrupted} 个未完成</Label>}
-        <Chip label={mismatchOnly ? '显示全部' : '仅看建议屏蔽'} onPress={() => { setMismatchOnly(!mismatchOnly); setChecked(new Set()); }} />
+        {run && <Label size={13} tone="muted">{run.total - run.counts.pending}/{run.total} 已处理 · {run.mode === 'disabled'
+          ? `${run.counts.review} 个待复核 · ${run.counts.failed} 个请求异常 · ${run.counts.unsupported} 个无法复检`
+          : `${run.counts.mismatch} 个建议屏蔽 · ${run.counts.review} 个待复核 · ${run.counts.failed + run.counts.interrupted} 个未完成`}</Label>}
+        {run?.mode === 'disabled' && run.reason === 'no_targets' && <Label size={13} tone="muted">没有未启用的官方 ChatGPT 订阅账号</Label>}
+        {run?.mode !== 'disabled' && <Chip label={mismatchOnly ? '显示全部' : '仅看建议屏蔽'}
+          onPress={() => { setMismatchOnly(!mismatchOnly); setChecked(new Set()); }} />}
         {candidates.length > 0 && state.manage && <>
           <Chip label="选择本页建议屏蔽项" onPress={() => setChecked(new Set(candidates.map(row => row.id)))} />
           {appliedCount > 0 && <Button testID="fingerprint-block" label={`屏蔽 ${appliedCount} 个账号的全部模型`} variant="danger"
@@ -191,18 +202,27 @@ export function ModelTraceSheet({ companion, initialRun, onClose }: {
       </Card>}
       {rows.map(row => {
         const evidence = row.evidence?.at(-1);
-        const selectable = state.manage && row.status === 'mismatch' && !row.blocked;
+        const selectable = state.manage && run?.mode !== 'disabled' && row.status === 'mismatch' && !row.blocked;
+        const anomaly = lunaReason(row.reason);
+        const lunaFingerprint = row.status === 'mismatch' && row.evidence?.length === 2 &&
+          row.evidence.every(item => /^gpt-[\d.]+-luna$/.test(item.accepted ?? ''));
+        const result = anomaly || lunaFingerprint ? 'Luna 降智' : run?.mode === 'disabled'
+          ? ({ match: '已验证非 Luna', mismatch: '已验证非 Luna', unsupported: '无法复检' } as Partial<typeof label>)[row.status] ?? label[row.status]
+          : label[row.status];
+        const recovery = row.recovery === 'restored' ? '已恢复' : row.recovery === 'restore_unconfirmed' ? '恢复未确认'
+          : row.blocked ? '已屏蔽' : run?.mode === 'disabled' ? '复检时未启用' : '';
+        const detail = anomaly || (row.reason ? reason[row.reason] : undefined);
         return <Card key={row.id}>
           <Label weight="bold">{row.provider} · {row.label}</Label>
-          <Label size={13}>{row.model || '没有参考型号'} · {row.blocked ? '已屏蔽' : label[row.status]}</Label>
+          <Label size={13}>{row.model || '没有参考型号'} · {result}</Label>
           {evidence?.candidate && <Label size={13} tone="muted">指纹候选 {evidence.candidate} · 评分 {Math.round(evidence.score * 100)}%</Label>}
-          {row.reason && reason[row.reason] && <Label size={13} tone="muted">{reason[row.reason]}</Label>}
+          {(detail || recovery) && <Label size={13} tone="muted">{[detail, recovery].filter(Boolean).join(' · ')}</Label>}
           {selectable && <View style={{ flexDirection: 'row', gap: 7, flexWrap: 'wrap' }}>
             <Chip label={checked.has(row.id) ? '已选' : '加入批量屏蔽'} selected={checked.has(row.id)} onPress={() => choose(row.id)} />
             <Chip label="屏蔽整个账号" tone="danger" disabled={busy} testID="fingerprint-block-account" onPress={() => block([row.id])} />
           </View>}
           {row.expected && row.status !== 'pending' && !state.active && <Chip label="复测这一项"
-            onPress={() => start({ provider: row.provider, model: row.model, accountId: row.accountId })} />}
+            onPress={() => start({ op: 'start', provider: row.provider, model: row.model, accountId: row.accountId })} />}
         </Card>;
       })}
       {run && rows.length >= 60 && rows.length < (mismatchOnly ? run.counts.mismatch : run.total) &&

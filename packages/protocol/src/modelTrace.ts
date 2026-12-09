@@ -9,15 +9,18 @@ const rowId = count.min(1);
 export const modelTraceStatusSchema = z.enum(['pending', 'match', 'mismatch', 'review', 'failed', 'unsupported', 'cancelled', 'interrupted']);
 const runStatus = z.enum(['running', 'completed', 'failed', 'cancelled', 'interrupted']);
 const scope = { provider: provider.optional(), model: model.optional(), accountId: accountId.optional() };
-export const modelTraceRequestSchema = z.discriminatedUnion('op', [
-  z.strictObject({ op: z.literal('state') }),
-  z.strictObject({ op: z.literal('preview'), ...scope }),
-  z.strictObject({ op: z.literal('start'), ...scope }),
-  z.strictObject({ op: z.literal('details'), runId, after: count.optional(), status: modelTraceStatusSchema.optional() }),
-  z.strictObject({ op: z.literal('cancel'), runId }),
-  z.strictObject({ op: z.literal('schedule'), enabled: z.boolean() }),
-  z.strictObject({ op: z.literal('apply'), runId, rowIds: z.array(rowId).min(1).max(500) }),
-  z.strictObject({ op: z.literal('restore'), accountIds: z.array(accountId).min(1).max(100) }),
+export const modelTraceRequestSchema = z.union([
+  z.strictObject({ op: z.literal('start'), mode: z.literal('disabled') }),
+  z.discriminatedUnion('op', [
+    z.strictObject({ op: z.literal('state') }),
+    z.strictObject({ op: z.literal('preview'), ...scope }),
+    z.strictObject({ op: z.literal('start'), ...scope }),
+    z.strictObject({ op: z.literal('details'), runId, after: count.optional(), status: modelTraceStatusSchema.optional() }),
+    z.strictObject({ op: z.literal('cancel'), runId }),
+    z.strictObject({ op: z.literal('schedule'), enabled: z.boolean() }),
+    z.strictObject({ op: z.literal('apply'), runId, rowIds: z.array(rowId).min(1).max(500) }),
+    z.strictObject({ op: z.literal('restore'), accountIds: z.array(accountId).min(1).max(100) }),
+  ]),
 ]);
 
 const counts = z.object({
@@ -25,6 +28,7 @@ const counts = z.object({
 });
 export const modelTraceRunSchema = z.object({
   id: runId, origin: z.enum(['scheduled', 'manual']), startedAt: count, finishedAt: count.nullable(),
+  mode: z.literal('disabled').nullish(),
   status: runStatus, reason: z.string().max(80).nullable(), total: count, counts,
 });
 const account = { accountId, provider, label: z.string().max(80) };
@@ -33,9 +37,11 @@ const evidence = z.object({ accepted: model.nullable(), candidate: model.nullabl
 const row = z.object({
   ...account, id: rowId, model, expected: model.nullable(), status: modelTraceStatusSchema, reason: z.string().max(80).nullable(),
   blocked: z.union([z.literal(0), z.literal(1), z.boolean()]), evidence: z.array(evidence).max(2).optional(),
+  recovery: z.enum(['restored', 'restore_unconfirmed']).nullish(),
 });
 export const modelTraceReplySchema = z.union([
   z.object({ version: z.literal(1), manage: z.boolean(), active: runId.nullable(), scheduled: z.boolean(),
+    disabledRecheck: z.boolean().optional(),
     history: z.array(modelTraceRunSchema).max(15), blocked: z.array(z.object({ ...account, at: count })) }),
   z.object({ providers: z.array(provider), models: z.array(model), accounts: count, total: count, supported: count }),
   z.object({ run: modelTraceRunSchema.nullable(), rows: z.array(row).max(60) }),
