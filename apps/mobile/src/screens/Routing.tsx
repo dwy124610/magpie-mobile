@@ -1,5 +1,4 @@
 import type { ActionParams } from '@magpie-mobile/protocol';
-import { isAlertableCooldown } from '@magpie-mobile/protocol';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, SectionList, StyleSheet, View, useColorScheme } from 'react-native';
@@ -13,7 +12,7 @@ import { formatAccountIdentity, relativeTimeLabel, shortModelName, strategyMeta 
 import { RoutingGroupEditor } from './RoutingGroupEditor';
 import type { RoutingGroup } from './RoutingGroupEditor';
 import { ChoiceRow } from './ScreenModelPicker';
-import { costLabel } from './cost';
+import { costLabel } from '@magpie-mobile/protocol';
 import {
   compactProjectLabel, extractTraceDimensions, groupTraces, hasRetry, isAbnormal, summarizeTraces, traceCachePercent, traceProjectKey, traceProviderKey,
 } from './routingMetrics';
@@ -603,7 +602,7 @@ function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapsh
       <View>{header}</View>
       {seatGroups.map(({ title, seats, icon }) => {
         if (icon === 'activity' && seats.length === 0) return null;
-        const warning = seats.some(isAlertableCooldown);
+        const warning = seats.some(seat => seat.highConcurrency);
         return <Card key={title} style={warning ? { backgroundColor: p.warningSoft, borderColor: p.warning } : undefined}>
           <View style={styles.inlineRow}>
             <Icon name={warning ? 'alert' : icon} size={17} color={warning ? p.warning : p.muted} />
@@ -612,7 +611,7 @@ function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapsh
           {seats.length === 0 && <Label tone="muted" size={13}>暂无冷却席位。</Label>}
           {seats.map((seat, index) => {
             const identity = formatAccountIdentity(snapshot.quotas.find(quota => quota.accountPin === seat.accountPin) ?? seat);
-            const seatWarning = isAlertableCooldown(seat);
+            const seatWarning = seat.highConcurrency;
             return <View key={seat.restKey} style={[styles.seat, index > 0 && { borderTopColor: p.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 }]}>
               <BrandBadge id={seat.providerId} label={seat.providerName} size={32} />
               <View style={styles.seatCopy}>
@@ -620,7 +619,7 @@ function RouteState({ snapshot, run, onEdit, header }: Pick<ScreenProps, 'snapsh
                 {!!identity.secondary && <Label size={12} tone="muted" numberOfLines={1}>{identity.secondary}</Label>}
                 <View style={[styles.chips, styles.wrap]}>
                   <BadgePill icon={icon} surfaceBg tone={seatWarning ? 'warning' : 'neutral'}
-                    label={[seat.state === 'resting' ? '冷却中' : '运行中', seatWarning && seat.reason].filter(Boolean).join(' · ')} />
+                    label={[seat.state === 'resting' ? '冷却中' : seat.highConcurrency ? `高并发 · ${seat.busyRequests} 个请求` : '运行中', seatWarning && seat.reason].filter(Boolean).join(' · ')} />
                   {!!seat.modelId && <BadgePill label={shortModelName(seat.modelId)} surfaceBg />}
                 </View>
                 {seat.restUntil && <Label size={12} tone="muted">预计 {dateTimeLabel(seat.restUntil)} 恢复</Label>}

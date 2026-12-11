@@ -170,7 +170,7 @@ function relayLabel(data) {
   const { selected, mode: transportMode, host, quota } = data.transport;
   if (selected === false) return '未选择连接方式';
   const label = transportMode === 'official' ? '官方中继' : transportMode === 'lan' ? `局域网 · ${host}` : `自建 · ${host}`;
-  return data.connected && quota ? `${label} · 余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB` : label;
+  return data.connected && quota ? `${label} · ${quota.quotaBytes === Number.MAX_SAFE_INTEGER ? '不限量' : `余 ${gib(Math.max(0, quota.quotaBytes - quota.usedBytes))} GiB`}` : label;
 }
 
 function routeKey({ mode: transportMode, host, vpsUrl, lanPort }) {
@@ -198,7 +198,8 @@ function renderTransport() {
     const quota = config.quota;
     $('official-quota').hidden = !bindingReachable || !bindingState.connected || !quota;
     if (quota) {
-      $('official-usage').textContent = `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)} GiB`;
+      $('official-usage').textContent = quota.quotaBytes === Number.MAX_SAFE_INTEGER ? `已用 ${gib(quota.usedBytes)} GiB · 不限量` : `已用 ${gib(quota.usedBytes)} / ${gib(quota.quotaBytes)} GiB`;
+      $('official-progress').hidden = quota.quotaBytes === Number.MAX_SAFE_INTEGER;
       $('official-progress').max = quota.quotaBytes;
       $('official-progress').value = quota.usedBytes;
     }
@@ -255,7 +256,7 @@ async function saveTransport(draft) {
   transportBusy = true;
   const vps = draft.mode === 'vps';
   if (vps) vpsNotice = { tone: 'neutral', text: '正在检测中继…' };
-  else transportMessage('neutral', '正在保存…');
+  else transportMessage('neutral', draft.mode === 'official' ? '正在验证 KEY…' : '正在保存…');
   renderTransport();
   try {
     const result = await api('transport', draft);
@@ -745,6 +746,36 @@ $('confirm-remove').addEventListener('click', async () => {
     $('confirm-remove').disabled = !bindingReachable;
   }
 });
+
+const views = {
+  binding: ['设备绑定', '扫码绑定这台电脑，或获取 iOS / Android 手机端。'],
+  'quota-analysis': ['额度分析', '查看本机订阅剩余额度和网关用量。'],
+};
+
+function showView(next, focus = true) {
+  const view = Object.hasOwn(views, next) ? next : 'binding';
+  [$('view-title').textContent, $('view-description').textContent] = views[view];
+  document.body.dataset.view = view;
+  for (const panel of document.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== view;
+  for (const item of document.querySelectorAll('button[data-view]')) {
+    if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  try {
+    const url = new URL(location.href);
+    if (view === 'binding') url.searchParams.delete('view');
+    else url.searchParams.set('view', view);
+    if (url.href !== location.href) history.replaceState(null, '', url);
+  } catch { /* Embedded pages may restrict history. */ }
+  window.scrollTo(0, 0);
+  if (focus) $('view-title').focus({ preventScroll: true });
+  document.dispatchEvent(new CustomEvent('magpie-view-changed', { detail: view }));
+}
+
+for (const item of document.querySelectorAll('button[data-view]')) {
+  item.addEventListener('click', () => showView(item.dataset.view));
+}
+showView(new URLSearchParams(location.search).get('view'), false);
 
 setInterval(updateCountdown, 250);
 setInterval(refreshBinding, 1500);

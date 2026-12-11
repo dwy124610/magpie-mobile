@@ -1,5 +1,4 @@
 import type { MagpieStateSnapshot } from '@magpie-mobile/protocol';
-import { isAlertableCooldown } from '@magpie-mobile/protocol';
 import { type ComponentProps, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { EmptyIllustration, LatencySignal, ProportionBar, RingGauge } from '../charts';
@@ -11,7 +10,7 @@ import { formatAccountIdentity, strategyMeta } from './accountDisplay';
 import { ChoiceRow } from './ScreenModelPicker';
 import { buildProviderGroups, computeWeightShares, filterProviderGroups, seatStatusForAccount, summarizePool } from './poolHelpers';
 import type { PoolAccount, PoolFilter, PoolProvider, PoolSeat } from './poolHelpers';
-import { quotaTone } from './quotaUsage';
+import { quotaTone } from '@magpie-mobile/protocol';
 import { useScreenAction } from './screenHelpers';
 
 type Preset = MagpieStateSnapshot['providerPresets'][number];
@@ -56,7 +55,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
   const identity = formatAccountIdentity(account);
   const firstWindow = account.windows.find(w => w.usedPercent !== undefined && !w.aside) ?? account.windows.find(w => w.usedPercent !== undefined);
   const winTone = firstWindow?.usedPercent !== undefined ? quotaTone(firstWindow.usedPercent) : undefined;
-  const seatWarning = !!seat && isAlertableCooldown(seat);
+  const seatWarning = !!seat && seat.highConcurrency;
   const statusColor = !account.enabled ? p.muted : account.signInStatus === 'expired' ? p.danger : seatWarning ? p.warning : p.success;
 
   return <View renderToHardwareTextureAndroid={!expanded} style={[styles.account, { borderColor: p.border }]}>
@@ -75,7 +74,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
             {weightMode && <BadgePill icon="scale" label={`权重 ${account.weight ?? 1}`} tone="primary" />}
             {account.signInStatus === 'expired' && <BadgePill icon="alert" label="登录失效" tone="danger" />}
             {seat && <BadgePill icon={seat.state === 'resting' ? 'clock' : 'activity'}
-              label={seat.state === 'resting' ? '冷却中' : '运行中'} tone={seatWarning ? 'warning' : 'neutral'} />}
+              label={seat.state === 'resting' ? '冷却中' : seat.highConcurrency ? `高并发 · ${seat.busyRequests} 个请求` : '运行中'} tone={seatWarning ? 'warning' : 'neutral'} />}
             {firstWindow && firstWindow.usedPercent !== undefined && winTone && (
               <BadgePill label={`${firstWindow.name} ${Math.round(firstWindow.usedPercent)}%`} tone={winTone} />
             )}
@@ -130,7 +129,7 @@ function AccountRow({ account, seat, weightMode, expanded, onToggleExpand, probe
       )}
       {seat && (
         <Label size={12} tone={seatWarning ? 'warning' : 'muted'}>
-          席位状态：{seat.state === 'resting' ? '冷却中' : '运行中'}{seatWarning && seat.reason ? `（${seat.reason}）` : ''}
+          席位状态：{seat.state === 'resting' ? '冷却中' : seat.highConcurrency ? `高并发 · ${seat.busyRequests} 个请求` : '运行中'}{seatWarning && seat.reason ? `（${seat.reason}）` : ''}
         </Label>
       )}
     </CollapsibleSection>
@@ -318,8 +317,8 @@ function AccountsScreen({ snapshot, run }: Pick<ScreenProps, 'snapshot' | 'run'>
   const canUpdate = !allowedProvider && snapshot.canUpdateAccounts !== false;
 
   const allGroups = useMemo(() => buildProviderGroups(snapshot.providers, snapshot.quotas), [snapshot.providers, snapshot.quotas]);
-  const visibleGroups = useMemo(() => filterProviderGroups(allGroups, filter, snapshot.seatHealth), [allGroups, filter, snapshot.seatHealth]);
-  const summary = useMemo(() => summarizePool(snapshot.providers, snapshot.quotas, snapshot.seatHealth), [snapshot.providers, snapshot.quotas, snapshot.seatHealth]);
+  const visibleGroups = useMemo(() => filterProviderGroups(allGroups, filter, snapshot.seatHealth, snapshot.inspectionFailures), [allGroups, filter, snapshot.seatHealth, snapshot.inspectionFailures]);
+  const summary = useMemo(() => summarizePool(snapshot.providers, snapshot.quotas, snapshot.seatHealth, snapshot.inspectionFailures), [snapshot.providers, snapshot.quotas, snapshot.seatHealth, snapshot.inspectionFailures]);
 
   const [expandedProviders, setExpandedProviders] = useState<ReadonlySet<string>>(() => {
     const initial = new Set<string>();

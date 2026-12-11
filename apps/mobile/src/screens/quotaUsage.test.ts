@@ -1,8 +1,10 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import type { MagpieStateSnapshot, UsageAggregateBucket } from '@magpie-mobile/protocol';
-import { nearestResetExpiry, quotaTone, resetChoices, resetCountdown, toggleUsageDate, usageDetails } from './quotaUsage';
-import type { QuotaAccount } from './quotaUsage';
+import type { MagpieStateSnapshot, UsageAggregateBucket, QuotaAccount } from '@magpie-mobile/protocol';
+import {
+  nearestResetExpiry, quotaAccountActive, quotaAccountSummary, quotaNeedsAttention, quotaPointIndex, quotaTone,
+  resetChoices, resetCountdown, toggleUsageDate, usageDetails,
+} from '@magpie-mobile/protocol';
 
 const today: UsageAggregateBucket = {
   calls: 7, errors: 1, inputTokens: 100, outputTokens: 30, cacheReadTokens: 84, costUsd: 1.85, costComplete: true,
@@ -105,4 +107,19 @@ describe('quota controls', () => {
     expect(nearestResetExpiry(resets)).toBe(earlier);
     expect(nearestResetExpiry({ ...resets, nearestExpiresAt: later })).toBe(later);
   });
+});
+
+test('reads the last sample at an exact reset or boundary', () => {
+  const points = [{ at: 10 }, { at: 20 }, { at: 20 }, { at: 30 }];
+  expect([0, 19, 20, 25, 30, 40].map(at => quotaPointIndex(points, at))).toEqual([0, 0, 2, 2, 3, 3]);
+});
+
+test('counts configured enabled accounts separately from attention and usable accounts', () => {
+  const disabled: QuotaAccount = { ...quota, enabled: false, accountPin: 'disabled' };
+  const expired: QuotaAccount = { ...quota, accountPin: 'expired', signInStatus: 'expired' };
+  const nearLimit: QuotaAccount = { ...quota, accountPin: 'near', windows: [{ name: '5h', usedPercent: 80 }] };
+  const rows = [disabled, expired, nearLimit, quota];
+  expect(quotaAccountSummary(rows)).toMatchObject({ enabled: 3, alerts: 3, totalResets: 0 });
+  expect(rows.filter(quotaAccountActive)).toEqual([nearLimit, quota]);
+  expect(rows.filter(quotaNeedsAttention)).toEqual([disabled, expired, nearLimit]);
 });

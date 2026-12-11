@@ -31,14 +31,14 @@ import { BadgePill, Button, Card, Chip, Field, Label, Sheet, usePalette } from '
 
 const options: SecureStore.SecureStoreOptions = { keychainService: 'magpie-mobile', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const controlTabs = ['控制台', '实时路由', '额度用量', '号池管理'] as const;
-const tabs = [...controlTabs, '晋级场'] as const;
-type Tab = typeof tabs[number];
-const TAB_META: Record<Tab, { icon: IconName; testID: string }> = {
+const tabs = [...controlTabs, '更多'] as const;
+type Tab = typeof controlTabs[number] | '竞技场';
+const TAB_META: Record<typeof tabs[number], { icon: IconName; testID: string }> = {
   控制台: { icon: 'dashboard', testID: 'tab-overview' },
   实时路由: { icon: 'git-branch', testID: 'tab-routing' },
   额度用量: { icon: 'pie-chart', testID: 'tab-quotas' },
   号池管理: { icon: 'users', testID: 'tab-accounts' },
-  晋级场: { icon: 'sparkles', testID: 'tab-arena' },
+  更多: { icon: 'grid', testID: 'tab-more' },
 };
 
 function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
@@ -46,7 +46,7 @@ function sameSections(keys: readonly (keyof ScreenProps['snapshot'])[]) {
     keys.every(key => a.snapshot[key] === b.snapshot[key]);
 }
 const StableOverview = memo(Overview, sameSections(['macInfo', 'allowedProvider', 'agents', 'providers', 'recentSessions', 'usage']));
-const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported']));
+const StableQuotas = memo(Quotas, sameSections(['macInfo', 'allowedProvider', 'quotas', 'providers', 'usage', 'quotaHistorySupported', 'subscriptionsSupported']));
 const StableAccounts = memo(Accounts, sameSections(['macInfo', 'allowedProvider', 'canUpdateAccounts', 'providers', 'quotas', 'seatHealth', 'providerPresets']));
 const idleTraces: ScreenProps['traces'] = { inFlightCount: 0, items: [] };
 const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange, quotaFocus, onQuotaNestedChange, routingHeader }: {
@@ -62,7 +62,8 @@ const ScreenContent = memo(function ScreenContent({ companion, tab, onLiveChange
   </>;
   const props: ScreenProps = { snapshot, traces, run: companion.run, quotaFocus, onQuotaNestedChange };
   if (tab === '实时路由') return <Routing {...props} onLiveChange={onLiveChange} shellHeader={routingHeader} />;
-  const Screen = tab === '控制台' ? StableOverview : tab === '额度用量' ? StableQuotas : StableAccounts;
+  if (tab === '额度用量') return <StableQuotas {...props} companion={companion} />;
+  const Screen = tab === '控制台' ? StableOverview : StableAccounts;
   return <Screen {...props} />;
 });
 
@@ -132,8 +133,9 @@ function Shell() {
       .catch(error => setPushError(error instanceof Error ? error.message : '通知设置失败'))
       .finally(() => setPushBusy(false));
   };
+  const [moreOpen, setMoreOpen] = useState(false);
   const [arenaMounted, setArenaMounted] = useState(false);
-  const openArena = useCallback(() => { setArenaMounted(true); setTab('晋级场'); }, []);
+  const openArena = useCallback(() => { setMoreOpen(false); setArenaMounted(true); setTab('竞技场'); }, []);
   const closeArena = useCallback(() => setTab('控制台'), []);
   const [preparedTabMacId, setPreparedTabMacId] = useState<string>();
   const [visible, setVisible] = useState(AppState.currentState !== 'background');
@@ -248,9 +250,9 @@ function Shell() {
       setRemoving(false);
     }
   };
-  const arenaVisible = state.loaded && !pairing && activeTab === '晋级场';
+  const arenaVisible = state.loaded && !pairing && activeTab === '竞技场';
   const renderedTabs = state.usageOnly ? ['控制台'] as const : active && preparedTabMacId === active.macId
-    ? controlTabs.filter(item => item !== '实时路由' || item === tab) : tab === '晋级场' ? [] : [tab];
+    ? controlTabs.filter(item => item !== '实时路由' || item === tab) : tab === '竞技场' ? [] : [tab];
   const status = state.status === 'online' ? '实时在线' : state.status === 'connecting' ? '正在连接' : '未连接';
   const { hasExpiredAccount, hasInFlight } = state;
   const alert = state.botSummary?.latestUnreadAlert;
@@ -346,7 +348,7 @@ function Shell() {
         style={[styles.tabWrapper, { backgroundColor: p.surface, borderColor: p.border, paddingBottom: tabBottomPadding }]}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabs.map((item) => {
-            const activeTab = tab === item;
+            const activeTab = item === '更多' ? moreOpen || tab === '竞技场' : tab === item;
             const meta = TAB_META[item];
             const showDot = (item === '实时路由' && hasInFlight) || (item === '号池管理' && hasExpiredAccount);
             const dotColor = item === '实时路由' ? p.primary : p.warning;
@@ -354,7 +356,7 @@ function Shell() {
               <Pressable key={item} android_ripple={{ color: p.primarySoft, foreground: true }} accessibilityRole="tab" accessibilityLabel={item} accessibilityState={{ selected: activeTab }}
                 testID={meta.testID} onPress={() => {
                   setProblem(''); setQuotaTrip(undefined); setSubscriptionMac(undefined);
-                  if (item === '晋级场') { openArena(); return; }
+                  if (item === '更多') { setMoreOpen(true); return; }
                   if (item === '实时路由' && tab !== item) setRouteLive(true);
                   setTab(item);
                 }}
@@ -363,13 +365,21 @@ function Shell() {
                   <Icon name={meta.icon} size={22} color={activeTab ? p.primary : p.muted} strokeWidth={activeTab ? 2.1 : 1.9} />
                   {showDot && <View style={[styles.tabBadgeDot, { backgroundColor: dotColor, borderColor: activeTab ? p.primarySoft : p.surface }]} />}
                 </View>
-                <Label size={12} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
+                <Label size={12} numberOfLines={1} weight={activeTab ? 'bold' : 'normal'} tone={activeTab ? 'primary' : 'muted'}>{item}</Label>
               </Pressable>
             );
           })}
         </View>
       </View>}
     </>}
+    {moreOpen && <Sheet title="更多" onClose={() => setMoreOpen(false)}>
+      <Pressable accessibilityRole="button" accessibilityLabel="竞技场" testID="tab-arena" onPress={openArena}
+        style={({ pressed }) => [styles.menuItem, { backgroundColor: pressed ? p.primarySoft : p.soft }]}>
+        <View style={[styles.menuIcon, { backgroundColor: p.primarySoft }]}><Icon name="trophy" size={24} color={p.primary} /></View>
+        <View style={styles.menuText}><Label size={16} weight="bold">竞技场</Label><Label size={13} tone="muted">与 AI 同场竞技，查看对战与战绩</Label></View>
+        <Icon name="chevron-right" size={18} color={p.muted} />
+      </Pressable>
+    </Sheet>}
     {active && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
@@ -392,7 +402,7 @@ function Shell() {
           const route = selected && activeTransport ? activeTransport : describeRelay(item.relay);
           const quota = selected && online ? route.quota : undefined;
           const remaining = quota && (Math.max(0, quota.quotaBytes - quota.usedBytes) / 1024 ** 3).toFixed(1);
-          const detail = route.kind !== 'official' ? route.host : remaining ? `余 ${remaining} GiB`
+          const detail = route.kind !== 'official' ? route.host : quota?.quotaBytes === Number.MAX_SAFE_INTEGER ? '不限量' : remaining ? `余 ${remaining} GiB`
             : selected && exhausted ? '流量已用尽' : selected && online ? '已连接' : '';
           const relayLabel = [transportNames[route.kind], detail].filter(Boolean).join(' · ');
           return <Card key={item.macId} style={selected ? { borderColor: p.primary, backgroundColor: p.primarySoft } : undefined}>
@@ -431,9 +441,12 @@ const styles = StyleSheet.create({
   macPill: { flexDirection: 'row', gap: 6, alignItems: 'center', paddingLeft: 6, paddingRight: 10, paddingVertical: 5, borderWidth: 1, borderRadius: 22 },
   macIconWrap: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 16, paddingVertical: 4 },
-  tabWrapper: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 4, paddingHorizontal: 16 },
-  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', gap: 4 },
-  tab: { flex: 1, minHeight: 52, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'center', gap: 3, alignItems: 'center', paddingVertical: 4 },
+  tabWrapper: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, paddingHorizontal: 12 },
+  tabs: { width: '100%', maxWidth: 650, alignSelf: 'center', flexDirection: 'row', gap: 8 },
+  tab: { flex: 1, minHeight: 56, borderRadius: 16, borderCurve: 'continuous', overflow: 'hidden', justifyContent: 'center', gap: 4, alignItems: 'center', paddingVertical: 6 },
+  menuItem: { minHeight: 80, borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  menuIcon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  menuText: { flex: 1, gap: 4 },
   tabIconBox: { position: 'relative' },
   tabBadgeDot: { position: 'absolute', top: 0, right: -4, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }, centerText: { textAlign: 'center', maxWidth: 300 },

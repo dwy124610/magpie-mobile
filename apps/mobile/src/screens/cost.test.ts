@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { expect, test } from 'bun:test';
-import { completeCost, costLabel } from './cost';
+import { completeCost, costLabel } from '@magpie-mobile/protocol';
 
 test('only complete prices are formatted as money; explicit zero is a real price', () => {
   const display = (costUsd: number, costComplete?: boolean) => costLabel(completeCost({ costUsd, costComplete }));

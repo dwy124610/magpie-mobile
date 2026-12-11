@@ -1,4 +1,4 @@
-import { accountRef, allowedQuotas, beijingTime, botCardSchema, botModelIdSchema, businessWindows, isAlertableCooldown, quotaLink, randomId, timeLabel } from '@magpie-mobile/protocol';
+import { accountRef, allowedQuotas, beijingTime, botCardSchema, businessWindows, quotaLink, randomId, timeLabel } from '@magpie-mobile/protocol';
 import type { BotAccountRef, BotCard, BotConfig, BotQuickAction } from '@magpie-mobile/protocol';
 import { addMessage, amendMessage } from './store';
 import type { BotStore, Dedupe } from './store';
@@ -17,6 +17,7 @@ export function inspectionNotification(alerts: readonly Alert[]) {
     }
     return [card.summary, ...(card.metrics?.map(({ label, value }) => `${label} ${value}`) ?? [])].join(' ');
   };
+  alerts = alerts.filter(card => card.severity !== 'info');
   const [first, second] = alerts;
   if (!first) return;
   if (!second) return { subtitle: first.title, body: detail(first) };
@@ -56,21 +57,34 @@ function signal(fingerprint: string, body: SignalBody, actions: CardActions, con
 }
 
 export function inspect(snapshot: Snapshot, rules: BotConfig['rules'], capabilities: BotCapabilities, now: number): Signal[] {
-  const quotas = allowedQuotas(snapshot).filter(q => q.enabled);
-  const accounts = new Map(quotas.map(q => [q.accountPin, q]));
+  const allowed = allowedQuotas(snapshot);
+  const accounts = new Map(allowed.map(q => [q.accountPin, q]));
+  const quotas = allowed.filter(q => q.enabled);
   const signals: Signal[] = [];
+  if (rules.cooldownAlert) for (const failure of snapshot.inspectionFailures ?? []) {
+    const q = failure.accountPin && accounts.get(failure.accountPin);
+    const target = q ? accountRef(q) : undefined;
+    const stage = failure.stage;
+    const title = stage === 'pending_off' ? '待停用，仍可能接收请求' : stage === 'off' ? '已自动停用'
+      : stage === 'restored' ? '已确认恢复' : stage === 'released' ? '已解除自动处置' : stage === 'clear' ? '指纹复核结束' : '请求最终失败';
+    const actions = new CardActions();
+    const result = signal(key('request_failure', failure.id), { category: 'cooldown',
+      level: stage === 'pending_off' ? 3 : stage === 'off' ? 2 : 1,
+      title: `${target?.displayLabel ?? '网关'} · ${title}`,
+      summary: `${failure.model.slice(0, 230)} · HTTP ${failure.statusCode}${failure.detail ? ' · ' + failure.detail : ''}`.slice(0, 512),
+      metrics: [{ label: '失败时间', value: timeLabel(failure.at) }, ...(failure.updatedAt ? [{ label: '处置更新', value: timeLabel(failure.updatedAt) }] : [])],
+    }, actions, target);
+    if (stage === 'restored' || stage === 'released' || stage === 'clear') result.card.status = 'recovered';
+    signals.push(result);
+  }
   if (rules.cooldownAlert) for (const seat of snapshot.seatHealth) {
     const q = accounts.get(seat.accountPin);
-    if (!q || !isAlertableCooldown(seat) || (seat.restUntil && Date.parse(seat.restUntil) <= now)) continue;
-    const model = seat.modelId && (seat.modelId.startsWith(`${q.providerId}/`) ? seat.modelId : `${q.providerId}/${seat.modelId}`);
-    const target = accountRef(q, undefined, botModelIdSchema.safeParse(model).data);
-    const actions = new CardActions();
-    if (seat.canUnrest) actions.bind(`解除${target.displayLabel}冷却`, { kind: 'write', action: { method: 'seat.unrest', params: { restKey: seat.restKey } } });
-    actions.prompt('看看还有哪个号能用', '还有哪个号能用');
-    signals.push(signal(key('cooldown', seat.restKey, seat.restUntil), {
-      category: 'cooldown', level: 2, title: `${target.displayLabel}正在冷却`, summary: seat.reason || '宿主报告此席位暂时不可用。', until: seat.restUntil,
-      metrics: seat.restUntil ? [{ label: '预计恢复', value: timeLabel(seat.restUntil) }] : undefined,
-    }, actions, target, seat.restUntil));
+    if (q?.enabled && seat.state === 'busy' && seat.highConcurrency && seat.busyRequests !== undefined) {
+      const target = accountRef(q);
+      signals.push(signal(key('concurrency', seat.accountPin), { category: 'cooldown', level: 1,
+        title: `${target.displayLabel}并发过高`, summary: `连续两次巡检超过 20 个并发，当前 ${seat.busyRequests} 个请求正在处理。`,
+      }, new CardActions(), target));
+    }
   }
 
   for (const q of quotas) {
@@ -136,9 +150,10 @@ export function inspect(snapshot: Snapshot, rules: BotConfig['rules'], capabilit
   if (rules.checkinAlert && missed.length) {
     const actions = new CardActions();
     if (capabilities.checkin) actions.bind('为所有支持的账号签到', { kind: 'write', action: { method: 'account.checkin', params: {} } });
-    signals.push(signal(key('checkin_missed', localDay), { category: 'checkin_missed', level: 0,
-      title: `${missed.length} 个账号待签到`, summary: '签到适用于本机所有支持的账号。',
-      metrics: missed.slice(0, 10).map(q => ({ label: q.displayLabel.slice(0, 100), value: q.checkin?.lastMessage === '上次签到失败' ? '上次签到失败' : '今日待签到' })),
+    const failed = missed.filter(q => q.checkin?.lastMessage === '上次签到失败');
+    signals.push(signal(key('checkin_missed', localDay), { category: 'checkin_missed', level: failed.length ? 1 : 0,
+      title: failed.length ? `${failed.length} 个账号签到失败` : `${missed.length} 个账号待签到`, summary: '签到适用于本机所有支持的账号。',
+      metrics: [...failed, ...missed.filter(q => !failed.includes(q))].slice(0, 10).map(q => ({ label: q.displayLabel.slice(0, 100), value: q.checkin?.lastMessage === '上次签到失败' ? '上次签到失败' : '今日待签到' })),
     }, actions, undefined, localDay));
   }
   return signals;
@@ -185,11 +200,11 @@ export function applyInspection(store: BotStore, snapshot: Snapshot, capabilitie
       // A temporarily missing reset time must not create a second card for the same window.
       if (!prior && !item.cycle && item.window && data.dedupe.some(entry => entry.active && entry.category === item.category &&
         entry.accountPin === item.accountPin && entry.window === item.window && entry.cycle && Date.parse(entry.cycle) > now)) continue;
-      const needAttention = !prior || item.level > prior.level || !prior.active && item.category === 'account_expired';
+      const needAttention = !prior || item.level > prior.level || !prior.active && (item.category === 'account_expired' || item.key.startsWith('["concurrency"'));
       if (prior && !needAttention && !message) continue;
       let card = item.card;
       if (prior?.active && previous) {
-        card = { ...item.card, status: !needAttention && previous.status === 'handled' ? 'handled' : 'active', actions: previous.actions.map(action => item.card.actions.some(next =>
+        card = { ...item.card, status: item.card.status === 'active' && !needAttention && previous.status === 'handled' ? 'handled' : item.card.status, actions: previous.actions.map(action => item.card.actions.some(next =>
           action.kind === next.kind && action.label === next.label) ? action : null).filter((action): action is BotQuickAction => action !== null) };
         for (const action of item.card.actions) if (!card.actions.some(existing => existing.kind === action.kind && existing.label === action.label)) card.actions.push(action);
       }
@@ -211,6 +226,8 @@ export function applyInspection(store: BotStore, snapshot: Snapshot, capabilitie
     }
 
     for (const entry of data.dedupe) {
+      if (entry.key.startsWith('["concurrency"') && snapshot.seatHealth.some(seat =>
+        seat.accountPin === entry.accountPin && (seat.busyRequests ?? 0) > 20)) continue;
       if (!entry.active || seen.has(entry.key) || !config.rules[ruleFor[entry.category]] || missingEvidence(entry, quotas, now)) continue;
       entry.active = false;
       entry.touchedAt = now;

@@ -63,6 +63,10 @@ try {
   for (const page of ['page.html', 'page.css', 'page.js']) {
     await Bun.write(join(packageRoot, 'src', 'page', page), Bun.file(join(pluginRoot, 'page', page)));
   }
+  const quota = await Bun.build({ entrypoints: [join(pluginRoot, 'page', 'quotaAnalysis.ts')], target: 'browser', format: 'iife' });
+  if (!quota.success || !quota.outputs[0]) throw new Error('Expected a bundled quota analysis page script');
+  await Bun.write(join(packageRoot, 'src', 'page', 'quotaAnalysis.js'), quota.outputs[0]);
+
   const manifest = {
     name: plugin.name,
     version: plugin.version,

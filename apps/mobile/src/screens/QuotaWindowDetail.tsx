@@ -1,4 +1,4 @@
-import type { QuotaUsage, QuotaWindow } from '@magpie-mobile/protocol';
+import type { QuotaUsage, QuotaWindow, QuotaAccount } from '@magpie-mobile/protocol';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
@@ -6,9 +6,9 @@ import { DonutChart } from '../charts';
 import { Icon } from '../icons';
 import type { RunAction } from '../screenProps';
 import { Button, Card, Label, usePalette } from '../ui';
+import { useClockValue } from '../clock';
 import { dateTimeLabel } from './screenHelpers';
-import type { QuotaAccount } from './quotaUsage';
-import { quotaUnit, windowLabel } from './quotaFamilies';
+import { quotaUnit, windowLabel, resetCountdown } from '@magpie-mobile/protocol';
 
 export const quotaNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 const amount = (value: number, unit: string) => `${quotaNumber.format(value)} ${quotaUnit(unit)}`;
@@ -110,6 +110,7 @@ export function QuotaWindowDetail({ accountPin, windowIndex, window, allowed, su
   const [usage, setUsage] = useState<QuotaUsage>();
   const [failed, setFailed] = useState(false);
   const { name, resetsAt, capacity, usedPercent } = window;
+  const resetLabel = useClockValue(value => resetsAt ? resetCountdown(resetsAt, value) : '重置时间未提供');
   useEffect(() => {
     if (!allowed || !supported) return;
     let current = true;
@@ -131,7 +132,7 @@ export function QuotaWindowDetail({ accountPin, windowIndex, window, allowed, su
         <View style={styles.metric}><Label size={12} tone="muted">剩余额度</Label><Label size={18} weight="bold" tone="primary">{remaining}</Label></View>
         {capacity && <View style={styles.metric}><Label size={12} tone="muted">总额度</Label><Label size={18} weight="bold">{amount(capacity.limit, capacity.unit)}</Label></View>}
       </View>
-      {(resetsAt || window.displayText) && <Label size={12} tone="muted">{[resetsAt && `重置 ${dateTimeLabel(resetsAt)}`, window.displayText].filter(Boolean).join(' · ')}</Label>}
+      <Label size={12} tone="muted">{[resetLabel, resetsAt && dateTimeLabel(resetsAt), window.displayText].filter(Boolean).join(' · ')}</Label>
     </Card>
     {allowed && supported && usage ? <QuotaHistory usage={usage} /> : <Card>
       <Label size={16} weight="bold">请求明细</Label>

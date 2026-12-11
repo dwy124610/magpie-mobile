@@ -7,6 +7,7 @@
   <title>Magpie 移动端操控</title>
   <link rel="stylesheet" href="page.css">
   <script defer src="page.js"></script>
+  <script defer src="quotaAnalysis.js"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" class="symbols" fill="none"
@@ -49,6 +50,17 @@
         <span id="hostname" class="brand-host" title="当前电脑">本机服务</span>
       </div>
     </div>
+
+    <nav class="nav" id="primary-nav" aria-label="移动端操控">
+      <button type="button" id="binding-tab" class="nav-item" data-view="binding" aria-current="page">
+        <svg class="icon" aria-hidden="true"><use href="#icon-phone"/></svg>
+        <span>设备绑定</span>
+      </button>
+      <button type="button" id="quota-analysis-nav" class="nav-item" data-view="quota-analysis">
+        <svg class="icon" aria-hidden="true"><use href="#icon-pulse"/></svg>
+        <span>额度分析</span>
+      </button>
+    </nav>
 
     <div class="sidebar-footer">
       <div id="relay" class="relay-pill" data-tone="neutral" title="正在读取中继状态">
@@ -364,6 +376,14 @@
             </div>
           </div>
         </section>
+      </div>
+
+      <div class="form-stack quota-analysis" data-panel="quota-analysis" hidden>
+        <div class="card quota-toolbar">
+          <div id="quota-analysis-tabs"></div>
+          <button type="button" id="quota-refresh" class="btn-secondary btn-sm">刷新</button>
+        </div>
+        <div id="quota-analysis-content"></div>
       </div>
 
     </main>

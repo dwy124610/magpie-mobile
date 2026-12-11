@@ -12,7 +12,7 @@ import { HostError } from './hostContract';
 import type { MagpieHost } from './hostContract';
 import type { IdentityStore } from './identity';
 import type { SubscriptionPush } from './subscriptionPush';
-import { lanHosts, lanUnavailable, probeVps, startLanRelay, TransportSettings } from './transport';
+import { lanHosts, lanUnavailable, officialKeyIssues as keyIssues, probeVps, startLanRelay, TransportSettings, verifyOfficialKey } from './transport';
 import type { TransportDraft, TransportRoute } from './transport';
 
 type Pairing = { uri: string; expiresAt: string };
@@ -20,12 +20,6 @@ type TraceSample = { inFlightCount: number; rows: Map<string, string> };
 type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; modelTraceSummaryPending?: boolean; lastTrace?: TraceSample };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
-const keyIssues = {
-  key_required: '官方中继需要 KEY，请在下方填写',
-  key_invalid: 'KEY 无效，请向发布者重新领取',
-  key_revoked: 'KEY 无效，请向发布者重新领取',
-  quota_exceeded: '流量已用尽，官方中继已停止转发',
-};
 type SubscriptionAction = Extract<Action, { method: `subscriptions.${string}` }>;
 const isSubscriptionAction = (action: Action): action is SubscriptionAction => action.method.startsWith('subscriptions.');
 const bindingTransport = (route: TransportRoute) => `${route.kind} ${route.pairRelay}`;
@@ -108,6 +102,7 @@ export class MobileBridge {
       const scope = bindingTransport(route);
       const changed = bindingTransport(previous) !== scope;
       if (changed && this.disk.current.pairedMobiles.length && !input.confirmed) return { confirm: true } as const;
+      if (route.kind === 'official') await verifyOfficialKey(route.connectRelay, next.officialKey!, this.relayProxy);
       const probe = route.kind === 'vps' ? await this.probeTransport(route.pairRelay) : undefined;
       const oldLan = this.lanRelay;
       const newLan = route.embeddedPort
@@ -237,6 +232,10 @@ export class MobileBridge {
   private connect() {
     if (!this.running || !this.transportSelected) return;
     const { connectRelay, kind } = this.settings.resolve();
+    if (kind === 'official' && !this.settings.officialKey) {
+      this.connectionIssue = keyIssues.key_required;
+      return;
+    }
     const endpoint = `${connectRelay}/ws/mac/${this.mac.macId}`;
     // Bun supports CONNECT options beyond the standard WebSocket constructor.
     const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };

@@ -29,23 +29,26 @@ function period(data: Record<string, unknown>): Usage['7d'] {
   return { ...bucket(data), dailyBars };
 }
 
-export function createMarketplaceHost(gatewayUrl: string): MagpieHost {
+export function createMarketplaceHost(gatewayUrl: string): MagpieHost & { readUsage(): Promise<Usage> } {
   let sample: Sample | undefined;
+  let pending: Promise<Usage> | undefined;
   const options = { gatewayUrl };
   async function summary(key: keyof Usage) {
     const response = row(await requestJSON(options, `/v1/magpie/usage?period=${key}`));
     if (response.period !== key) invalid();
     return response;
   }
-  async function readUsage(): Promise<Usage> {
-    if (sample && performance.now() < sample.until) return sample.usage;
-    const [today, week, month] = await Promise.all([summary('today'), summary('7d'), summary('30d')]);
-    const usage = { today: bucket(today), '7d': period(week), '30d': period(month) };
-    sample = { until: performance.now() + 10_000, usage };
-    return usage;
+  function readUsage(): Promise<Usage> {
+    if (sample && performance.now() < sample.until) return Promise.resolve(sample.usage);
+    return pending ??= Promise.all([summary('today'), summary('7d'), summary('30d')]).then(([today, week, month]) => {
+      const usage = { today: bucket(today), '7d': period(week), '30d': period(month) };
+      sample = { until: performance.now() + 10_000, usage };
+      return usage;
+    }).finally(() => { pending = undefined; });
   }
   return {
     usageOnly: true,
+    readUsage,
     async collect(macInfo, revision) {
       return snapshotSchema.parse({ schemaVersion: 1, revision, capturedAt: new Date().toISOString(), macInfo, usageOnly: true,
         canUpdateAccounts: false, quotaHistorySupported: false, agents: [], profiles: [], recentSessions: [], seatHealth: [],

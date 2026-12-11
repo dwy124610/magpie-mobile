@@ -34,15 +34,17 @@ describe('poolHelpers', () => {
     expect(filterProviderGroups(groups, 'key', seats)[0]?.[0]).toBe('deepseek');
   });
 
-  test('counts cooling that needs attention and keeps running accounts out of the issue filter', () => {
+  test('requires high concurrency or a terminal failure to flag an otherwise healthy account', () => {
     const busy: PoolSeat = { ...accounts[0]!, restKey: 'busy-p1', state: 'busy', loadPercent: 100, canUnrest: false };
     const cooled: PoolSeat = { ...busy, restKey: 'rest-p1', state: 'resting', cooldownAlertable: false };
     const resting: PoolSeat = { ...cooled, accountPin: 'k1', restKey: 'rest-k1', cooldownAlertable: true };
     const states = [cooled, busy, resting];
     expect(seatStatusForAccount('p1', states)).toBe(busy);
     expect(seatStatusForAccount('k1', states)).toBe(resting);
-    expect(summarizePool(providers, accounts, states).issueCount).toBe(2);
-    expect(filterProviderGroups(buildProviderGroups(providers, accounts), 'issues', states)
+    expect(summarizePool(providers, accounts, states).issueCount).toBe(1);
+    expect(summarizePool(providers, accounts, [{...busy, busyRequests:21, highConcurrency:true}]).issueCount).toBe(2);
+    const failures = [{id:'failed', accountPin:'k1', at:new Date().toISOString(), statusCode:529, model:'test'}];
+    expect(filterProviderGroups(buildProviderGroups(providers, accounts), 'issues', states, failures)
       .flatMap(([, group]) => group.accounts.map(account => account.accountPin))).toEqual(['p2', 'k1']);
   });
 

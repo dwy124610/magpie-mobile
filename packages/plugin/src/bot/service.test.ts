@@ -67,18 +67,17 @@ test('Mac notifications batch new findings and escalations from one inspection w
   expect(notices).toHaveLength(2);
 }));
 
-test('a new 5h reset notification shows the account and is not sent again when reset time shifts', async () => setup(async ({ fixture, service, sample, notices, advance }) => {
+test('informational quota resets stay in history without a notification', async () => setup(async ({ fixture, service, sample, notices, advance }) => {
   await service.request({ method: 'bot.configure', params: { macSystemNotify: true } });
   const window = fixture.state.quotas[1]!.windows[0]!;
   window.resetsAt = '2026-12-03T10:50:59Z';
   advance(5 * 60 * 60_000);
   await sample();
-  expect(notices).toEqual([{ subtitle: '备用号 B的5h快重置',
-    body: '还有 65% 额度可用。 重置时间 2026-12-03 18:50（北京时间）' }]);
+  expect(notices).toEqual([]);
   window.resetsAt = '2026-12-03T10:51:00Z';
   advance(31_000);
   await sample();
-  expect(notices).toHaveLength(1);
+  expect(notices).toHaveLength(0);
   const card = service.state().messages.at(-1)?.card;
   expect(card).toMatchObject({ title: '备用号 B的5h快重置', metrics: [{ value: '2026-12-03 18:51（北京时间）' }] });
 }));

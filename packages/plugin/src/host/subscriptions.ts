@@ -10,7 +10,10 @@ const currentWindow = z.object({ name: z.string(), used: z.number().nullish(), r
   resetsAt: z.string().nullish(), aside: z.boolean().optional(), lane: z.string().optional() });
 const current = z.object({ data: z.array(z.object({ provider: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/),
   user: z.string().nullish(), name: z.string().nullish(), kind: z.string().optional(), plan: z.string().nullish(), readAt: z.string().nullish(),
-  error: z.string().nullish(), windows: z.array(currentWindow).nullish() })) });
+  from: z.unknown().optional(), windows: z.array(currentWindow).nullish() })) });
+export type SubscriptionSource = Pick<z.infer<typeof current>['data'][number], 'provider' | 'user' | 'kind' | 'from'>;
+export type SubscriptionFilter = (source: SubscriptionSource) => boolean;
+
 const historyPoint = z.object({ at: z.string(), left: percent, start: z.string().nullish(), resetsAt: z.string().nullish() });
 const previous = z.object({ data: z.array(z.object({ provider: z.string(), user: z.string().nullish(), lines: z.array(z.object({
   name: z.string(), points: z.array(z.unknown()),
@@ -33,7 +36,7 @@ export function createSubscriptionReader(gatewayUrl: string, salt: string, allow
   const key = (...parts: string[]) => createHmac('sha256', salt).update(JSON.stringify(parts)).digest('base64url').slice(0, 12);
   let cached: { expires: number; data: Subscriptions } | undefined;
   let reading: Promise<Subscriptions> | undefined;
-  async function read(): Promise<Subscriptions> {
+  async function read(include?: SubscriptionFilter): Promise<Subscriptions> {
     const [rawCurrent, rawHistory] = await Promise.all([
       requestJSON({ gatewayUrl }, '/v1/magpie/quotas?kept=1'),
       requestJSON({ gatewayUrl }, '/v1/magpie/quotas/history?days=7').catch(() => null),
@@ -44,7 +47,7 @@ export function createSubscriptionReader(gatewayUrl: string, salt: string, allow
     const byAccount = new Map((history.success ? history.data.data : []).map(row => [JSON.stringify([row.provider, identity(row.user)]), row.lines]));
     const groups = new Map<string, Subscriptions['groups'][number]>();
     for (const row of data.data.data) {
-      if (allowedProvider && row.provider !== allowedProvider) continue;
+      if ((allowedProvider && row.provider !== allowedProvider) || (include && !include(row))) continue;
       const accountWindows = row.windows ?? [];
       if (row.kind !== 'subscription' && row.kind !== 'plan' && !accountWindows.some(window => kindOf(window.name))) continue;
       const id = key('group', row.provider, row.kind ?? '', row.plan ?? '');
@@ -78,7 +81,9 @@ export function createSubscriptionReader(gatewayUrl: string, salt: string, allow
     }
     return subscriptionsSchema.parse({ groups: [...groups.values()], historyAvailable: history.success });
   }
-  return () => {
+  return (include?: SubscriptionFilter) => {
+    // The desktop filter comes from the current pool state, so do not reuse a prior filtered result.
+    if (include) return read(include);
     if (cached && cached.expires > Date.now()) return Promise.resolve(cached.data);
     return reading ??= read().then(data => {
       cached = { expires: Date.now() + minute, data };
