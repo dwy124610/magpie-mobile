@@ -1,3 +1,4 @@
+import type { createModelTraceSummaryReader } from './modelTraceSummary';
 import { dirname } from 'node:path';
 import {
   OTP_TTL, channelHelloSchema, createPairUri, decrypt, deriveSessionKey, encrypt, envelopeSchema, equalSecret,
@@ -16,7 +17,7 @@ import type { TransportDraft, TransportRoute } from './transport';
 
 type Pairing = { uri: string; expiresAt: string };
 type TraceSample = { inFlightCount: number; rows: Map<string, string> };
-type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; lastTrace?: TraceSample };
+type Peer = { channel: string; key: Uint8Array; inbound: number; outbound: number; subscriptionAware?: boolean; modelTraceSummaryPending?: boolean; lastTrace?: TraceSample };
 const stopped = new HostError('UNAVAILABLE', 'Mac 未连接加密中继');
 const fallback: { code: RpcErrorCode; message: string } = { code: 'HOST_ERROR', message: '本机 Magpie 未完成操作，请稍后再试' };
 type SubscriptionAction = Extract<Action, { method: `subscriptions.${string}` }>;
@@ -48,7 +49,7 @@ export class MobileBridge {
 
   constructor(relay: string | TransportSettings, readonly mac: MagpieStateSnapshot['macInfo'],
     private readonly disk: IdentityStore, private readonly host: MagpieHost, private readonly relayProxy?: string,
-    private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush) {
+    private readonly subscriptionReader?: () => Promise<Subscriptions>, private readonly subscriptionPush?: SubscriptionPush, private readonly modelTraceSummary?: ReturnType<typeof createModelTraceSummaryReader>) {
     this.settings = typeof relay === 'string' ? new TransportSettings(dirname(disk.path), relay) : relay;
     this.disk.useTransport(bindingTransport(this.settings.resolve()));
     // Upgrades keep an already paired device on its existing relay until the user changes the transport.
@@ -385,6 +386,23 @@ export class MobileBridge {
           this.reply(mobileId, existing, id, { error: error instanceof HostError ? { code: error.code, message: error.message } : fallback });
         }
       }).catch(() => { this.issue = '读取订阅额度失败'; });
+      return;
+    }
+    if (action.method === 'modelTrace.summary') {
+      if (existing.modelTraceSummaryPending) {
+        this.reply(mobileId, existing, id, { result: { modelTraceSummary: { available: false } } });
+        return;
+      }
+      existing.modelTraceSummaryPending = true;
+      void (this.modelTraceSummary?.() ?? Promise.resolve({ available: false })).then(modelTraceSummary => {
+        this.reply(mobileId, existing, id, { result: { modelTraceSummary } });
+      }).catch(() => this.reply(mobileId, existing, id, { result: { modelTraceSummary: { available: false } } })).finally(() => {
+        existing.modelTraceSummaryPending = false;
+      });
+      return;
+    }
+    if (action.method.startsWith('modelTrace.')) {
+      this.reply(mobileId, existing, id, { error: { code: 'FORBIDDEN', message: '社区版只授权读取巡检摘要。' } });
       return;
     }
     if (this.host.usageOnly && action.method !== 'state.getNow' && action.method !== 'device.unbindSelf') {

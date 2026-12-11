@@ -15,12 +15,13 @@ import { BadgePill, Button, Chip, Field, Label, Sheet, usePalette } from '../ui'
 import { BotAvatar } from './BotAvatar';
 import { BotMessageView, isBotPlaceholderText } from './BotCards';
 import { BotSettingsSheet } from './BotSettingsSheet';
+import { ModelTraceSheet } from './ModelTraceSheet';
 import { BotSheet } from './BotSheet';
 import { ThinkingBlock } from './ThinkingBlock';
 import { BotAttachmentSheet, pickBotAttachments, releaseBotDraft, uploadBotDraft } from './BotAttachmentSheet';
 import type { DraftAttachment, SelectedAttachment } from './BotAttachmentSheet';
 
-type Props = { companion: Companion; visible: boolean; anchor?: { id: string; order: number }; onClose(): void; onNavigate(accountPin: string): void };
+type Props = { companion: Companion; visible: boolean; anchor?: { id: string; order: number }; fingerprintRun?: string; onFingerprintOpened?(): void; onClose(): void; onNavigate(accountPin: string): void };
 type Edit = { chat: BotChatSummary; kind: 'rename' | 'delete' };
 type StreamSlice = { id: string; text?: string; thinking?: string; thinkingMs?: number };
 type SearchResult = Extract<BotChatResult, { kind: 'search' }>;
@@ -44,7 +45,11 @@ const problem = (error: unknown) => error instanceof Error ? error.message : '�
 const tap = Platform.OS === 'android' ? 48 : 44;
 const EMPTY_ITEMS: BotChatItem[] = [];
 
-export function BotSurface({ companion, visible, anchor, onClose, onNavigate }: Props) {
+export function BotSurface({ companion, visible, anchor, fingerprintRun, onFingerprintOpened, onClose, onNavigate }: Props) {
+  const [fingerprints, setFingerprints] = useState<{ runId?: string }>();
+  useEffect(() => {
+    if (visible && fingerprintRun) { setFingerprints({ runId: fingerprintRun }); onFingerprintOpened?.(); }
+  }, [fingerprintRun, onFingerprintOpened, visible]);
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -866,6 +871,8 @@ export function BotSurface({ companion, visible, anchor, onClose, onNavigate }: 
                 </View>
               </Pressable>
               <View style={styles.headRight}>
+                <ChatIcon icon="activity" label="模型指纹巡检" testID="bot-fingerprint" disabled={!online}
+                  onPress={() => { Keyboard.dismiss(); setFingerprints({}); }} />
                 <ChatIcon icon="sliders" label="管家设置" testID="bot-open-settings" disabled={!bot} onPress={() => { Keyboard.dismiss(); setSettings(true); }} />
                 <ChatIcon icon="plus" label="新建对话" testID="bot-new-chat" accent onPress={() => { Keyboard.dismiss(); selected.current = true; open(); }} />
               </View>
@@ -1149,6 +1156,7 @@ export function BotSurface({ companion, visible, anchor, onClose, onNavigate }: 
 
     {inChat && selectedFile && <BotAttachmentSheet item={selectedFile} call={attachmentCall} online={online} onClose={() => setSelectedFile(undefined)} />}
 
+    {visible && fingerprints && <ModelTraceSheet companion={companion} initialRun={fingerprints.runId} onClose={() => setFingerprints(undefined)} />}
     {inChat && settings && bot && <BotSettingsSheet state={bot} run={run} online={online} onClose={() => setSettings(false)} />}
 
     {inChat && edit && <Sheet title={edit.kind === 'rename' ? '修改对话名称' : '删除对话？'} onClose={() => { if (!editing) setEdit(undefined); }}>

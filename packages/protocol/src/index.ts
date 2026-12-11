@@ -14,3 +14,5 @@ export * from './arena';
 export * from './subscriptions';
 export * from './subscriptionForecast';
 export * from './quotaPush';
+
+export * from './modelTrace';
