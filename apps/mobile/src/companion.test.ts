@@ -21,6 +21,7 @@ type Mac = {
   welcome?: MagpieStateSnapshot;
   peer?: { socket: ServerWebSocket<Mac>; key: Uint8Array; channel: string; sent: number; received: number };
   probe?: 'silent' | 'old';
+  missingRoom?: number;
   calls: string[];
 };
 
@@ -80,6 +81,10 @@ function fixture() {
         const frame: unknown = JSON.parse(wire);
         const peer = mac.peer;
         if (!peer || peer.socket !== socket) {
+          if (mac.missingRoom) {
+            mac.missingRoom--;
+            return socket.close(1008, 'authentication required');
+          }
           const auth = mobileAuthSchema.safeParse(frame);
           if (!auth.success || auth.data.mobileId !== claim.mobileId || auth.data.accessToken !== mac.accessToken) return socket.close();
           mac.peer = { socket, key: deriveSessionKey(mac.key, claim.mobilePubKey, mac.macId, claim.mobileId), channel: randomId(), sent: 0, received: 0 };
@@ -421,3 +426,26 @@ test('an old bridge downgrades once while an unresponsive encrypted peer is repl
     expect(second.diagnostics().map(item => item.event)).toContain('timeout');
   } finally { first.dispose(); second.dispose(); await stop(); }
 }, 22_000);
+
+
+test('relay restart may reject presence before the Mac registers, persistent denial clears data', async () => {
+  const { a, uri, stop } = fixture();
+  const phone = new Companion(new MemoryVault());
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    const first = a.peer;
+    const snapshot = phone.store.getState().snapshot;
+    a.missingRoom = 2;
+    a.peer!.socket.close();
+    await waitFor(() => a.missingRoom === 0 && phone.store.getState().status === 'offline');
+    expect(phone.store.getState().snapshot).toBe(snapshot);
+    await expect(phone.run('state.getNow', {})).rejects.toThrow('断开');
+    await waitFor(() => a.peer !== first);
+    await connected(phone, a);
+    a.missingRoom = 3;
+    phone.reconnect();
+    await waitFor(() => !phone.store.getState().snapshot);
+    expect(phone.store.getState().status).toBe('offline');
+  } finally { phone.dispose(); await stop(); }
+}, 10_000);
