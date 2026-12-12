@@ -44,6 +44,7 @@ export const actionSchemas = {
   'modelTrace.pushStatus': none,
   'modelTrace.pushTicket': z.strictObject({ tokenHash: pushSecretSchema }),
   'modelTrace.push': z.strictObject({ capability: pushSecretSchema.optional() }),
+  'connection.probe': none,
   'state.getNow': none,
   'subscriptions.status': none,
   'subscriptions.read': none,

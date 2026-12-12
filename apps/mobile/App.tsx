@@ -1,6 +1,7 @@
 import { Activity, memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { addNetworkStateListener } from 'expo-network';
 import { modelName } from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
@@ -85,6 +86,17 @@ function Shell() {
     hasExpiredAccount: Boolean(state.snapshot?.quotas.some(q => q.signInStatus === 'expired')),
     hasInFlight: state.traces.inFlightCount > 0,
   })));
+  useEffect(() => {
+    let previous: string | undefined;
+    const sub = addNetworkStateListener(({ type, isConnected }) => {
+      const key = type + '/' + isConnected;
+      if (previous !== key && (previous !== undefined || isConnected === false)) {
+        companion.networkChanged(isConnected !== false);
+      }
+      previous = key;
+    });
+    return () => sub.remove();
+  }, [companion]);
   const active = state.macs.find(({ macId }) => macId === state.activeMacId);
   const [tab, setTab] = useState<Tab>('控制台');
   const [subscriptionMac, setSubscriptionMac] = useState<string>();
@@ -328,6 +340,9 @@ function Shell() {
           <Chip label="返回管家卡片" icon="chevron-right" testID="bot-return-to-card" onPress={returnToBot} />
         </View> : null}
         {problem && !switching ? <View style={styles.problem}><Label tone="danger">{problem}</Label></View> : null}
+        {state.hasSnapshot && !online && <View style={styles.problem}>
+          <Label tone="warning">{state.error || '正在重连 Mac，暂时显示上次同步的数据。'}</Label>
+        </View>}
         {state.hasSnapshot ? <View key={active.macId} style={styles.content} pointerEvents={online ? 'auto' : 'none'}
           accessibilityElementsHidden={!online} importantForAccessibility={online ? 'auto' : 'no-hide-descendants'}>
           {showingSubscriptions ? <SubscriptionQuotas data={subscriptions} error={pushError || subscriptionError}
@@ -393,7 +408,7 @@ function Shell() {
       </Pressable>
     </Sheet>}
     {active && !state.usageOnly && modelTraceOpen && !pairing && <ModelTraceSheet key={active.macId} companion={companion} onClose={() => setModelTraceOpen(false)} />}
-    {active && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
+    {active && state.hasSnapshot && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
       onClose={() => { if (!unbindLock.current) { setSwitching(false); setRenaming(undefined); setUnbinding(undefined); setProblem(''); } }}>
