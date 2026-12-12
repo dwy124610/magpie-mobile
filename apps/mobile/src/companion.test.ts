@@ -20,6 +20,7 @@ type Mac = {
   macId: string; hostname: string; key: string; otp: string; accessToken: string; claim?: PairClaim;
   welcome?: MagpieStateSnapshot;
   peer?: { socket: ServerWebSocket<Mac>; key: Uint8Array; channel: string; sent: number; received: number };
+  probe?: 'silent' | 'old';
   calls: string[];
 };
 
@@ -99,6 +100,11 @@ function fixture() {
         peer.received = call.data.seq;
         const { id, method, params } = call.data;
         mac.calls.push(method);
+        if (method === 'connection.probe') {
+          if (mac.probe === 'silent') return;
+          return push(mac, { kind: 'result', id, ...(mac.probe === 'old'
+            ? { error: { code: 'BAD_REQUEST', message: 'unknown' } } : { result: { ok: true } }) });
+        }
         if (method === 'profile.apply') return; // Hold a pending call for the disconnect test.
         if (method === 'device.unbindSelf' && (params as { mobileId?: string }).mobileId !== claim.mobileId) return socket.close();
         const result = method === 'state.getNow' ? { snapshot: snapshot(mac) } :
@@ -371,3 +377,47 @@ test('dispatches rapid bot.chat.event thinking, text and changed frames in order
     await stop();
   }
 });
+
+test('network loss preserves the page, blocks writes and logs only timings across recovery', async () => {
+  const { a, b, uri, stop } = fixture();
+  const phone = new Companion(new MemoryVault());
+  try {
+    await phone.bind(uri(a), '手机');
+    await connected(phone, a);
+    const snapshot = phone.store.getState().snapshot;
+    phone.networkChanged(false);
+    expect(phone.store.getState().snapshot).toBe(snapshot);
+    await expect(phone.run('profile.apply', { name: 'work' })).rejects.toThrow('断开');
+    phone.networkChanged(true);
+    await connected(phone, a);
+    expect(a.calls).not.toContain('profile.apply');
+    expect(phone.diagnostics().map(item => item.event)).toContain('recovered');
+    for (const secret of [a.accessToken, a.hostname, a.macId]) expect(JSON.stringify(phone.diagnostics())).not.toContain(secret);
+    await phone.bind(uri(b), '第二台');
+    expect(phone.store.getState().snapshot).toBeNull();
+    await connected(phone, b);
+    expect(phone.diagnostics().map(item => item.event)).not.toContain('network');
+  } finally { phone.dispose(); await stop(); }
+});
+
+test('an old bridge downgrades once while an unresponsive encrypted peer is replaced', async () => {
+  const { a, b, uri, stop } = fixture();
+  const first = new Companion(new MemoryVault());
+  const second = new Companion(new MemoryVault());
+  a.probe = 'old';
+  b.probe = 'silent';
+  try {
+    await first.bind(uri(a), '手机');
+    await second.bind(uri(b), '手机');
+    await connected(first, a);
+    await connected(second, b);
+    const old = a.peer;
+    const dead = b.peer;
+    await Bun.sleep(15_500);
+    await connected(second, b);
+    expect(a.peer).toBe(old);
+    expect(b.peer).not.toBe(dead);
+    expect(first.diagnostics().map(item => item.event)).toContain('legacy');
+    expect(second.diagnostics().map(item => item.event)).toContain('timeout');
+  } finally { first.dispose(); second.dispose(); await stop(); }
+}, 22_000);

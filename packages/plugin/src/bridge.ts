@@ -240,6 +240,18 @@ export class MobileBridge {
     const RelaySocket = WebSocket as typeof WebSocket & { new (url: string, options: Bun.WebSocketOptions): WebSocket };
     const socket = this.relayProxy && endpoint.startsWith('wss:') ? new RelaySocket(endpoint, { proxy: this.relayProxy }) : new RelaySocket(endpoint);
     this.socket = socket;
+    // A silent network change may never deliver a close event. Bound both
+    // the initial connection and the lifetime of an unresponsive relay.
+    const terminate = () => (socket as WebSocket & { terminate(): void }).terminate();
+    let waiting = false;
+    const watchdog = setInterval(() => {
+      if (this.socket !== socket) return clearInterval(watchdog);
+      if (waiting || socket.readyState !== WebSocket.OPEN || !this.connected) return terminate();
+      waiting = true;
+      try { socket.ping(); } catch { terminate(); }
+    }, 15_000);
+    socket.addEventListener('pong', () => { waiting = false; });
+    socket.addEventListener('close', () => clearInterval(watchdog));
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket || typeof data !== 'string') return;
       try { this.receive(JSON.parse(data)); } catch { /* Ignore malformed relay traffic. */ }
@@ -374,6 +386,11 @@ export class MobileBridge {
     const action = parseAction(method, params);
     if (!action) {
       this.reply(mobileId, existing, id, { error: { code: 'BAD_REQUEST', message: '操作参数不正确' } });
+      return;
+    }
+    // Authenticated and sequenced, but never waits for a host operation.
+    if (action.method === 'connection.probe') {
+      this.reply(mobileId, existing, id, { result: { ok: true } });
       return;
     }
     if (isSubscriptionAction(action)) {

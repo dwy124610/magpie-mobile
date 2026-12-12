@@ -40,7 +40,15 @@ export type CompanionState = Selection & {
 type Timer = ReturnType<typeof setTimeout>;
 type Pending = { timer: Timer; method: ActionMethod; resolve(result: RpcResult): void; reject(error: Error): void };
 type Channel = { id: string; inbound: number; outbound: number; snapshot: MagpieStateSnapshot | null };
+type Diagnostic = {
+  at: number; event: 'handshake' | 'sync' | 'close' | 'timeout' | 'recovered' | 'network' | 'legacy';
+  phase: Session['phase']; elapsedMs: number; code?: number;
+};
 type Session = {
+  started: number;
+  probeTimer?: Timer;
+  legacy?: boolean;
+  closeCode?: number;
   macId: string;
   transport: TransportKind;
   phase: 'opening' | 'presence' | 'hello' | 'sync' | 'online';
@@ -62,7 +70,7 @@ const snapshotParse = { jitless: true };
 const connectTimeout = 12_000;
 // Allow the host deadline plus one snapshot read. Keep short connection
 // operations bounded separately by connectTimeout.
-const rpcTimeout = (method: ActionMethod) => method === 'account.checkin' ? 130_000
+const rpcTimeout = (method: ActionMethod) => method === 'connection.probe' ? 5_000 : method === 'account.checkin' ? 130_000
   : method === 'quota.spendReset' || method === 'quota.refresh' || method === 'bot.confirmAction' ? 60_000 : 35_000;
 const offline = relayOffline();
 const sessionEnded = 'Mac 会话已断开，请重试。';
@@ -85,6 +93,46 @@ export class Companion {
   private session?: Session;
   private pairing?: AbortController;
   private foreground = true;
+  private recoveryStarted?: number;
+  private readonly log: Diagnostic[] = [];
+  diagnostics() { return this.log.map(entry => ({ ...entry })); }
+  private record(session: Session, event: Diagnostic['event'], start = session.started) {
+    const at = Date.now();
+    this.log.push({ at, event, phase: session.phase, elapsedMs: Math.max(0, at - start), code: session.closeCode });
+    if (this.log.length > 100) this.log.shift();
+  }
+
+  networkChanged(connected: boolean) {
+    const id = this.store.getState().activeMacId;
+    if (!id || !this.foreground || this.disposed || this.blocked.has(id)) return;
+    if (this.session) this.record(this.session, 'network');
+    if (!connected) {
+      if (this.session) this.disconnect(this.session, '网络不可用，正在重连。');
+    } else this.reconnect();
+  }
+
+  private scheduleProbe(session: Session) {
+    if (this.session !== session || session.phase !== 'online') return;
+    session.probeTimer = setTimeout(async () => {
+      if (this.session !== session) return;
+      try {
+        if (session.legacy) {
+          // Old bridges lack a fast path. Check only idle connections.
+          if (!session.pending.size) await this.request(session, 'state.getNow', {});
+        } else if (!(await this.request(session, 'connection.probe', {})).ok) {
+          session.legacy = true;
+          this.record(session, 'legacy');
+        }
+      } catch (error) {
+        if (this.session !== session) return;
+        if (error instanceof CompanionRpcError) {
+          session.legacy = true;
+          this.record(session, 'legacy');
+        } else return this.disconnect(session, '连接探测超时，正在重连。');
+      }
+      this.scheduleProbe(session);
+    }, session.legacy ? 60_000 : 10_000);
+  }
   private retry?: Timer;
   private retryDelay = 250;
   private live = false;
@@ -175,7 +223,10 @@ export class Companion {
     this.retryDelay = 250;
     if (active) {
       const { activeMacId, macs } = this.store.getState();
-      if (activeMacId) this.activate({ activeMacId, macs });
+      if (activeMacId) {
+        this.recoveryStarted = Date.now();
+        this.activate({ activeMacId, macs });
+      }
     }
     else {
       clearTimeout(this.retry);
@@ -260,6 +311,7 @@ export class Companion {
     clearTimeout(this.retry);
     this.pairing?.abort();
     this.closeSession();
+    this.clearSubscriptions();
     this.store.setState({ status: 'idle', snapshot: null, bot: null, traces: emptyTraces(), error: null });
   }
 
@@ -333,21 +385,30 @@ export class Companion {
     const { activeMacId } = selection;
     const previous = this.store.getState();
     const sameMac = previous.activeMacId === activeMacId;
-    if (!sameMac) { this.botMac = undefined; this.retryDelay = 250; }
+    if (!sameMac || record) {
+      this.clearSubscriptions();
+      this.log.length = 0;
+      this.recoveryStarted = undefined;
+      this.botMac = undefined; this.retryDelay = 250;
+    }
     const active = selection.macs.find(mac => mac.macId === activeMacId);
     const failure = activeMacId ? this.blocked.get(activeMacId) : undefined;
     const session: Session | undefined = active && this.foreground && (!failure || retryBlocked) ? {
-      macId: active.macId, transport: describeRelay(active.relay).kind, phase: 'opening', pending: new Map(), live: false,
+      started: Date.now(), macId: active.macId, transport: describeRelay(active.relay).kind, phase: 'opening', pending: new Map(), live: false,
     } : undefined;
     this.session = session;
     this.store.setState({
       ...selection, loaded: true, status: session ? 'connecting' : activeMacId ? 'offline' : 'idle',
       snapshot: sameMac && !record ? previous.snapshot : null, traces: sameMac && !record ? previous.traces : emptyTraces(),
       error: failure && !session ? transportFailures[failure] : error, transportFailure: failure ?? null,
-      bot: sameMac ? previous.bot : null, botChatEvent: undefined,
+      bot: sameMac && !record ? previous.bot : null, botChatEvent: undefined,
     });
     if (session && this.session === session) {
-      session.timer = setTimeout(() => this.disconnect(session, relayOffline(session.transport)), connectTimeout);
+      session.timer = setTimeout(() => {
+        this.record(session, 'timeout');
+        this.disconnect(session, session.phase === 'sync' ? 'Mac 首次同步超时，正在重连。'
+          : session.phase === 'hello' ? 'Mac 握手超时，正在重连。' : relayOffline(session.transport));
+      }, connectTimeout);
       void this.open(session, record);
     }
   }
@@ -390,8 +451,9 @@ export class Companion {
     };
     socket.onclose = ({ code }) => {
       // Drain authenticated events first, including a notice to rebind or remove this Mac.
+      session.closeCode = code;
       session.closeFailure = relayKeyFailure(code);
-      incoming = incoming.then(() => this.disconnect(session, code === 1006 ? relayOffline(session.transport) : offline));
+      incoming = incoming.then(() => this.disconnect(session, code === 1008 ? 'Mac 离线或授权已失效，请检查配对。' : relayOffline(session.transport), undefined, code === 1008));
     };
   }
 
@@ -418,6 +480,7 @@ export class Companion {
       const ready = channelReadySchema.safeParse(data);
       if (!ready.success || ready.data.nonce !== session.nonce) return;
       session.channel = { id: ready.data.channel, inbound: 0, outbound: 0, snapshot: null };
+      this.record(session, 'handshake');
       session.phase = 'sync';
       void this.finishConnection(session);
       return;
@@ -437,11 +500,11 @@ export class Companion {
   private control(session: Session, control: RelayControl): void {
     if (control.type === 'device.revoked') {
       // Relay controls can disconnect but can never remove a locally stored binding.
-      this.disconnect(session, offline);
+      this.disconnect(session, '设备授权已失效，请检查配对。', undefined, true);
       return;
     }
     if (control.type !== 'mac.presence' || session.phase === 'opening') return;
-    if (!control.online) return this.disconnect(session, offline);
+    if (!control.online) return this.disconnect(session, 'Mac 已离线，正在等待重新连接。');
     if (session.phase !== 'presence' || !session.peer) return;
     try {
       const nonce = randomId(this.random);
@@ -460,11 +523,20 @@ export class Companion {
       clearTimeout(session.timer);
       this.retryDelay = 250;
       this.blocked.delete(session.macId);
+      this.record(session, 'sync');
+      if (this.recoveryStarted !== undefined) this.record(session, 'recovered', this.recoveryStarted);
+      this.recoveryStarted = undefined;
       session.phase = 'online';
+      this.scheduleProbe(session);
       this.store.setState({ status: 'online', snapshot, error: null, transportFailure: null });
       if (this.session === session) {
         this.syncLive(session);
-        if (snapshot.subscriptionsSupported) void this.request(session, 'subscriptions.status', {}).catch(() => { /* Refresh after reconnect. */ });
+        if (snapshot.subscriptionsSupported) {
+          const refresh = this.store.getState().subscriptionAccess?.shared;
+          void this.request(session, 'subscriptions.status', {}).then(result => {
+            if (this.session === session && refresh && result.subscriptionAccess?.shared) void this.reloadSubscriptions();
+          }).catch(() => { if (this.session === session) this.clearSubscriptions(); });
+        } else this.clearSubscriptions();
       }
       if (this.session === session && this.botMac === session.macId) {
         void this.request(session, 'bot.getState', {}).catch(() => { /* Opening the panel reports errors locally. */ });
@@ -486,7 +558,9 @@ export class Companion {
       packet = encrypt(peer.key, peer.mobileId, session.macId, { kind: 'call', id, channel: channel.id, seq, ...action }, this.random);
     } catch { throw new Error(actionFailed); }
     return new Promise<RpcResult>((resolve, reject) => {
+      const started = Date.now();
       const timer = setTimeout(() => {
+        this.record(session, 'timeout', started);
         session.pending.delete(id);
         reject(new Error('等待 Mac 响应超时，请先检查操作是否已生效。'));
       }, rpcTimeout(method));
@@ -609,13 +683,17 @@ export class Companion {
     }
   }
 
-  private disconnect(session: Session, error: string | null, failure?: TransportFailure): void {
+  private disconnect(session: Session, error: string | null, failure?: TransportFailure, revoked = false): void {
     if (this.session !== session) return;
     const reason = failure ?? session.closeFailure;
     if (reason) this.blocked.set(session.macId, reason);
     const blocked = this.blocked.get(session.macId);
+    const clear = revoked || !!blocked || !error;
+    if (clear) this.clearSubscriptions();
+    this.recoveryStarted ??= Date.now();
     this.closeSession();
-    this.store.setState({ status: 'offline', snapshot: null, traces: emptyTraces(),
+    this.store.setState({ status: 'offline',
+      ...(clear ? { snapshot: null, traces: emptyTraces(), bot: null, botChatEvent: undefined } : {}),
       error: blocked ? transportFailures[blocked] : error, transportFailure: blocked ?? null });
     if (error && !blocked && this.foreground && !this.disposed && !this.session) {
       this.retry = setTimeout(() => this.reconnect(), this.retryDelay);
@@ -623,13 +701,19 @@ export class Companion {
     }
   }
 
+  private clearSubscriptions() {
+    this.store.setState({ subscriptionAccess: undefined, subscriptions: undefined, subscriptionError: undefined });
+  }
+
   private closeSession(): void {
     const session = this.session;
     this.session = undefined;
     this.subscriptionRead++;
-    this.store.setState({ subscriptionAccess: undefined, subscriptions: undefined, subscriptionError: undefined });
+
     if (!session) return;
+    this.record(session, 'close');
     clearTimeout(session.timer);
+    clearTimeout(session.probeTimer);
     for (const pending of session.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(new Error(sessionEnded));

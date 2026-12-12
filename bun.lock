@@ -22,6 +22,7 @@
         "expo-device": "~58.0.5",
         "expo-document-picker": "~58.0.5",
         "expo-file-system": "~58.0.16",
+        "expo-network": "~58.0.6",
         "expo-notifications": "~58.1.1",
         "expo-secure-store": "~58.0.3",
         "expo-sharing": "~58.0.24",
@@ -714,6 +715,8 @@
     "expo-modules-jsi": ["expo-modules-jsi@58.0.24", "https://registry.npmmirror.com/expo-modules-jsi/-/expo-modules-jsi-58.0.24.tgz", { "peerDependencies": { "react-native": "*" } }, "sha512-xoJLTtRaCSuxAhJXY0XJn31puGK0ugzke1At92FsjsQ14N62x55JZeY/4qEgzimLP74Vk6OKyCwgHarQs/WCmw=="],
 
     "expo-modules-macros": ["expo-modules-macros@0.33.0", "https://registry.npmmirror.com/expo-modules-macros/-/expo-modules-macros-0.33.0.tgz", { "optionalDependencies": { "@expo/modules-macros-linux-arm64": "0.33.0", "@expo/modules-macros-linux-x64": "0.33.0", "@expo/modules-macros-win32-arm64": "0.33.0", "@expo/modules-macros-win32-x64": "0.33.0" } }, "sha512-ddrT2jbYPYmiHmzcYOixRemFUUK9qQEb5pOBWgoFoW0gj3sGld1CZX0GwblUXeZMyEX65S9vc1bEhIAGVDRA9w=="],
+
+    "expo-network": ["expo-network@58.0.6", "", { "peerDependencies": { "expo": "*", "react": "*" } }, "sha512-4Kh1ogvxetDiR9IJwHUCYUoY7iQ4uvDQlcNWH33UqFgc4EVCOvijTh1P2ntdWza3aaskXnGzk510yyu7SRGVmQ=="],
 
     "expo-notifications": ["expo-notifications@58.1.11", "", { "dependencies": { "@expo/image-utils": "^0.12.7", "abort-controller": "^3.0.0", "badgin": "^1.1.5", "expo-application": "~58.1.2", "expo-constants": "~58.0.16" }, "peerDependencies": { "expo": "*", "react": "*", "react-native": "*" } }, "sha512-ksnhOJ3P8vZxYD5gZ1FkYbFwQVpi/wN6Bw4kvC6ZP1I+V27kEYpZfz6fCoJ9HF7uSMlH2T0ISB9D0fhlCGH0Mw=="],
 

@@ -29,6 +29,7 @@ const botActionSchemas = {
 export const actionSchemas = {
   ...botActionSchemas,
   'arena.request': arenaRequestSchema,
+  'connection.probe': none,
   'state.getNow': none,
   'subscriptions.status': none,
   'subscriptions.read': none,

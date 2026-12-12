@@ -163,6 +163,7 @@ test('two phones use separate one-time codes and stay connected to the same Mac'
     await ios.phone.bind((await bridge.createPairing()).uri, 'iPhone');
     await until(() => android.online() && ios.online(), 'Both phones did not stay online');
     expect(bridge.status().devices.map(device => [device.deviceName, device.online])).toEqual([['Android', true], ['iPhone', true]]);
+    expect(await ios.phone.run('connection.probe', {})).toEqual({ ok: true });
     const results = await Promise.all([android.phone.run('state.getNow', {}), ios.phone.run('state.getNow', {})]);
     expect(results.map(result => result.snapshot?.macInfo.macId)).toEqual([disk.current.macId, disk.current.macId]);
 
