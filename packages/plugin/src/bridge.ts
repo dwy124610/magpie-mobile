@@ -521,7 +521,9 @@ export class MobileBridge {
     }
     if (action.method === 'modelTrace.request') {
       if (!this.modelTrace || (existing.modelTracePending ?? 0) >= 3) {
-        this.reply(mobileId, existing, id, { error: { code: 'UNAVAILABLE', message: '模型指纹暂不可用，请稍后重试。' } });
+        this.reply(mobileId, existing, id, { error: this.modelTrace
+          ? { code: 'CONFLICT', message: 'Mac 巡检插件繁忙，请稍后重试。' }
+          : { code: 'UNAVAILABLE', message: '请在 Mac 开启模型指纹插件。' } });
         return;
       }
       existing.modelTracePending = (existing.modelTracePending ?? 0) + 1;

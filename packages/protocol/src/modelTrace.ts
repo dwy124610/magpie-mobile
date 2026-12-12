@@ -95,6 +95,7 @@ export const modelTraceReplySchema = z.union([
       id: accountId, accountId: accountId.nullish(), label: z.string().max(320), model: z.string().max(512),
       stage: z.string().max(32), at: z.string().max(80), detail: z.string().max(550),
     })).max(100).optional(),
+    latestScheduled: modelTraceRunSchema.nullish(),
     history: z.array(modelTraceRunSchema).max(15), blocked: z.array(z.object({ ...account, at: count })) }),
   z.object({ providers: z.array(provider), models: z.array(model), accounts: count, total: count, supported: count,
     modelOptions: modelSelection.optional(),

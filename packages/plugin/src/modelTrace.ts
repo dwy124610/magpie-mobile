@@ -14,7 +14,15 @@ export function createModelTraceCaller(configDir: string, providerLimit?: string
         }
         throw error;
       });
-      return modelTraceReplySchema.parse(reply);
+      const value = modelTraceReplySchema.parse(reply);
+      if (input.op !== 'state' || !('version' in value) || providerLimit) return value;
+      const recent = value.history.find(run => run.origin === 'scheduled' && run.status !== 'running');
+      // Never widen a restricted or report-only session. The recent list is
+      // truncated after ten runs and may be entirely manual.
+      if (recent || value.readOnly) return { ...value, latestScheduled: recent ?? null };
+      const latest = await modelTraceLocal(configDir, 'mobile', { input: { op: 'scheduledResult' } })
+        .then(data => modelTraceRunSchema.safeParse(data).data, () => undefined);
+      return { ...value, latestScheduled: latest?.origin === 'scheduled' && latest.status !== 'running' ? latest : null };
     } catch (error) {
       if (!(error instanceof ModelTraceLocalError)) {
         throw new HostError('UNAVAILABLE', '请确认配对 Mac 已运行模型指纹插件并开启手机操作桥接。');

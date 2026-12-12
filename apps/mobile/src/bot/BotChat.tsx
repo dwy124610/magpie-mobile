@@ -872,7 +872,7 @@ export function BotSurface({ companion, visible, anchor, fingerprintRun, onFinge
                 </View>
               </Pressable>
               <View style={styles.headRight}>
-                <ChatIcon icon="activity" label="模型指纹巡检" testID="bot-fingerprint" disabled={!online}
+                <ChatIcon icon="activity" label="模型巡检" testID="bot-fingerprint" disabled={!online}
                   onPress={() => { Keyboard.dismiss(); setFingerprints({}); }} />
                 <ChatIcon icon="sliders" label="管家设置" testID="bot-open-settings" disabled={!bot} onPress={() => { Keyboard.dismiss(); setSettings(true); }} />
                 <ChatIcon icon="plus" label="新建对话" testID="bot-new-chat" accent onPress={() => { Keyboard.dismiss(); selected.current = true; open(); }} />

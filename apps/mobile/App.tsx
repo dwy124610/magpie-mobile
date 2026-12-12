@@ -10,6 +10,7 @@ import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { BotAlertBanner, BotTopPill } from './src/bot/BotSheet';
 import { BotSurface } from './src/bot/BotChat';
+import { clearInspectionAction } from './src/bot/useInspection';
 import { ModelTraceSheet, ModelTraceSummaryCard } from './src/bot/ModelTraceSheet';
 import { EmptyIllustration } from './src/charts';
 import { Companion } from './src/companion';
@@ -147,6 +148,9 @@ function Shell() {
   };
   const [moreOpen, setMoreOpen] = useState(false);
   const [modelTraceOpen, setModelTraceOpen] = useState(false);
+  useEffect(() => companion.store.subscribe((current, previous) => {
+    if (!current.snapshot || current.activeMacId !== previous.activeMacId) clearInspectionAction(companion);
+  }), [companion]);
   const [arenaMounted, setArenaMounted] = useState(false);
   const openArena = useCallback(() => { setMoreOpen(false); setArenaMounted(true); setTab('竞技场'); }, []);
   const closeArena = useCallback(() => setTab('控制台'), []);
@@ -178,6 +182,7 @@ function Shell() {
     }
     if (!state.usageOnly) {
       setProblem('');
+      setModelTraceOpen(false); setMoreOpen(false);
       setFingerprintRun(fingerprintLink.runId);
       setBotMounted(true);
       setBotOpen(true);
@@ -203,8 +208,8 @@ function Shell() {
   }, [state.activeMacId]);
 
   useEffect(() => {
-    if (state.usageOnly) { setBotOpen(false); setQuotaTrip(undefined); setQuotaNested(false); }
-  }, [state.usageOnly]);
+    if (!state.hasSnapshot || state.usageOnly) { setModelTraceOpen(false); setFingerprintRun(undefined); setBotOpen(false); setQuotaTrip(undefined); setQuotaNested(false); }
+  }, [state.hasSnapshot, state.usageOnly]);
 
   useEffect(() => {
     void companion.load().catch(() => setProblem('无法打开本机绑定记录，请重试'));
@@ -394,10 +399,10 @@ function Shell() {
       </View>}
     </>}
     {moreOpen && <Sheet title="更多" onClose={() => setMoreOpen(false)}>
-      <Pressable accessibilityRole="button" accessibilityLabel="模型指纹" testID="menu-model-trace" onPress={() => { setMoreOpen(false); setModelTraceOpen(true); }}
+      <Pressable accessibilityRole="button" accessibilityLabel="模型巡检" testID="menu-model-trace" onPress={() => { setMoreOpen(false); setModelTraceOpen(true); }}
         style={({ pressed }) => [styles.menuItem, { backgroundColor: pressed ? p.primarySoft : p.soft }]}>
         <View style={[styles.menuIcon, { backgroundColor: p.primarySoft }]}><Icon name="scan" size={24} color={p.primary} /></View>
-        <View style={styles.menuText}><Label size={16} weight="bold">模型指纹</Label><Label size={13} tone="muted">批量检测、定时巡检与结果复核</Label></View>
+        <View style={styles.menuText}><Label size={16} weight="bold">模型巡检</Label><Label size={13} tone="muted">批量检测、定时巡检与结果复核</Label></View>
         <Icon name="chevron-right" size={18} color={p.muted} />
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="竞技场" testID="tab-arena" onPress={openArena}
@@ -407,7 +412,7 @@ function Shell() {
         <Icon name="chevron-right" size={18} color={p.muted} />
       </Pressable>
     </Sheet>}
-    {active && !state.usageOnly && modelTraceOpen && !pairing && <ModelTraceSheet key={active.macId} companion={companion} onClose={() => setModelTraceOpen(false)} />}
+    {active && state.hasSnapshot && !state.usageOnly && modelTraceOpen && !pairing && <ModelTraceSheet key={active.macId} companion={companion} onClose={() => setModelTraceOpen(false)} />}
     {active && state.hasSnapshot && !state.usageOnly && botMounted && !pairing && <BotSurface key={active.macId} companion={companion} visible={botOpen} anchor={botAnchor} fingerprintRun={fingerprintRun} onFingerprintOpened={clearFingerprintRun} onClose={closeBot}
       onNavigate={accountPin => { setQuotaTrip({ accountPin, previous: tab }); setTab('额度用量'); setBotOpen(false); }} />}
     {switching && active ? <Sheet title={unbinding ? (online ? '解绑此 Mac？' : '移除本机配对？') : renaming ? '修改 Mac 备注' : '切换已绑定的 Mac'}
