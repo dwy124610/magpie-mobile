@@ -709,7 +709,7 @@ export class Companion {
     const session = this.session;
     this.session = undefined;
     this.subscriptionRead++;
-
+    if (!this.store.getState().subscriptionAccess?.shared) this.clearSubscriptions();
     if (!session) return;
     this.record(session, 'close');
     clearTimeout(session.timer);
