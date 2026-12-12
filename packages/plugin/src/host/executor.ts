@@ -44,6 +44,7 @@ export function createExecutor(options: HostOptions): Pick<MagpieHost, 'execute'
             case 'subscriptions.read':
             case 'subscriptions.pushTicket':
             case 'subscriptions.push':
+            case 'connection.probe':
             case 'state.getNow':
             case 'quota.usage':
             case 'trace.subscribe':
