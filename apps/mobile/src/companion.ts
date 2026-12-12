@@ -135,6 +135,7 @@ export class Companion {
   }
   private retry?: Timer;
   private retryDelay = 250;
+  private missingRoomAttempts = 0;
   private live = false;
   private botMac?: string;
   private disposed = false;
@@ -388,6 +389,7 @@ export class Companion {
     if (!sameMac || record) {
       this.clearSubscriptions();
       this.log.length = 0;
+      this.missingRoomAttempts = 0;
       this.recoveryStarted = undefined;
       this.botMac = undefined; this.retryDelay = 250;
     }
@@ -453,7 +455,17 @@ export class Companion {
       // Drain authenticated events first, including a notice to rebind or remove this Mac.
       session.closeCode = code;
       session.closeFailure = relayKeyFailure(code);
-      incoming = incoming.then(() => this.disconnect(session, code === 1008 ? 'Mac 离线或授权已失效，请检查配对。' : relayOffline(session.transport), undefined, code === 1008));
+      incoming = incoming.then(() => {
+        if (this.session !== session) return;
+        // Older relays also send 1008 before the Mac has recreated its room.
+        // Two read-only retries cover the Mac's 750 ms reconnect delay.
+        // A device.revoked frame always clears immediately in control().
+        const waitingForMac = code === 1008 && session.phase === 'presence' &&
+          !!this.store.getState().snapshot && this.missingRoomAttempts++ < 2;
+        const message = waitingForMac ? '正在等待 Mac 重新连接中继。'
+          : code === 1008 ? 'Mac 离线或授权已失效，请检查配对。' : relayOffline(session.transport);
+        this.disconnect(session, message, undefined, code === 1008 && !waitingForMac);
+      });
     };
   }
 
@@ -522,6 +534,7 @@ export class Companion {
       if (!result.snapshot || !snapshot || result.ok === false || result.errorText) throw new Error(offline);
       clearTimeout(session.timer);
       this.retryDelay = 250;
+      this.missingRoomAttempts = 0;
       this.blocked.delete(session.macId);
       this.record(session, 'sync');
       if (this.recoveryStarted !== undefined) this.record(session, 'recovered', this.recoveryStarted);
